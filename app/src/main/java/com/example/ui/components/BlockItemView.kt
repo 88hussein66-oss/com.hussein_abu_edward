@@ -60,9 +60,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
 import com.example.data.model.BlockType
 import com.example.data.model.DocumentBlock
 import com.example.data.model.TextAlignment
@@ -75,7 +83,10 @@ fun BlockItemView(
     block: DocumentBlock,
     index: Int,
     isActive: Boolean,
+    pendingFocusOffset: Int? = null,
+    onClearPendingFocus: () -> Unit = {},
     onActivate: () -> Unit,
+    onCursorChange: (Int) -> Unit = {},
     onUpdateText: (String) -> Unit,
     onUpdateSecondaryText: (String) -> Unit,
     onUpdateBlock: (DocumentBlock) -> Unit,
@@ -166,25 +177,43 @@ fun BlockItemView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isActive) {
-                        OutlinedTextField(
-                            value = block.scoreText,
-                            onValueChange = { onUpdateBlock(block.copy(scoreText = it)) },
-                            placeholder = { Text("درجة السؤال (مثل: ٢٠ درجة)", fontSize = 11.sp) },
-                            textStyle = TextStyle(
-                                fontFamily = CairoFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            ),
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+                            color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
-                                .width(170.dp)
-                                .height(48.dp),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.secondary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
-                            )
-                        )
+                                .width(195.dp)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                BasicTextField(
+                                    value = block.scoreText,
+                                    onValueChange = { onUpdateBlock(block.copy(scoreText = it)) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    decorationBox = { inner ->
+                                        if (block.scoreText.isEmpty()) {
+                                            Text(
+                                                text = "درجة السؤال (مثل: ٢٠ درجة)",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
+                        }
                     } else if (block.scoreText.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -208,21 +237,33 @@ fun BlockItemView(
                 BlockType.HEADING -> {
                     HeadingBlockEditor(
                         block = block,
+                        isActive = isActive,
+                        pendingFocusOffset = pendingFocusOffset,
+                        onClearPendingFocus = onClearPendingFocus,
                         onActivate = onActivate,
+                        onCursorChange = onCursorChange,
                         onTextChange = onUpdateText
                     )
                 }
                 BlockType.PARAGRAPH -> {
                     ParagraphBlockEditor(
                         block = block,
+                        isActive = isActive,
+                        pendingFocusOffset = pendingFocusOffset,
+                        onClearPendingFocus = onClearPendingFocus,
                         onActivate = onActivate,
+                        onCursorChange = onCursorChange,
                         onTextChange = onUpdateText
                     )
                 }
                 BlockType.MATH_FORMULA -> {
                     MathFormulaBlockEditor(
                         block = block,
+                        isActive = isActive,
+                        pendingFocusOffset = pendingFocusOffset,
+                        onClearPendingFocus = onClearPendingFocus,
                         onActivate = onActivate,
+                        onCursorChange = onCursorChange,
                         onFormulaChange = onUpdateText,
                         onSecondaryTextChange = onUpdateSecondaryText
                     )
@@ -242,6 +283,8 @@ fun BlockItemView(
                 BlockType.IMAGE -> {
                     ImageBlockEditor(
                         block = block,
+                        isActive = isActive,
+                        onActivate = onActivate,
                         onPickImage = {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -273,7 +316,11 @@ fun BlockItemView(
 @Composable
 fun HeadingBlockEditor(
     block: DocumentBlock,
+    isActive: Boolean,
+    pendingFocusOffset: Int?,
+    onClearPendingFocus: () -> Unit,
     onActivate: () -> Unit,
+    onCursorChange: (Int) -> Unit,
     onTextChange: (String) -> Unit
 ) {
     val textAlign = when (block.alignment) {
@@ -288,44 +335,36 @@ fun HeadingBlockEditor(
         MaterialTheme.colorScheme.primary
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = block.text,
-            onValueChange = onTextChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (it.isFocused) onActivate() },
-            placeholder = { Text("اكتب عنوان السؤال هنا...", fontSize = 14.sp) },
-            textStyle = TextStyle(
-                fontFamily = CairoFontFamily,
-                fontSize = block.fontSizeSp.sp,
-                fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal,
-                fontStyle = if (block.isItalic) FontStyle.Italic else FontStyle.Normal,
-                textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
-                textAlign = textAlign,
-                color = textColor,
-                lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            )
-        )
-        if (MathExpressionEngine.containsMathMarkup(block.text)) {
-            Spacer(modifier = Modifier.height(6.dp))
-            PrintedMathPreview(
-                expressionText = block.text,
-                textColor = textColor,
-                fontSizeSp = block.fontSizeSp
-            )
-        }
-    }
+    WordRichTextEditor(
+        text = block.text,
+        isActive = isActive,
+        pendingFocusOffset = pendingFocusOffset,
+        onClearPendingFocus = onClearPendingFocus,
+        textStyle = TextStyle(
+            fontFamily = CairoFontFamily,
+            fontSize = block.fontSizeSp.sp,
+            fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (block.isItalic) FontStyle.Italic else FontStyle.Normal,
+            textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
+            textAlign = textAlign,
+            color = textColor,
+            lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
+        ),
+        placeholder = "اكتب عنوان السؤال هنا...",
+        onActivate = onActivate,
+        onCursorChange = onCursorChange,
+        onTextChange = onTextChange
+    )
 }
 
 @Composable
 fun ParagraphBlockEditor(
     block: DocumentBlock,
+    isActive: Boolean,
+    pendingFocusOffset: Int?,
+    onClearPendingFocus: () -> Unit,
     onActivate: () -> Unit,
+    onCursorChange: (Int) -> Unit,
     onTextChange: (String) -> Unit
 ) {
     val textAlign = when (block.alignment) {
@@ -340,216 +379,134 @@ fun ParagraphBlockEditor(
         MaterialTheme.colorScheme.onSurface
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = block.text,
-            onValueChange = onTextChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { if (it.isFocused) onActivate() },
-            placeholder = {
-                Text(
-                    text = "اكتب الأسئلة هنا أو اضغط «إدخال صوتي» أو «رموز الرياضيات»...",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                )
-            },
-            textStyle = TextStyle(
-                fontFamily = CairoFontFamily,
-                fontSize = block.fontSizeSp.sp,
-                fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal,
-                fontStyle = if (block.isItalic) FontStyle.Italic else FontStyle.Normal,
-                textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
-                textAlign = textAlign,
-                color = textColor,
-                lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            )
-        )
-        if (MathExpressionEngine.containsMathMarkup(block.text)) {
-            Spacer(modifier = Modifier.height(6.dp))
-            PrintedMathPreview(
-                expressionText = block.text,
-                textColor = textColor,
-                fontSizeSp = block.fontSizeSp
-            )
-        }
-    }
-}
-
-private enum class MathBuilderKind {
-    FRACTION,
-    MIXED_FRACTION,
-    ARABIC_ROOT,
-    STANDARD_ROOT,
-    LONG_DIVISION
+    WordRichTextEditor(
+        text = block.text,
+        isActive = isActive,
+        pendingFocusOffset = pendingFocusOffset,
+        onClearPendingFocus = onClearPendingFocus,
+        textStyle = TextStyle(
+            fontFamily = CairoFontFamily,
+            fontSize = block.fontSizeSp.sp,
+            fontWeight = if (block.isBold) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (block.isItalic) FontStyle.Italic else FontStyle.Normal,
+            textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
+            textAlign = textAlign,
+            color = textColor,
+            lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
+        ),
+        placeholder = "اكتب الأسئلة هنا أو اضغط «إدخال صوتي» أو «رموز الرياضيات» أو «الحركات والتشكيل»...",
+        onActivate = onActivate,
+        onCursorChange = onCursorChange,
+        onTextChange = onTextChange
+    )
 }
 
 @Composable
 fun MathFormulaBlockEditor(
     block: DocumentBlock,
+    isActive: Boolean,
+    pendingFocusOffset: Int?,
+    onClearPendingFocus: () -> Unit,
     onActivate: () -> Unit,
+    onCursorChange: (Int) -> Unit,
     onFormulaChange: (String) -> Unit,
     onSecondaryTextChange: (String) -> Unit
 ) {
-    var activeBuilder by remember { mutableStateOf<MathBuilderKind?>(null) }
-    var arg1 by remember { mutableStateOf("") }
-    var arg2 by remember { mutableStateOf("") }
-    var arg3 by remember { mutableStateOf("") }
-
-    activeBuilder?.let { kind ->
-        AlertDialog(
-            onDismissRequest = { activeBuilder = null },
-            title = {
-                Text(
-                    when (kind) {
-                        MathBuilderKind.FRACTION -> "إدراج كسر عمودي مطبوع"
-                        MathBuilderKind.MIXED_FRACTION -> "إدراج عدد كسري (صحيح + كسر)"
-                        MathBuilderKind.ARABIC_ROOT -> "إدراج جذر عربي مع خط علوي"
-                        MathBuilderKind.STANDARD_ROOT -> "إدراج جذر رياضي مع خط علوي"
-                        MathBuilderKind.LONG_DIVISION -> "إدراج قسمة طويلة"
-                    },
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (kind) {
-                        MathBuilderKind.FRACTION -> {
-                            OutlinedTextField(value = arg1, onValueChange = { arg1 = it }, label = { Text("البسط (الأعلى) مثل: ٥") }, singleLine = true)
-                            OutlinedTextField(value = arg2, onValueChange = { arg2 = it }, label = { Text("المقام (الأسفل) مثل: ١٢") }, singleLine = true)
-                        }
-                        MathBuilderKind.MIXED_FRACTION -> {
-                            OutlinedTextField(value = arg3, onValueChange = { arg3 = it }, label = { Text("العدد الصحيح مثل: ٣") }, singleLine = true)
-                            OutlinedTextField(value = arg1, onValueChange = { arg1 = it }, label = { Text("البسط (الأعلى) مثل: ٣") }, singleLine = true)
-                            OutlinedTextField(value = arg2, onValueChange = { arg2 = it }, label = { Text("المقام (الأسفل) مثل: ٤") }, singleLine = true)
-                        }
-                        MathBuilderKind.ARABIC_ROOT, MathBuilderKind.STANDARD_ROOT -> {
-                            OutlinedTextField(value = arg1, onValueChange = { arg1 = it }, label = { Text("العدد أو المقدار تحت الجذر (مثل: ١٩٦)") }, singleLine = true)
-                            OutlinedTextField(value = arg2, onValueChange = { arg2 = it }, label = { Text("دليل الجذر (اختياري، مثل: ٣ للتكعيبي)") }, singleLine = true)
-                        }
-                        MathBuilderKind.LONG_DIVISION -> {
-                            OutlinedTextField(value = arg1, onValueChange = { arg1 = it }, label = { Text("المقسوم عليه (يسار) مثل: ٢٥") }, singleLine = true)
-                            OutlinedTextField(value = arg2, onValueChange = { arg2 = it }, label = { Text("المقسوم (داخل القسمة) مثل: ٥٦٥٠") }, singleLine = true)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val snippet = when (kind) {
-                            MathBuilderKind.FRACTION -> "\\frac{${arg1.ifBlank { "١" }}}{${arg2.ifBlank { "٢" }}}"
-                            MathBuilderKind.MIXED_FRACTION -> "${arg3.ifBlank { "١" }} \\frac{${arg1.ifBlank { "١" }}}{${arg2.ifBlank { "٢" }}}"
-                            MathBuilderKind.ARABIC_ROOT -> if (arg2.isBlank()) "\\arsqrt{${arg1.ifBlank { "٢٥" }}}" else "\\arsqrt[${arg2.trim()}]{${arg1.ifBlank { "٢٧" }}}"
-                            MathBuilderKind.STANDARD_ROOT -> if (arg2.isBlank()) "\\sqrt{${arg1.ifBlank { "196" }}}" else "\\sqrt[${arg2.trim()}]{${arg1.ifBlank { "27" }}}"
-                            MathBuilderKind.LONG_DIVISION -> "\\longdiv{${arg1.ifBlank { "٢٥" }}}{${arg2.ifBlank { "٥٦٥٠" }}}"
-                        }
-                        val updated = if (block.text.isBlank()) snippet else "${block.text} $snippet"
-                        onFormulaChange(updated)
-                        arg1 = ""; arg2 = ""; arg3 = ""
-                        activeBuilder = null
-                    }
-                ) {
-                    Text("إدراج")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { activeBuilder = null }) { Text("إلغاء") }
-            }
-        )
-    }
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        color = if (isActive) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+        border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)) else null
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "معادلة / كسر عمودي / جذر مطبوع:",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+        Column(modifier = Modifier.padding(if (isActive) 10.dp else 4.dp)) {
+            if (isActive) {
+                Text(
+                    text = "معادلة / كسر عمودي / جذر مطبوع:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
-            // Quick visual builder chips (no manual coding needed)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { arg1 = ""; arg2 = ""; activeBuilder = MathBuilderKind.FRACTION },
-                    modifier = Modifier.height(36.dp)
-                ) { Text("+ كسر عمودي", fontSize = 11.sp) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val updated = if (block.text.isBlank()) "\\frac{}{}" else "${block.text} \\frac{}{}"
+                            onFormulaChange(updated)
+                        },
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("+ كسر عمودي", fontSize = 11.sp) }
 
-                OutlinedButton(
-                    onClick = { arg1 = ""; arg2 = ""; arg3 = ""; activeBuilder = MathBuilderKind.MIXED_FRACTION },
-                    modifier = Modifier.height(36.dp)
-                ) { Text("+ عدد كسري", fontSize = 11.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            val updated = if (block.text.isBlank()) "\\arsqrt{}" else "${block.text} \\arsqrt{}"
+                            onFormulaChange(updated)
+                        },
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("+ جذر عربي", fontSize = 11.sp) }
 
-                OutlinedButton(
-                    onClick = { arg1 = ""; arg2 = ""; activeBuilder = MathBuilderKind.ARABIC_ROOT },
-                    modifier = Modifier.height(36.dp)
-                ) { Text("+ جذر عربي", fontSize = 11.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            val updated = if (block.text.isBlank()) "\\sqrt{}" else "${block.text} \\sqrt{}"
+                            onFormulaChange(updated)
+                        },
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("+ جذر قياسي", fontSize = 11.sp) }
 
-                OutlinedButton(
-                    onClick = { arg1 = ""; arg2 = ""; activeBuilder = MathBuilderKind.STANDARD_ROOT },
-                    modifier = Modifier.height(36.dp)
-                ) { Text("+ جذر قياسي", fontSize = 11.sp) }
-
-                OutlinedButton(
-                    onClick = { arg1 = ""; arg2 = ""; activeBuilder = MathBuilderKind.LONG_DIVISION },
-                    modifier = Modifier.height(36.dp)
-                ) { Text("+ قسمة طويلة", fontSize = 11.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            val updated = if (block.text.isBlank()) "\\longdiv{}{}" else "${block.text} \\longdiv{}{}"
+                            onFormulaChange(updated)
+                        },
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("+ قسمة طويلة", fontSize = 11.sp) }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            if (block.text.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                PrintedMathPreview(
-                    expressionText = block.text,
-                    textColor = Color(0xFF0F172A),
-                    fontSizeSp = block.fontSizeSp.coerceAtLeast(16)
+            WordRichTextEditor(
+                text = block.text,
+                isActive = isActive,
+                pendingFocusOffset = pendingFocusOffset,
+                onClearPendingFocus = onClearPendingFocus,
+                textStyle = TextStyle(
+                    fontFamily = CairoFontFamily,
+                    fontSize = block.fontSizeSp.coerceAtLeast(16).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
+                    textAlign = TextAlign.Start
+                ),
+                placeholder = "اضغط + كسر عمودي أو + جذر لإدراج الصيغة...",
+                onActivate = onActivate,
+                onCursorChange = onCursorChange,
+                onTextChange = onFormulaChange
+            )
+
+            if (isActive || block.secondaryText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = block.secondaryText,
+                    onValueChange = onSecondaryTextChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onActivate() },
+                    textStyle = TextStyle(
+                        fontFamily = CairoFontFamily,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    placeholder = { Text("نص السؤال أو الشرح المرافق (اختياري)...") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    )
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = block.text,
-                onValueChange = onFormulaChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onActivate() },
-                textStyle = TextStyle(
-                    fontFamily = CairoFontFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                ),
-                placeholder = { Text("استخدم الأزرار أعلاه لإضافة كسور عمودية أو جذور أو قسمة طويلة") }
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = block.secondaryText,
-                onValueChange = onSecondaryTextChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onActivate() },
-                textStyle = TextStyle(
-                    fontFamily = CairoFontFamily,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                placeholder = { Text("نص السؤال أو الشرح المرافق (اختياري)...") }
-            )
         }
     }
 }
@@ -750,67 +707,91 @@ fun TableBlockEditor(
 @Composable
 fun ImageBlockEditor(
     block: DocumentBlock,
+    isActive: Boolean,
+    onActivate: () -> Unit,
     onPickImage: () -> Unit,
     onUpdateBlock: (DocumentBlock) -> Unit
 ) {
-    val context = LocalContext.current
-    val bitmap = remember(block.imageUri) {
-        if (!block.imageUri.isNullOrBlank()) {
-            try {
-                val uri = Uri.parse(block.imageUri)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            } catch (e: Exception) {
-                null
-            }
-        } else {
-            null
-        }
-    }
+    val (imageBitmap, aspectRatio) = rememberDecodedBitmap(block.imageUri)
+    val density = LocalDensity.current
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = when (block.alignment) {
+            TextAlignment.START -> Alignment.Start
+            TextAlignment.END -> Alignment.End
+            else -> Alignment.CenterHorizontally
+        }
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = "صورة المستند أو المسألة",
+        if (imageBitmap != null) {
+            val widthFraction = block.imageWidthPercent.coerceIn(15, 100) / 100f
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth(block.imageWidthPercent / 100f)
-                    .height(180.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Size toggle (50%, 75%, 100%)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxWidth(widthFraction)
+                    .then(
+                        if (block.imageHeightDp > 0) {
+                            Modifier.height(block.imageHeightDp.dp)
+                        } else {
+                            Modifier.aspectRatio(aspectRatio)
+                        }
+                    )
+                    .clip(RoundedCornerShape(6.dp))
+                    .then(
+                        if (isActive) {
+                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                        } else Modifier
+                    )
+                    .clickable { onActivate() }
             ) {
-                Text("حجم العرض: ", fontSize = 12.sp)
-                listOf(50, 75, 100).forEach { pct ->
-                    OutlinedButton(
-                        onClick = { onUpdateBlock(block.copy(imageWidthPercent = pct)) },
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = "صورة المستند أو المسألة",
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = if (block.imageHeightDp > 0) ContentScale.FillBounds else ContentScale.Fit
+                )
+
+                if (isActive) {
+                    // Bottom-end corner drag handle for flexible sizing
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(topStart = 8.dp),
                         modifier = Modifier
-                            .padding(horizontal = 2.dp)
-                            .height(30.dp)
+                            .align(Alignment.BottomEnd)
+                            .pointerInput(block.id) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaPct = (dragAmount.x / 3f).roundToInt()
+                                    val newWidth = (block.imageWidthPercent + deltaPct).coerceIn(15, 100)
+                                    val newHeight = if (block.imageHeightDp > 0) {
+                                        (block.imageHeightDp + with(density) { dragAmount.y.toDp().value }.roundToInt()).coerceIn(40, 480)
+                                    } else 0
+                                    onUpdateBlock(
+                                        block.copy(
+                                            imageWidthPercent = newWidth,
+                                            imageHeightDp = newHeight
+                                        )
+                                    )
+                                }
+                            }
                     ) {
-                        Text("$pct%", fontSize = 11.sp, fontWeight = if (block.imageWidthPercent == pct) FontWeight.Bold else FontWeight.Normal)
+                        Text(
+                            text = "⤢ تكبير",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onPickImage,
-                    modifier = Modifier.height(30.dp)
-                ) {
-                    Text("تغيير الصورة", fontSize = 11.sp)
-                }
+            }
+
+            if (isActive) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OfficeImageControlsPanel(
+                    block = block,
+                    onPickImage = onPickImage,
+                    onUpdateBlock = onUpdateBlock
+                )
             }
         } else {
             Surface(
@@ -818,7 +799,10 @@ fun ImageBlockEditor(
                     .fillMaxWidth()
                     .height(120.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onPickImage() },
+                    .clickable {
+                        onActivate()
+                        onPickImage()
+                    },
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {

@@ -38,6 +38,7 @@ enum class ScreenState {
 enum class ActiveBottomSheet {
     NONE,
     DIACRITICS,
+    PUNCTUATION,
     MATH_SYMBOLS,
     NUMERALS,
     VOICE_INPUT,
@@ -64,6 +65,12 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
 
     private val _activeBlockIndex = MutableStateFlow(0)
     val activeBlockIndex: StateFlow<Int> = _activeBlockIndex.asStateFlow()
+
+    private val _activeCursorOffset = MutableStateFlow<Int?>(null)
+    val activeCursorOffset: StateFlow<Int?> = _activeCursorOffset.asStateFlow()
+
+    private val _pendingFocusOffset = MutableStateFlow<Int?>(null)
+    val pendingFocusOffset: StateFlow<Int?> = _pendingFocusOffset.asStateFlow()
 
     private val _activeSheet = MutableStateFlow(ActiveBottomSheet.NONE)
     val activeSheet: StateFlow<ActiveBottomSheet> = _activeSheet.asStateFlow()
@@ -164,8 +171,22 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
 
     fun setActiveBlock(index: Int) {
         if (index in 0 until _currentDoc.value.blocks.size) {
+            if (_activeBlockIndex.value != index) {
+                _activeCursorOffset.value = null
+            }
             _activeBlockIndex.value = index
         }
+    }
+
+    fun setActiveCursorOffset(blockIndex: Int, offset: Int) {
+        if (blockIndex in 0 until _currentDoc.value.blocks.size) {
+            _activeBlockIndex.value = blockIndex
+            _activeCursorOffset.value = offset.coerceAtLeast(0)
+        }
+    }
+
+    fun clearPendingFocusOffset() {
+        _pendingFocusOffset.value = null
     }
 
     fun updateDocumentTitle(title: String) {
@@ -275,19 +296,28 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         val targetIdx = if (curr.type == BlockType.PARAGRAPH || curr.type == BlockType.HEADING || curr.type == BlockType.MATH_FORMULA) {
             currentIdx
         } else {
-            val found = list.indexOfLast {
+            val found = list.indexOfFirst {
                 it.type == BlockType.PARAGRAPH || it.type == BlockType.HEADING || it.type == BlockType.MATH_FORMULA
             }
             if (found >= 0) {
                 _activeBlockIndex.value = found
+                _activeCursorOffset.value = null
                 found
             } else {
                 currentIdx
             }
         }
         val targetBlock = list[targetIdx]
-        list[targetIdx] = targetBlock.copy(text = targetBlock.text + inserted)
+        val oldText = targetBlock.text
+        val insertPos = (_activeCursorOffset.value ?: oldText.length).coerceIn(0, oldText.length)
+        val newText = oldText.substring(0, insertPos) + inserted + oldText.substring(insertPos)
+        list[targetIdx] = targetBlock.copy(text = newText)
         _currentDoc.value = _currentDoc.value.copy(blocks = list)
+        val newOffset = insertPos + inserted.length
+        _activeCursorOffset.value = newOffset
+        if (inserted.contains("\\frac{") || inserted.contains("\\arsqrt") || inserted.contains("\\sqrt") || inserted.contains("\\longdiv{") || inserted.contains("\\box{")) {
+            _pendingFocusOffset.value = insertPos
+        }
     }
 
     fun addBlock(type: BlockType, insertAfterIndex: Int = -1) {
@@ -325,7 +355,8 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             BlockType.IMAGE -> DocumentBlock(
                 type = BlockType.IMAGE,
                 text = "صورة توضيحية",
-                imageWidthPercent = 100
+                imageWidthPercent = 60,
+                imageWrapMode = "INLINE"
             )
             BlockType.DIVIDER -> DocumentBlock(
                 type = BlockType.DIVIDER,

@@ -64,6 +64,16 @@ class ExampleRobolectricTest {
                 DocumentBlock(
                     type = BlockType.MATH_FORMULA,
                     text = "∫ x² dx = x³/3 + C"
+                ),
+                DocumentBlock(
+                    type = BlockType.IMAGE,
+                    imageUri = "content://media/external/images/1",
+                    imageWidthPercent = 45,
+                    imageWrapMode = "BEHIND_TEXT",
+                    imageHeightDp = 180,
+                    imageOffsetXPercent = 0.25f,
+                    imageOffsetYDp = 120f,
+                    imageAlpha = 0.4f
                 )
             )
         )
@@ -73,8 +83,17 @@ class ExampleRobolectricTest {
 
         val deserialized = DocumentJsonHelper.fromJson(json)
         assertEquals("نموذج اختبار رياضيات", deserialized.title)
-        assertEquals(2, deserialized.blocks.size)
+        assertEquals(3, deserialized.blocks.size)
         assertEquals("اختبار مادة الرياضيات", deserialized.blocks[0].text)
         assertEquals(BlockType.MATH_FORMULA, deserialized.blocks[1].type)
+        val img = deserialized.blocks[2]
+        assertEquals(BlockType.IMAGE, img.type)
+        assertEquals("BEHIND_TEXT", img.imageWrapMode)
+        assertEquals(45, img.imageWidthPercent)
+        assertEquals(180, img.imageHeightDp)
+        assertEquals(0.25f, img.imageOffsetXPercent, 0.01f)
+        assertEquals(120f, img.imageOffsetYDp, 0.01f)
+        assertEquals(0.4f, img.imageAlpha, 0.01f)
     }
 }
+

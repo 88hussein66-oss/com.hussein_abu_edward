@@ -44,15 +44,23 @@ fun PrintedMathPreview(
     expressionText: String,
     textColor: Color = Color(0xFF0F172A),
     fontSizeSp: Int = 16,
+    showBackgroundBox: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val lines = expressionText.split("\n")
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
-            .border(0.8.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .then(
+                if (showBackgroundBox) {
+                    Modifier
+                        .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
+                        .border(0.8.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                } else {
+                    Modifier.padding(vertical = 2.dp)
+                }
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         lines.forEach { line ->

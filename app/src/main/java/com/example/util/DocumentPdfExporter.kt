@@ -191,6 +191,9 @@ object DocumentPdfExporter {
 
         fun ensureSpace(neededHeight: Float) {
             if (currentY + neededHeight > BOTTOM_LIMIT) {
+                if (pageNumber == 1) {
+                    drawFloatingImages(canvas, context, content, "IN_FRONT_OF_TEXT")
+                }
                 drawFooterOnPage(canvas, content, pageNumber)
                 document.finishPage(currentPage)
                 pageNumber++
@@ -200,6 +203,9 @@ object DocumentPdfExporter {
                 canvas = currentPage.canvas
             }
         }
+
+        // Draw floating images BEHIND text on Page 1
+        drawFloatingImages(canvas, context, content, "BEHIND_TEXT")
 
         // Draw Clean 3-Column Header on Page 1 (No icon, no background image)
         if (content.isIraqiExam) {
@@ -567,13 +573,21 @@ object DocumentPdfExporter {
                 }
 
                 BlockType.IMAGE -> {
+                    if (block.imageWrapMode == "BEHIND_TEXT" || block.imageWrapMode == "IN_FRONT_OF_TEXT") {
+                        continue
+                    }
                     if (!block.imageUri.isNullOrBlank()) {
                         try {
                             val bitmap = loadBitmap(context, block.imageUri!!)
                             if (bitmap != null) {
-                                val targetWidth = ((PAGE_WIDTH - (MARGIN * 2)) * (block.imageWidthPercent / 100f)).coerceAtLeast(100f)
-                                val aspectRatio = bitmap.height.toFloat() / bitmap.width.toFloat()
-                                val targetHeight = (targetWidth * aspectRatio).coerceAtMost(160f)
+                                val maxAvailWidth = PAGE_WIDTH - (MARGIN * 2)
+                                val targetWidth = (maxAvailWidth * (block.imageWidthPercent.coerceIn(15, 100) / 100f)).coerceAtLeast(48f)
+                                val aspectRatio = if (bitmap.width > 0) bitmap.height.toFloat() / bitmap.width.toFloat() else 0.7f
+                                val targetHeight = if (block.imageHeightDp > 0) {
+                                    (block.imageHeightDp * 0.75f).coerceIn(30f, 480f)
+                                } else {
+                                    (targetWidth * aspectRatio).coerceAtMost(420f)
+                                }
 
                                 ensureSpace(targetHeight + 12f)
 
@@ -586,7 +600,10 @@ object DocumentPdfExporter {
 
                                 val srcRect = Rect(0, 0, bitmap.width, bitmap.height)
                                 val dstRect = RectF(x, currentY, x + targetWidth, currentY + targetHeight)
-                                canvas.drawBitmap(bitmap, srcRect, dstRect, null)
+                                val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                                    alpha = (block.imageAlpha.coerceIn(0.15f, 1f) * 255).toInt()
+                                }
+                                canvas.drawBitmap(bitmap, srcRect, dstRect, imgPaint)
                                 currentY += targetHeight + 10f
                             }
                         } catch (_: Exception) {
@@ -653,8 +670,50 @@ object DocumentPdfExporter {
             }
         }
 
+        if (pageNumber == 1) {
+            drawFloatingImages(canvas, context, content, "IN_FRONT_OF_TEXT")
+        }
         drawFooterOnPage(canvas, content, pageNumber)
         document.finishPage(currentPage)
+    }
+
+    private fun drawFloatingImages(
+        canvas: Canvas,
+        context: Context,
+        content: DocumentContent,
+        wrapMode: String
+    ) {
+        val floatingBlocks = content.blocks.filter {
+            it.type == BlockType.IMAGE && it.imageWrapMode == wrapMode && !it.imageUri.isNullOrBlank()
+        }
+        if (floatingBlocks.isEmpty()) return
+
+        for (block in floatingBlocks) {
+            try {
+                val bitmap = loadBitmap(context, block.imageUri!!) ?: continue
+                val usableWidth = PAGE_WIDTH - (MARGIN * 2)
+                val targetWidth = (usableWidth * (block.imageWidthPercent.coerceIn(15, 100) / 100f)).coerceAtLeast(48f)
+                val aspectRatio = if (bitmap.width > 0) bitmap.height.toFloat() / bitmap.width.toFloat() else 0.7f
+                val targetHeight = if (block.imageHeightDp > 0) {
+                    (block.imageHeightDp * 0.75f).coerceIn(30f, 520f)
+                } else {
+                    (targetWidth * aspectRatio).coerceAtMost(560f)
+                }
+
+                val maxX = (PAGE_WIDTH - targetWidth).coerceAtLeast(0f)
+                val x = (maxX * block.imageOffsetXPercent.coerceIn(0f, 1f))
+                val y = (MARGIN + (block.imageOffsetYDp * 0.75f))
+                    .coerceIn(0f, (PAGE_HEIGHT - targetHeight).coerceAtLeast(0f))
+
+                val srcRect = Rect(0, 0, bitmap.width, bitmap.height)
+                val dstRect = RectF(x, y, x + targetWidth, y + targetHeight)
+                val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = (block.imageAlpha.coerceIn(0.15f, 1f) * 255).toInt()
+                }
+                canvas.drawBitmap(bitmap, srcRect, dstRect, imgPaint)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun measureTokenWidth(token: MathToken, paint: Paint): Float {
@@ -664,7 +723,7 @@ object DocumentPdfExporter {
             is MathToken.Fraction -> {
                 val nw = smallPaint.measureText(token.numerator)
                 val dw = smallPaint.measureText(token.denominator)
-                maxOf(nw, dw, 18f) + 8f
+                maxOf(nw, dw, 22f) + 12f
             }
             is MathToken.Root -> {
                 val idxW = if (token.index.isNotBlank()) smallPaint.measureText(token.index) * 0.85f + 2f else 0f

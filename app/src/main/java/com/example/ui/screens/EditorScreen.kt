@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +31,8 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FormatPaint
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Print
@@ -39,6 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,16 +70,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.BlockType
 import com.example.ui.components.AddBlockBottomSheet
 import com.example.ui.components.BlockItemView
 import com.example.ui.components.DiacriticsAndSymbolsPanel
+import com.example.ui.components.FloatingPaperImageItem
+import com.example.ui.components.OfficeImageControlsPanel
 import com.example.ui.components.StyleSettingsBottomSheet
 import com.example.ui.components.VoiceTypingDialog
 import com.example.ui.theme.CairoFontFamily
@@ -89,6 +100,7 @@ fun EditorScreen(
     val context = LocalContext.current
     val currentDoc by viewModel.currentDoc.collectAsStateWithLifecycle()
     val activeBlockIndex by viewModel.activeBlockIndex.collectAsStateWithLifecycle()
+    val pendingFocusOffset by viewModel.pendingFocusOffset.collectAsStateWithLifecycle()
     val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -96,6 +108,18 @@ fun EditorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var isEditingTitle by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var paperSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val floatingPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val activeBlock = currentDoc.blocks.getOrNull(activeBlockIndex)
+            if (activeBlock != null && activeBlock.type == BlockType.IMAGE) {
+                viewModel.setBlockImage(activeBlockIndex, uri.toString())
+            }
+        }
+    }
 
     BackHandler {
         viewModel.navigateToHome()
@@ -214,11 +238,15 @@ fun EditorScreen(
             ) {
                 // Secondary action drawers if active
                 when (activeSheet) {
-                    ActiveBottomSheet.DIACRITICS, ActiveBottomSheet.MATH_SYMBOLS, ActiveBottomSheet.NUMERALS -> {
+                    ActiveBottomSheet.DIACRITICS,
+                    ActiveBottomSheet.PUNCTUATION,
+                    ActiveBottomSheet.MATH_SYMBOLS,
+                    ActiveBottomSheet.NUMERALS -> {
                         val initialCatId = when (activeSheet) {
                             ActiveBottomSheet.MATH_SYMBOLS -> "math_basic"
                             ActiveBottomSheet.NUMERALS -> "ar_digits"
-                            else -> "punctuation"
+                            ActiveBottomSheet.PUNCTUATION -> "punctuation"
+                            else -> "diacritics"
                         }
                         DiacriticsAndSymbolsPanel(
                             initialCategoryId = initialCatId,
@@ -303,7 +331,7 @@ fun EditorScreen(
                             }
                         )
 
-                        // 3. Diacritics & Arabic signs (الحركات)
+                        // 3. Diacritics & Arabic signs (الحركات والتشكيل)
                         WordToolbarItem(
                             icon = Icons.Default.Translate,
                             label = "الحركات والتشكيل",
@@ -315,10 +343,22 @@ fun EditorScreen(
                             }
                         )
 
-                        // 4. Math symbols (رموز الرياضيات)
+                        // 3b. Punctuation & Commas (الفواصل والترقيم)
+                        WordToolbarItem(
+                            icon = Icons.Default.FormatQuote,
+                            label = "الفواصل والترقيم",
+                            isActive = activeSheet == ActiveBottomSheet.PUNCTUATION,
+                            onClick = {
+                                viewModel.setActiveSheet(
+                                    if (activeSheet == ActiveBottomSheet.PUNCTUATION) ActiveBottomSheet.NONE else ActiveBottomSheet.PUNCTUATION
+                                )
+                            }
+                        )
+
+                        // 4. Math symbols (رموز الرياضيات و الكسور)
                         WordToolbarItem(
                             icon = Icons.Default.Calculate,
-                            label = "رموز الرياضيات",
+                            label = "الكسور والرياضيات",
                             isActive = activeSheet == ActiveBottomSheet.MATH_SYMBOLS,
                             onClick = {
                                 viewModel.setActiveSheet(
@@ -379,6 +419,58 @@ fun EditorScreen(
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Floating Images Selector Strip (so Behind-Text / Front-of-Text images are always 1 tap away)
+                val floatingImageIndices = currentDoc.blocks.mapIndexedNotNull { idx, b ->
+                    if (b.type == BlockType.IMAGE && (b.imageWrapMode == "BEHIND_TEXT" || b.imageWrapMode == "IN_FRONT_OF_TEXT")) idx else null
+                }
+                if (floatingImageIndices.isNotEmpty()) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 2.dp
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("صور الطبقة العائمة:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    floatingImageIndices.forEachIndexed { num, blockIdx ->
+                                        val b = currentDoc.blocks[blockIdx]
+                                        val label = if (b.imageWrapMode == "BEHIND_TEXT") "صورة ${num + 1} (خلف النص)" else "صورة ${num + 1} (أمام النص)"
+                                        FilterChip(
+                                            selected = activeBlockIndex == blockIdx,
+                                            onClick = { viewModel.setActiveBlock(blockIdx) },
+                                            leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text(label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+
+                                val activeFloating = currentDoc.blocks.getOrNull(activeBlockIndex)
+                                if (activeFloating != null && activeFloating.type == BlockType.IMAGE && activeFloating.imageWrapMode != "INLINE") {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    OfficeImageControlsPanel(
+                                        block = activeFloating,
+                                        onPickImage = {
+                                            floatingPhotoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        onUpdateBlock = { updated -> viewModel.updateBlock(activeBlockIndex, updated) },
+                                        onDelete = { viewModel.removeBlock(activeBlockIndex) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // The Document Paper Sheet
                 item {
                     Card(
@@ -389,11 +481,33 @@ fun EditorScreen(
                         shape = RoundedCornerShape(4.dp),
                         border = if (currentDoc.isIraqiExam) BorderStroke(1.dp, Color(0xFF0F172A)) else null
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp)
+                                .onSizeChanged { paperSize = it }
                         ) {
+                            // LAYER 1: Floating Images BEHIND Text (Word "Behind Text" layer)
+                            currentDoc.blocks.forEachIndexed { idx, block ->
+                                if (block.type == BlockType.IMAGE && block.imageWrapMode == "BEHIND_TEXT") {
+                                    FloatingPaperImageItem(
+                                        block = block,
+                                        paperWidthPx = paperSize.width,
+                                        paperHeightPx = paperSize.height,
+                                        showBitmapOnly = true,
+                                        showHandlesOnly = false,
+                                        isSelected = idx == activeBlockIndex,
+                                        onSelect = { viewModel.setActiveBlock(idx) },
+                                        onUpdateBlock = { updated -> viewModel.updateBlock(idx, updated) }
+                                    )
+                                }
+                            }
+
+                            // LAYER 2: Document Header, Text, Questions, Equations, Inline Images & Signatures
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
                             // ==================== Iraqi Official Exam Header (Clean 3-Column Layout, No Icon / No Background) ====================
                             if (currentDoc.isIraqiExam) {
                                 Surface(
@@ -569,13 +683,19 @@ fun EditorScreen(
                                 thickness = 0.8.dp
                             )
 
-                            // Document Blocks List
+                            // Document Blocks List (Inline flow blocks; floating Behind/Front images render in their Z-layers)
                             currentDoc.blocks.forEachIndexed { index, block ->
+                                if (block.type == BlockType.IMAGE && (block.imageWrapMode == "BEHIND_TEXT" || block.imageWrapMode == "IN_FRONT_OF_TEXT")) {
+                                    return@forEachIndexed
+                                }
                                 BlockItemView(
                                     block = block,
                                     index = index,
                                     isActive = index == activeBlockIndex,
+                                    pendingFocusOffset = if (index == activeBlockIndex) pendingFocusOffset else null,
+                                    onClearPendingFocus = { viewModel.clearPendingFocusOffset() },
                                     onActivate = { viewModel.setActiveBlock(index) },
+                                    onCursorChange = { offset -> viewModel.setActiveCursorOffset(index, offset) },
                                     onUpdateText = { viewModel.updateBlockText(index, it) },
                                     onUpdateSecondaryText = { viewModel.updateBlockSecondaryText(index, it) },
                                     onUpdateBlock = { viewModel.updateBlock(index, it) },
@@ -618,7 +738,36 @@ fun EditorScreen(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                 )
                             )
-                        }
+                            } // End Column (Layer 2)
+
+                            // LAYER 3: Floating Images IN FRONT OF Text + interactive handles for active Behind-Text image
+                            currentDoc.blocks.forEachIndexed { idx, block ->
+                                if (block.type == BlockType.IMAGE && block.imageWrapMode == "IN_FRONT_OF_TEXT") {
+                                    FloatingPaperImageItem(
+                                        block = block,
+                                        paperWidthPx = paperSize.width,
+                                        paperHeightPx = paperSize.height,
+                                        showBitmapOnly = false,
+                                        showHandlesOnly = false,
+                                        isSelected = idx == activeBlockIndex,
+                                        onSelect = { viewModel.setActiveBlock(idx) },
+                                        onUpdateBlock = { updated -> viewModel.updateBlock(idx, updated) }
+                                    )
+                                } else if (block.type == BlockType.IMAGE && block.imageWrapMode == "BEHIND_TEXT" && idx == activeBlockIndex) {
+                                    // Render transparent interactive drag/resize handles above text while bitmap remains behind text
+                                    FloatingPaperImageItem(
+                                        block = block,
+                                        paperWidthPx = paperSize.width,
+                                        paperHeightPx = paperSize.height,
+                                        showBitmapOnly = false,
+                                        showHandlesOnly = true,
+                                        isSelected = true,
+                                        onSelect = { viewModel.setActiveBlock(idx) },
+                                        onUpdateBlock = { updated -> viewModel.updateBlock(idx, updated) }
+                                    )
+                                }
+                            }
+                        } // End Box
                     }
                 }
             }

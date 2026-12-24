@@ -67,5 +67,28 @@ class ExampleUnitTest {
         assertTrue(engDoc.blocks.last().signatureRole.contains("Member Teacher"))
         assertTrue(engDoc.blocks.last().signatureName.contains("Teacher of English"))
     }
+
+    @Test
+    fun testMathSpanRoundTripAndDiacriticsComplete() {
+        val sample = """احسب \frac{٣}{٥} + \arsqrt[٣]{٢٧}"""
+        val spans = com.example.util.MathExpressionEngine.parseLineWithSpans(sample)
+        val reconstructed = spans.joinToString("") { com.example.util.MathExpressionEngine.formatToken(it.token) }
+        assertEquals(sample, reconstructed)
+
+        val emptyFractionSpans = com.example.util.MathExpressionEngine.parseLineWithSpans("""\frac{}{}""")
+        assertEquals(1, emptyFractionSpans.size)
+        assertTrue(emptyFractionSpans.first().token is com.example.util.MathToken.Fraction)
+
+        val marks = com.example.util.ArabicAndMathSymbols.diacritics.map { it.labelAr }
+        assertTrue(marks.any { it.contains("فتحة") })
+        assertTrue(marks.any { it.contains("ضمة") })
+        assertTrue(marks.any { it.contains("كسرة") })
+        assertTrue(marks.any { it.contains("سكون") })
+        assertTrue(marks.any { it.contains("شدة") })
+        assertTrue(marks.any { it.contains("تنوين فتح") })
+        assertTrue(marks.any { it.contains("تنوين ضم") })
+        assertTrue(marks.any { it.contains("تنوين كسر") })
+    }
 }
+
 

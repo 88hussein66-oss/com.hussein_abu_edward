@@ -45,6 +45,11 @@ object DocumentJsonHelper {
             bObj.put("backgroundColorHex", block.backgroundColorHex)
             bObj.put("imageUri", block.imageUri ?: "")
             bObj.put("imageWidthPercent", block.imageWidthPercent)
+            bObj.put("imageWrapMode", block.imageWrapMode)
+            bObj.put("imageHeightDp", block.imageHeightDp)
+            bObj.put("imageOffsetXPercent", block.imageOffsetXPercent.toDouble())
+            bObj.put("imageOffsetYDp", block.imageOffsetYDp.toDouble())
+            bObj.put("imageAlpha", block.imageAlpha.toDouble())
             bObj.put("listType", block.listType)
             bObj.put("signatureName", block.signatureName)
             bObj.put("signatureRole", block.signatureRole)
@@ -165,7 +170,12 @@ object DocumentJsonHelper {
                         textColorHex = bObj.optString("textColorHex", "#0F172A"),
                         backgroundColorHex = bObj.optString("backgroundColorHex", "TRANSPARENT"),
                         imageUri = bObj.optString("imageUri").takeIf { it.isNotBlank() },
-                        imageWidthPercent = bObj.optInt("imageWidthPercent", 100),
+                        imageWidthPercent = bObj.optInt("imageWidthPercent", 60),
+                        imageWrapMode = bObj.optString("imageWrapMode", "INLINE"),
+                        imageHeightDp = bObj.optInt("imageHeightDp", 0),
+                        imageOffsetXPercent = bObj.optDouble("imageOffsetXPercent", 0.5).toFloat().coerceIn(0f, 1f),
+                        imageOffsetYDp = bObj.optDouble("imageOffsetYDp", 60.0).toFloat().coerceAtLeast(0f),
+                        imageAlpha = bObj.optDouble("imageAlpha", 1.0).toFloat().coerceIn(0.15f, 1f),
                         listItems = listItems,
                         listType = bObj.optString("listType", "BULLET"),
                         tableHeaders = tableHeaders,

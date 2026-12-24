@@ -37,7 +37,12 @@ data class DocumentBlock(
     var textColorHex: String = "#0F172A",
     var backgroundColorHex: String = "TRANSPARENT",
     var imageUri: String? = null,
-    var imageWidthPercent: Int = 100, // 50, 75, 100
+    var imageWidthPercent: Int = 60, // 15..100
+    var imageWrapMode: String = "INLINE", // "INLINE", "BEHIND_TEXT", "IN_FRONT_OF_TEXT"
+    var imageHeightDp: Int = 0, // 0 = auto aspect ratio, >0 = custom height
+    var imageOffsetXPercent: Float = 0.5f, // 0f..1f horizontal position for floating layers
+    var imageOffsetYDp: Float = 60f, // vertical offset in dp for floating layers
+    var imageAlpha: Float = 1.0f, // 0.15f..1.0f
     var listItems: List<String> = emptyList(),
     var listType: String = "BULLET", // "BULLET", "NUMBERED_AR", "NUMBERED_EN"
     var tableHeaders: List<String> = emptyList(),
