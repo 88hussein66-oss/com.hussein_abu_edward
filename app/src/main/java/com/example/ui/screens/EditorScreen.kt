@@ -1,0 +1,628 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FormatPaint
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.AddBlockBottomSheet
+import com.example.ui.components.BlockItemView
+import com.example.ui.components.DiacriticsAndSymbolsPanel
+import com.example.ui.components.StyleSettingsBottomSheet
+import com.example.ui.components.VoiceTypingDialog
+import com.example.ui.theme.CairoFontFamily
+import com.example.ui.viewmodel.ActiveBottomSheet
+import com.example.ui.viewmodel.DocumentViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    viewModel: DocumentViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val currentDoc by viewModel.currentDoc.collectAsStateWithLifecycle()
+    val activeBlockIndex by viewModel.activeBlockIndex.collectAsStateWithLifecycle()
+    val activeSheet by viewModel.activeSheet.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isEditingTitle by remember { mutableStateOf(false) }
+
+    BackHandler {
+        viewModel.navigateToHome()
+    }
+
+    LaunchedEffect(statusMessage) {
+        statusMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    if (isEditingTitle) {
+                        OutlinedTextField(
+                            value = currentDoc.title,
+                            onValueChange = { viewModel.updateDocumentTitle(it) },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontFamily = CairoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color.White
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.5f)
+                            )
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.clickable { isEditingTitle = true }
+                        ) {
+                            Text(
+                                text = currentDoc.title.ifBlank { "مستند بدون عنوان" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = if (currentDoc.isIraqiExam) "أسئلة امتحانية للمدارس العراقية • ${currentDoc.examGrade}" else "اضغط لتعديل العنوان • ${currentDoc.category}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = { viewModel.navigateToHome() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "الرجوع للرئيسية",
+                            tint = Color.White
+                        )
+                    }
+                },
+                actions = {
+                    if (isEditingTitle) {
+                        IconButton(onClick = { isEditingTitle = false }) {
+                            Icon(Icons.Default.Check, contentDescription = "تأكيد العنوان", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = { viewModel.saveDocument() }) {
+                        Icon(Icons.Default.Save, contentDescription = "حفظ المستند", tint = Color.White)
+                    }
+                    IconButton(onClick = { viewModel.printCurrentDocument(context) }) {
+                        Icon(Icons.Default.Print, contentDescription = "طباعة المستند", tint = Color.White)
+                    }
+                    IconButton(onClick = { viewModel.shareCurrentDocumentPdf(context) }) {
+                        Icon(Icons.Default.Share, contentDescription = "مشاركة كـ PDF", tint = Color.White)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            )
+        },
+        bottomBar = {
+            // Word-like bottom editing toolbar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                // Secondary action drawers if active
+                when (activeSheet) {
+                    ActiveBottomSheet.DIACRITICS, ActiveBottomSheet.MATH_SYMBOLS, ActiveBottomSheet.NUMERALS -> {
+                        DiacriticsAndSymbolsPanel(
+                            onSymbolClick = { symbol ->
+                                viewModel.insertTextIntoActiveBlock(symbol)
+                            },
+                            onClose = { viewModel.setActiveSheet(ActiveBottomSheet.NONE) }
+                        )
+                    }
+                    ActiveBottomSheet.STYLE_SETTINGS -> {
+                        val activeBlock = currentDoc.blocks.getOrNull(activeBlockIndex)
+                        if (activeBlock != null) {
+                            StyleSettingsBottomSheet(
+                                block = activeBlock,
+                                onUpdateStyle = { fSize, bold, italic, underline, align, colorHex ->
+                                    viewModel.updateActiveBlockStyle(fSize, bold, italic, underline, align, colorHex)
+                                },
+                                onConvertNumerals = { toArabic, entireDoc ->
+                                    viewModel.convertNumerals(toArabic, entireDoc)
+                                },
+                                onClose = { viewModel.setActiveSheet(ActiveBottomSheet.NONE) }
+                            )
+                        }
+                    }
+                    ActiveBottomSheet.ADD_BLOCK -> {
+                        AddBlockBottomSheet(
+                            onSelectBlockType = { type ->
+                                viewModel.addBlock(type, activeBlockIndex)
+                            },
+                            onClose = { viewModel.setActiveSheet(ActiveBottomSheet.NONE) }
+                        )
+                    }
+                    else -> {}
+                }
+
+                // Main Word-like Quick Access Strip
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 1. Add Block (+)
+                        WordToolbarItem(
+                            icon = Icons.Default.Add,
+                            label = "إضافة سؤال/كتلة",
+                            isActive = activeSheet == ActiveBottomSheet.ADD_BLOCK,
+                            onClick = {
+                                viewModel.setActiveSheet(
+                                    if (activeSheet == ActiveBottomSheet.ADD_BLOCK) ActiveBottomSheet.NONE else ActiveBottomSheet.ADD_BLOCK
+                                )
+                            }
+                        )
+
+                        // 2. Style & Typography Format
+                        WordToolbarItem(
+                            icon = Icons.Default.FormatPaint,
+                            label = "تنسيق وحجم",
+                            isActive = activeSheet == ActiveBottomSheet.STYLE_SETTINGS,
+                            onClick = {
+                                viewModel.setActiveSheet(
+                                    if (activeSheet == ActiveBottomSheet.STYLE_SETTINGS) ActiveBottomSheet.NONE else ActiveBottomSheet.STYLE_SETTINGS
+                                )
+                            }
+                        )
+
+                        // 3. Diacritics & Arabic signs (الحركات)
+                        WordToolbarItem(
+                            icon = Icons.Default.Translate,
+                            label = "الحركات والتشكيل",
+                            isActive = activeSheet == ActiveBottomSheet.DIACRITICS,
+                            onClick = {
+                                viewModel.setActiveSheet(
+                                    if (activeSheet == ActiveBottomSheet.DIACRITICS) ActiveBottomSheet.NONE else ActiveBottomSheet.DIACRITICS
+                                )
+                            }
+                        )
+
+                        // 4. Math symbols (رموز الرياضيات)
+                        WordToolbarItem(
+                            icon = Icons.Default.Calculate,
+                            label = "رموز الرياضيات",
+                            isActive = activeSheet == ActiveBottomSheet.MATH_SYMBOLS,
+                            onClick = {
+                                viewModel.setActiveSheet(
+                                    if (activeSheet == ActiveBottomSheet.MATH_SYMBOLS) ActiveBottomSheet.NONE else ActiveBottomSheet.MATH_SYMBOLS
+                                )
+                            }
+                        )
+
+                        // 5. Arabic/English Numerals (تبديل الأرقام)
+                        WordToolbarItem(
+                            icon = Icons.Default.Numbers,
+                            label = "الأرقام (٠⇌0)",
+                            isActive = false,
+                            onClick = {
+                                viewModel.convertNumerals(toArabic = true, entireDoc = false)
+                            }
+                        )
+
+                        // 6. Voice Typing (إدخال صوتي)
+                        WordToolbarItem(
+                            icon = Icons.Default.Mic,
+                            label = "إدخال صوتي",
+                            isAccent = true,
+                            isActive = activeSheet == ActiveBottomSheet.VOICE_INPUT,
+                            onClick = {
+                                viewModel.setActiveSheet(ActiveBottomSheet.VOICE_INPUT)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        // Voice typing modal dialog
+        if (activeSheet == ActiveBottomSheet.VOICE_INPUT) {
+            VoiceTypingDialog(
+                voiceManager = viewModel.voiceManager,
+                voiceState = voiceState,
+                onTextInserted = { text ->
+                    viewModel.insertTextIntoActiveBlock(" $text ")
+                },
+                onDismiss = {
+                    viewModel.setActiveSheet(ActiveBottomSheet.NONE)
+                }
+            )
+        }
+
+        // Word Document Canvas (Paper-like card)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(Color(0xFFE2E8F0)) // Background paper desk
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // The Document Paper Sheet
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(4.dp, RoundedCornerShape(4.dp)),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            // Top decorative paper ribbon
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // ==================== Iraqi Official Exam Header ====================
+                            if (currentDoc.isIraqiExam) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        // Row 1: Ministry, Basmalah, Subject
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = currentDoc.examMinistry,
+                                                onValueChange = { /* editable if needed */ },
+                                                modifier = Modifier.weight(1.3f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                label = { Text("الجهة / الوزارة", fontSize = 9.sp) }
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            OutlinedTextField(
+                                                value = currentDoc.examSubject,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(subject = it) },
+                                                modifier = Modifier.weight(1.1f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                label = { Text("المادة", fontSize = 9.sp) }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        // Row 2: School, Term, Grade
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = currentDoc.examSchool,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(school = it) },
+                                                modifier = Modifier.weight(1.3f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
+                                                label = { Text("المدرسة", fontSize = 9.sp) }
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            OutlinedTextField(
+                                                value = currentDoc.examTerm,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(term = it) },
+                                                modifier = Modifier.weight(1.2f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary),
+                                                label = { Text("الدور / الامتحان", fontSize = 9.sp) }
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            OutlinedTextField(
+                                                value = currentDoc.examGrade,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(grade = it) },
+                                                modifier = Modifier.weight(1f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                label = { Text("الصف الدراسي", fontSize = 9.sp) }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        // Row 3: Year, Time
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            OutlinedTextField(
+                                                value = currentDoc.examYear,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(year = it) },
+                                                modifier = Modifier.weight(1f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
+                                                label = { Text("العام الدراسي", fontSize = 9.sp) }
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            OutlinedTextField(
+                                                value = currentDoc.examTime,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(time = it) },
+                                                modifier = Modifier.weight(1f),
+                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
+                                                label = { Text("وقت الامتحان", fontSize = 9.sp) }
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        // Note Banner
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = currentDoc.examNote,
+                                                onValueChange = { viewModel.updateIraqiExamDetails(note = it) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                textStyle = TextStyle(
+                                                    fontFamily = CairoFontFamily,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.secondary,
+                                                    textAlign = TextAlign.Center
+                                                ),
+                                                label = { Text("ملاحظة الامتحان الوزاري", fontSize = 9.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // General Document Header
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = currentDoc.institutionHeader,
+                                        onValueChange = { viewModel.updateInstitutionHeader(it) },
+                                        modifier = Modifier.weight(1.3f),
+                                        placeholder = { Text("الجهة / ترويسة المؤسسة...", fontSize = 12.sp) },
+                                        textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 12.sp, color = Color(0xFF475569)),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            unfocusedBorderColor = Color.Transparent,
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                        )
+                                    )
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    OutlinedTextField(
+                                        value = currentDoc.documentDate,
+                                        onValueChange = { viewModel.updateDocumentDate(it) },
+                                        modifier = Modifier.weight(1f),
+                                        placeholder = { Text("التاريخ / الرقم...", fontSize = 12.sp) },
+                                        textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 12.sp, color = Color(0xFF475569), textAlign = TextAlign.End),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            unfocusedBorderColor = Color.Transparent,
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                        )
+                                    )
+                                }
+                            }
+
+                            Divider(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                color = Color(0xFFCBD5E1),
+                                thickness = 0.8.dp
+                            )
+
+                            // Document Blocks List
+                            currentDoc.blocks.forEachIndexed { index, block ->
+                                BlockItemView(
+                                    block = block,
+                                    index = index,
+                                    isActive = index == activeBlockIndex,
+                                    onActivate = { viewModel.setActiveBlock(index) },
+                                    onUpdateText = { viewModel.updateBlockText(index, it) },
+                                    onUpdateSecondaryText = { viewModel.updateBlockSecondaryText(index, it) },
+                                    onUpdateBlock = { viewModel.updateBlock(index, it) },
+                                    onMoveUp = { viewModel.moveBlock(index, true) },
+                                    onMoveDown = { viewModel.moveBlock(index, false) },
+                                    onDelete = { viewModel.removeBlock(index) },
+                                    onOpenStyle = { viewModel.setActiveSheet(ActiveBottomSheet.STYLE_SETTINGS) }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Add Block Button at bottom of document
+                            OutlinedButton(
+                                onClick = { viewModel.setActiveSheet(ActiveBottomSheet.ADD_BLOCK) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (currentDoc.isIraqiExam) "إضافة سؤال أو فرع جديد (س/ أ، ب، ج)" else "إضافة كتلة جديدة (نص، صورة، معادلة، جدول)")
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Footer Notes field
+                            Divider(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFFE2E8F0),
+                                thickness = 0.8.dp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = currentDoc.footerNotes,
+                                onValueChange = { viewModel.updateFooterNotes(it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text(if (currentDoc.isIraqiExam) "خاتمة الأسئلة (مثال: مع تمنياتي لكم بالنجاح والتفوق • معلم المادة)" else "ملاحظات التذييل أسفل الصفحة...", fontSize = 11.sp) },
+                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, color = Color(0xFF94A3B8), textAlign = TextAlign.Center),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WordToolbarItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isActive: Boolean = false,
+    isAccent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bgColor = when {
+        isActive -> MaterialTheme.colorScheme.primary
+        isAccent -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when {
+        isActive -> Color.White
+        isAccent -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        color = bgColor,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
+            )
+        }
+    }
+}
