@@ -100,6 +100,8 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     viewModel: DocumentViewModel,
+    availableUpdateBanner: UpdateCheckResult.UpdateAvailable? = null,
+    onOpenUpdateDialog: () -> Unit = {},
     onSecretDeveloperTrigger: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -246,6 +248,51 @@ fun HomeScreen(
                                     color = Color.White.copy(alpha = 0.90f),
                                     lineHeight = 18.sp
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Persistent Auto-Update Alert Banner whenever installed app is older than GitHub latest release
+                if (availableUpdateBanner != null) {
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenUpdateDialog() },
+                            color = Color(0xFFFEF3C7),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, Color(0xFFD97706)),
+                            shadowElevation = 2.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "تحديث متاح",
+                                    tint = Color(0xFFB45309),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "شعار تحديث: يتوفر إصدار جديد (v${availableUpdateBanner.latestVersion})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF92400E)
+                                    )
+                                    Text(
+                                        text = "نسختك الحالية (v${BuildConfig.VERSION_NAME}) قديمة • اضغط للتنزيل والتثبيت الداخلي",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF78350F)
+                                    )
+                                }
                             }
                         }
                     }
@@ -482,8 +529,8 @@ fun HomeScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = Color.White,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.5.dp, Color(0xFFB91C1C))
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, Color(0xFF0F172A))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -506,12 +553,12 @@ fun HomeScreen(
                                         modifier = Modifier.weight(1.2f),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("بسم الله الرحمن الرحيم", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E3A8A))
+                                        Text("بسم الله الرحمن الرحيم", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
                                         Text(
                                             text = selectedTerm.displayNameAr,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFB91C1C),
+                                            color = Color(0xFF0F172A),
                                             textAlign = TextAlign.Center
                                         )
                                         Text("للعام الدراسي ($examYearInput)", fontSize = 9.sp, color = Color(0xFF475569))

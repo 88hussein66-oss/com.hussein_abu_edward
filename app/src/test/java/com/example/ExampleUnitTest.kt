@@ -32,4 +32,40 @@ class ExampleUnitTest {
         assertEquals("official_iraqi_exam", com.example.data.template.TemplateProvider.templates.first().id)
         assertEquals("88hussein66-oss/com.hussein_abu_edward", com.example.data.repository.DEFAULT_GITHUB_REPO)
     }
+
+    @Test
+    fun testPrintedMathExpressionParsing() {
+        val tokens = com.example.util.MathExpressionEngine.parseLine(
+            """س١) \frac{٢}{٣} + \arsqrt{١٩٦} و \longdiv{٦٠}{١٥٠٠}"""
+        )
+        assertTrue(tokens.any { it is com.example.util.MathToken.Fraction && it.numerator == "٢" && it.denominator == "٣" })
+        assertTrue(tokens.any { it is com.example.util.MathToken.Root && it.radicand == "١٩٦" && it.isArabicRtl })
+        assertTrue(tokens.any { it is com.example.util.MathToken.LongDivision && it.divisor == "٦٠" && it.dividend == "١٥٠٠" })
+    }
+
+    @Test
+    fun testOfficialExamTemplateIsBlankWithBottomSignatures() {
+        val mathDoc = com.example.data.template.IraqiExamTemplates.generateIraqiExam(
+            stage = com.example.data.template.IraqiSchoolStage.PRIMARY_5,
+            subject = com.example.data.template.IraqiSubject.MATHEMATICS,
+            teacherName = "حسين علي"
+        )
+        assertTrue(mathDoc.isIraqiExam)
+        assertEquals("", mathDoc.footerNotes)
+        assertEquals("", mathDoc.blocks.first().text)
+        val sig = mathDoc.blocks.last()
+        assertEquals(com.example.data.model.BlockType.SIGNATURE, sig.type)
+        assertTrue(sig.signatureRole.contains("المعلم العضو"))
+        assertTrue(sig.signatureName.contains("معلم المادة"))
+
+        val engDoc = com.example.data.template.IraqiExamTemplates.generateIraqiExam(
+            stage = com.example.data.template.IraqiSchoolStage.PRIMARY_5,
+            subject = com.example.data.template.IraqiSubject.ENGLISH,
+            teacherName = "Aqeel Jassim"
+        )
+        assertEquals("", engDoc.blocks.first().text)
+        assertTrue(engDoc.blocks.last().signatureRole.contains("Member Teacher"))
+        assertTrue(engDoc.blocks.last().signatureName.contains("Teacher of English"))
+    }
 }
+

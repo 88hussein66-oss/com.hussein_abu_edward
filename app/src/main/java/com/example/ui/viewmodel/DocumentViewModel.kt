@@ -268,13 +268,26 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun insertTextIntoActiveBlock(inserted: String) {
-        val idx = _activeBlockIndex.value
         val list = _currentDoc.value.blocks.toMutableList()
-        if (idx in list.indices) {
-            val curr = list[idx]
-            list[idx] = curr.copy(text = curr.text + inserted)
-            _currentDoc.value = _currentDoc.value.copy(blocks = list)
+        if (list.isEmpty()) return
+        val currentIdx = _activeBlockIndex.value.coerceIn(list.indices)
+        val curr = list[currentIdx]
+        val targetIdx = if (curr.type == BlockType.PARAGRAPH || curr.type == BlockType.HEADING || curr.type == BlockType.MATH_FORMULA) {
+            currentIdx
+        } else {
+            val found = list.indexOfLast {
+                it.type == BlockType.PARAGRAPH || it.type == BlockType.HEADING || it.type == BlockType.MATH_FORMULA
+            }
+            if (found >= 0) {
+                _activeBlockIndex.value = found
+                found
+            } else {
+                currentIdx
+            }
         }
+        val targetBlock = list[targetIdx]
+        list[targetIdx] = targetBlock.copy(text = targetBlock.text + inserted)
+        _currentDoc.value = _currentDoc.value.copy(blocks = list)
     }
 
     fun addBlock(type: BlockType, insertAfterIndex: Int = -1) {

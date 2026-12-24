@@ -35,6 +35,7 @@ import com.example.ui.viewmodel.DocumentViewModel
 import com.example.ui.viewmodel.ScreenState
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -63,46 +64,56 @@ fun DocCraftApp(
 
     var showPinDialog by remember { mutableStateOf(false) }
     var showDevSettingsDialog by remember { mutableStateOf(false) }
-    var startupUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
-    var dismissedVersion by remember { mutableStateOf<String?>(null) }
+    var latestAvailableUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var dismissedInSession by remember { mutableStateOf<String?>(null) }
     var lastCheckTimeMs by remember { mutableLongStateOf(0L) }
 
-    suspend fun checkUpdateIfNeeded() {
+    suspend fun checkUpdateIfNeeded(force: Boolean = false) {
         val repo = developerState.githubRepo
-        if (repo.isBlank() || startupUpdate != null) return
+        if (repo.isBlank()) return
         val now = System.currentTimeMillis()
-        if (now - lastCheckTimeMs < 30_000L) return
+        if (!force && now - lastCheckTimeMs < 15_000L) return
         lastCheckTimeMs = now
         val res = GitHubUpdateChecker.checkForUpdate(repo)
-        if (res is UpdateCheckResult.UpdateAvailable && res.latestVersion != dismissedVersion) {
-            startupUpdate = res
+        if (res is UpdateCheckResult.UpdateAvailable) {
+            latestAvailableUpdate = res
+            if (dismissedInSession != res.latestVersion) {
+                showUpdateDialog = true
+            }
         }
     }
 
-    // Check for GitHub release updates automatically on app launch for all users
+    // Automatically check on every app launch; retry once shortly if network was settling
     LaunchedEffect(developerState.githubRepo) {
-        checkUpdateIfNeeded()
+        checkUpdateIfNeeded(force = true)
+        if (latestAvailableUpdate == null) {
+            delay(4_000L)
+            checkUpdateIfNeeded(force = true)
+        }
     }
 
-    // Also check when returning to the app from background
+    // Also re-check when returning to the app
     DisposableEffect(lifecycleOwner, developerState.githubRepo) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                scope.launch { checkUpdateIfNeeded() }
+                scope.launch { checkUpdateIfNeeded(force = false) }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    startupUpdate?.let { update ->
-        InAppUpdateDialog(
-            update = update,
-            onDismiss = {
-                dismissedVersion = update.latestVersion
-                startupUpdate = null
-            }
-        )
+    if (showUpdateDialog) {
+        latestAvailableUpdate?.let { update ->
+            InAppUpdateDialog(
+                update = update,
+                onDismiss = {
+                    dismissedInSession = update.latestVersion
+                    showUpdateDialog = false
+                }
+            )
+        }
     }
 
     if (showPinDialog) {
@@ -141,11 +152,15 @@ fun DocCraftApp(
     Surface(modifier = Modifier.fillMaxSize()) {
         when (screenState) {
             ScreenState.WELCOME -> WelcomeScreen(
+                availableUpdate = latestAvailableUpdate,
+                onOpenUpdateDialog = { showUpdateDialog = true },
                 onEnterApp = { viewModel.navigateToHome() },
                 onSecretDeveloperTrigger = { showPinDialog = true }
             )
             ScreenState.HOME -> HomeScreen(
                 viewModel = viewModel,
+                availableUpdateBanner = latestAvailableUpdate,
+                onOpenUpdateDialog = { showUpdateDialog = true },
                 onSecretDeveloperTrigger = { showPinDialog = true }
             )
             ScreenState.EDITOR -> EditorScreen(viewModel = viewModel)

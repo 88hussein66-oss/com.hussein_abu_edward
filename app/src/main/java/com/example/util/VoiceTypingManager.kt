@@ -56,7 +56,11 @@ class VoiceTypingManager(private val context: Context) {
 
     fun buildRecognizeActivityIntent(): Intent {
         val langCode = _state.value.selectedLanguage.code
+        val googlePkg = findGoogleSpeechPackage()
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            if (!googlePkg.isNullOrBlank()) {
+                setPackage(googlePkg)
+            }
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langCode)
@@ -76,13 +80,10 @@ class VoiceTypingManager(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langCode)
-            // Note: EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE takes a Boolean (passing a String breaks some recognizers)
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
         }
@@ -99,6 +100,15 @@ class VoiceTypingManager(private val context: Context) {
             context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         }
 
+    private fun findGoogleSpeechPackage(): String? {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        val activities = resolveActivities(intent)
+        return activities.firstOrNull {
+            val pkg = it.activityInfo.packageName.lowercase()
+            pkg.contains("googlequicksearchbox") || pkg.contains("google.android.tts")
+        }?.activityInfo?.packageName
+    }
+
     @Suppress("DEPRECATION")
     private fun findPreferredRecognitionComponent(): ComponentName? {
         return try {
@@ -113,10 +123,9 @@ class VoiceTypingManager(private val context: Context) {
             }
             if (services.isEmpty()) return null
 
-            // Prefer Google Speech Services (com.google.android.tts / googlequicksearchbox / google.android.as)
             val preferred = services.firstOrNull {
                 val pkg = it.serviceInfo.packageName.lowercase()
-                pkg.contains("google.android.tts") || pkg.contains("googlequicksearchbox")
+                pkg.contains("googlequicksearchbox") || pkg.contains("google.android.tts")
             } ?: services.firstOrNull {
                 it.serviceInfo.packageName.lowercase().contains("google")
             } ?: services.firstOrNull()
@@ -131,7 +140,7 @@ class VoiceTypingManager(private val context: Context) {
 
     fun startListening(onTextRecognized: (String) -> Unit) {
         val runOnMain = Runnable {
-            startListeningOnMain(onTextRecognized)
+            startListeningOnMain(allowFallbackRetry = true, onTextRecognized = onTextRecognized)
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             runOnMain.run()
@@ -140,12 +149,16 @@ class VoiceTypingManager(private val context: Context) {
         }
     }
 
-    private fun startListeningOnMain(onTextRecognized: (String) -> Unit) {
-        val component = findPreferredRecognitionComponent()
+    private fun startListeningOnMain(
+        allowFallbackRetry: Boolean,
+        useDefaultService: Boolean = false,
+        onTextRecognized: (String) -> Unit
+    ) {
+        val component = if (useDefaultService) null else findPreferredRecognitionComponent()
         if (!SpeechRecognizer.isRecognitionAvailable(context) && component == null) {
             _state.value = _state.value.copy(
                 isListening = false,
-                errorMessage = "خدمة التعرف على الصوت غير مفعّلة في الجهاز. جرّب زر المسجل الصوتي لـ Google أدناه."
+                errorMessage = "خدمة التعرف على الصوت غير مفعّلة في الجهاز. استخدم زر مسجل Google مباشرة أدناه."
             )
             return
         }
@@ -199,18 +212,31 @@ class VoiceTypingManager(private val context: Context) {
                         return
                     }
 
+                    // If explicit Google component failed to bind or reported language unavailable, retry once with default service
+                    if (allowFallbackRetry &&
+                        component != null &&
+                        (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+                    ) {
+                        startListeningOnMain(
+                            allowFallbackRetry = false,
+                            useDefaultService = true,
+                            onTextRecognized = onTextRecognized
+                        )
+                        return
+                    }
+
                     val message = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "تعذر التقاط الصوت من الميكروفون، تأكد من عدم استخدامه في تطبيق آخر."
-                        SpeechRecognizer.ERROR_CLIENT -> "حدث انقطاع في خدمة الصوت، جرّب زر Google الصوتي أدناه."
+                        SpeechRecognizer.ERROR_AUDIO -> "تعذر التقاط الصوت من الميكروفون."
+                        SpeechRecognizer.ERROR_CLIENT -> "تعذر ربط خدمة الصوت المباشر، اضغط «التسجيل عبر مسجل Google مباشرة» أدناه."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يرجى منح إذن استخدام الميكروفون."
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تعذر الاتصال بخدمة التعرف الصوتي عبر الإنترنت."
-                        SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم سماع كلام واضح. تحدّث بصوت أوضح أو جرّب زر Google الصوتي أدناه."
+                        SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم التقاط كلام واضح، تكلّم بصوت واضح أو استخدم زر مسجل Google مباشرة."
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة حالياً، أعد المحاولة بعد لحظة."
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم اكتشاف صوت، اضغط على الميكروفون وتحدّث مباشرة."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم اكتشاف صوت، اضغط الميكروفون وتحدّث مباشرة."
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "حزمة اللغة المختارة غير متوفرة، جرّب اختيار (العربية) أو زر Google الصوتي."
-                        else -> "تعذر التعرف على الصوت ($error)، يمكنك استخدام زر Google الصوتي أدناه."
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "استخدم زر «التسجيل عبر مسجل Google مباشرة» للتعرف الفوري على العربية."
+                        else -> "تعذر التعرف على الصوت ($error)، جرّب زر مسجل Google مباشرة أدناه."
                     }
                     _state.value = _state.value.copy(
                         isListening = false,
@@ -251,7 +277,7 @@ class VoiceTypingManager(private val context: Context) {
         } catch (e: Exception) {
             _state.value = _state.value.copy(
                 isListening = false,
-                errorMessage = "تعذر بدء التسجيل المباشر (${e.localizedMessage ?: "خطأ غير متوقع"})، جرّب زر Google الصوتي أدناه."
+                errorMessage = "تعذر بدء التسجيل المباشر (${e.localizedMessage ?: "خطأ غير متوقع"})، استخدم زر مسجل Google أدناه."
             )
         }
     }

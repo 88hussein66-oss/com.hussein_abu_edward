@@ -38,25 +38,29 @@ object ArabicAndMathSymbols {
 
     val punctuation = listOf(
         SymbolItem("،", "فاصلة عربية"),
+        SymbolItem(",", "فاصلة إنجليزية/عشرية"),
         SymbolItem("؛", "فاصلة منقوطة"),
         SymbolItem("؟", "علامة استفهام"),
-        SymbolItem("«", "قوس اقتباس أيمن"),
-        SymbolItem("»", "قوس اقتباس أيسر"),
-        SymbolItem("٪", "نسبة مئوية عربية"),
-        SymbolItem("٫", "فاصلة عشرية"),
+        SymbolItem("?", "استفهام إنجليزي"),
+        SymbolItem(".", "نقطة"),
+        SymbolItem("٫", "فاصلة عشرية عربية"),
         SymbolItem("٬", "فاصلة آلاف"),
         SymbolItem(":", "نقطتان رأسيتان"),
-        SymbolItem("!", "علامة تعجب"),
-        SymbolItem("...", "نقاط الحذف"),
+        SymbolItem("-", "شرطة"),
         SymbolItem("—", "شرطة طويلة"),
         SymbolItem("(", "قوس مفتوح"),
         SymbolItem(")", "قوس مغلق"),
+        SymbolItem("«", "قوس اقتباس أيمن"),
+        SymbolItem("»", "قوس اقتباس أيسر"),
+        SymbolItem("\"", "علامة تنصيص"),
+        SymbolItem("٪", "نسبة مئوية عربية"),
+        SymbolItem("%", "نسبة مئوية"),
+        SymbolItem("!", "علامة تعجب"),
+        SymbolItem("...", "نقاط الحذف"),
         SymbolItem("[", "قوس معقوف"),
         SymbolItem("]", "قوس معقوف"),
         SymbolItem("ﷺ", "صلى الله عليه وسلم"),
-        SymbolItem("ﷻ", "جل جلاله"),
-        SymbolItem("ؓ", "رضي الله عنه"),
-        SymbolItem("﷽", "بسم الله الرحمن الرحيم")
+        SymbolItem("ﷻ", "جل جلاله")
     )
 
     val arabicDigits = listOf(

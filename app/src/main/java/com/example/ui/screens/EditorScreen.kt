@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -62,20 +61,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.ui.components.AddBlockBottomSheet
 import com.example.ui.components.BlockItemView
 import com.example.ui.components.DiacriticsAndSymbolsPanel
@@ -220,7 +215,13 @@ fun EditorScreen(
                 // Secondary action drawers if active
                 when (activeSheet) {
                     ActiveBottomSheet.DIACRITICS, ActiveBottomSheet.MATH_SYMBOLS, ActiveBottomSheet.NUMERALS -> {
+                        val initialCatId = when (activeSheet) {
+                            ActiveBottomSheet.MATH_SYMBOLS -> "math_basic"
+                            ActiveBottomSheet.NUMERALS -> "ar_digits"
+                            else -> "punctuation"
+                        }
                         DiacriticsAndSymbolsPanel(
+                            initialCategoryId = initialCatId,
                             onSymbolClick = { symbol ->
                                 viewModel.insertTextIntoActiveBlock(symbol)
                             },
@@ -386,36 +387,28 @@ fun EditorScreen(
                             .shadow(4.dp, RoundedCornerShape(4.dp)),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         shape = RoundedCornerShape(4.dp),
-                        border = if (currentDoc.isIraqiExam) BorderStroke(2.5.dp, Color(0xFFB91C1C)) else null
+                        border = if (currentDoc.isIraqiExam) BorderStroke(1.dp, Color(0xFF0F172A)) else null
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            // Subtle centered emblem watermark inside the exam paper
-                            Image(
-                                painter = painterResource(id = R.drawable.school_emblem),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(260.dp)
-                                    .alpha(0.06f),
-                                contentScale = ContentScale.Fit
-                            )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp)
                         ) {
-                            // ==================== Iraqi Official Exam Header (3 Columns matching Reference) ====================
+                            // ==================== Iraqi Official Exam Header (Clean 3-Column Layout, No Icon / No Background) ====================
                             if (currentDoc.isIraqiExam) {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 8.dp),
-                                    color = Color(0xFFFFFBFB),
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.2.dp, Color(0xFFB91C1C).copy(alpha = 0.7f))
+                                    color = Color.White,
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = BorderStroke(0.8.dp, Color(0xFF0F172A))
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        // 3-Column Classic Iraqi Exam Header
+                                        val isEnglishHeader = currentDoc.examTerm.contains("Examination", ignoreCase = true) ||
+                                            currentDoc.examSubject.startsWith("Date", ignoreCase = true)
+
+                                        // 3-Column Classic Exam Header (Right: School, Center: Basmalah/Title/Year, Left: Grade/Subject/Time)
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -430,36 +423,31 @@ fun EditorScreen(
                                                     value = currentDoc.examMinistry,
                                                     onValueChange = { viewModel.updateIraqiExamDetails(ministry = it) },
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                                    label = { Text("الإدارة", fontSize = 9.sp) },
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A)),
+                                                    label = { Text(if (isEnglishHeader) "School" else "الإدارة", fontSize = 9.sp) },
                                                     singleLine = true
                                                 )
                                                 OutlinedTextField(
                                                     value = currentDoc.examSchool,
                                                     onValueChange = { viewModel.updateIraqiExamDetails(school = it) },
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
-                                                    label = { Text("المدرسة", fontSize = 9.sp) }
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, color = Color(0xFF0F172A)),
+                                                    label = { Text(if (isEnglishHeader) "Level" else "المدرسة", fontSize = 9.sp) }
                                                 )
                                             }
 
-                                            // Center Column: شعار + بسملة + نوع الامتحان + العام الدراسي
+                                            // Center Column: البسملة + نوع الامتحان + العام الدراسي (بدون أي أيقونة)
                                             Column(
                                                 modifier = Modifier.weight(1.25f),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                Image(
-                                                    painter = painterResource(id = R.drawable.school_emblem),
-                                                    contentDescription = "شعار المدرسة",
-                                                    modifier = Modifier.size(30.dp),
-                                                    contentScale = ContentScale.Fit
-                                                )
                                                 Text(
-                                                    text = "بسم الله الرحمن الرحيم",
+                                                    text = if (isEnglishHeader) "In the name of Allah" else "بسم الله الرحمن الرحيم",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF1E3A8A)
+                                                    color = Color(0xFF0F172A),
+                                                    textAlign = TextAlign.Center
                                                 )
                                                 OutlinedTextField(
                                                     value = currentDoc.examTerm,
@@ -469,10 +457,10 @@ fun EditorScreen(
                                                         fontFamily = CairoFontFamily,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFFB91C1C),
+                                                        color = Color(0xFF0F172A),
                                                         textAlign = TextAlign.Center
                                                     ),
-                                                    label = { Text("الامتحان", fontSize = 9.sp) }
+                                                    label = { Text(if (isEnglishHeader) "Exam Title" else "الامتحان", fontSize = 9.sp) }
                                                 )
                                                 OutlinedTextField(
                                                     value = currentDoc.examYear,
@@ -623,14 +611,13 @@ fun EditorScreen(
                                 value = currentDoc.footerNotes,
                                 onValueChange = { viewModel.updateFooterNotes(it) },
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text(if (currentDoc.isIraqiExam) "خاتمة الأسئلة (مثال: أسأل الله لكم التوفيق والسداد • معلم المادة)" else "ملاحظات التذييل أسفل الصفحة...", fontSize = 11.sp) },
-                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, color = Color(0xFF94A3B8), textAlign = TextAlign.Center),
+                                placeholder = { Text("ملاحظات إضافية أسفل التواقيع (اختياري)...", fontSize = 11.sp) },
+                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, color = Color(0xFF475569), textAlign = TextAlign.Center),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     unfocusedBorderColor = Color.Transparent,
                                     focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                 )
                             )
-                        }
                         }
                     }
                 }
