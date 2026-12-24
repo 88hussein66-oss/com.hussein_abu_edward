@@ -48,11 +48,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -89,6 +94,16 @@ fun WelcomeScreen(
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle Background Watermark of the School Emblem
+        Image(
+            painter = painterResource(id = R.drawable.school_emblem),
+            contentDescription = null,
+            modifier = Modifier
+                .size(420.dp)
+                .alpha(0.10f),
+            contentScale = ContentScale.Fit
+        )
+
         Column(
             modifier = Modifier
                 .widthIn(max = 600.dp)
@@ -106,21 +121,14 @@ fun WelcomeScreen(
                 enter = fadeIn(tween(400)) + slideInVertically(tween(400)) { -30 }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondary,
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.size(84.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Print,
-                                contentDescription = "شعار طباعة الأسئلة الامتحانية",
-                                tint = Color.White,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.school_emblem),
+                        contentDescription = "شعار مدرسة الهاشمية الابتدائية",
+                        modifier = Modifier
+                            .size(132.dp)
+                            .clip(RoundedCornerShape(24.dp)),
+                        contentScale = ContentScale.Fit
+                    )
 
                     Spacer(modifier = Modifier.height(18.dp))
 
