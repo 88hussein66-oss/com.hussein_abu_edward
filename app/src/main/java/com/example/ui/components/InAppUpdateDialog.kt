@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.util.ApkCompatibility
 import com.example.util.InAppUpdateDownloader
 import com.example.util.UpdateCheckResult
 import kotlinx.coroutines.launch
@@ -61,6 +64,36 @@ fun InAppUpdateDialog(
     var errorText by remember { mutableStateOf<String?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var waitingForInstallPermission by remember { mutableStateOf(false) }
+    var signatureConflictFile by remember { mutableStateOf<String?>(null) }
+
+    suspend fun handleDownloadedApk(apkFile: File) {
+        when (val compat = InAppUpdateDownloader.verifyCompatibility(context, apkFile)) {
+            is ApkCompatibility.Compatible -> {
+                if (InAppUpdateDownloader.canInstallDirectly(context)) {
+                    InAppUpdateDownloader.launchApkInstall(context, apkFile)
+                    onDismiss()
+                } else {
+                    waitingForInstallPermission = true
+                    InAppUpdateDownloader.requestInstallPermission(context)
+                }
+            }
+            is ApkCompatibility.SignatureMismatch -> {
+                val savedName = InAppUpdateDownloader.saveApkToDownloads(
+                    context = context,
+                    apkFile = apkFile,
+                    fileName = "ExamPrinter-v${update.latestVersion}.apk"
+                )
+                signatureConflictFile = savedName ?: "ExamPrinter-v${update.latestVersion}.apk"
+                errorText = "تعذر التحديث المباشر لأن النسخة المثبتة حالياً على هاتفك موقّعة بمفتاح قديم مختلف عن التحديث الجديد."
+            }
+            is ApkCompatibility.VersionDowngrade -> {
+                errorText = "الإصدار الحالي على جهازك (${compat.currentCode}) أحدث أو مساوٍ لملف التحديث (${compat.newCode})."
+            }
+            is ApkCompatibility.PackageMismatch -> {
+                errorText = "معرّف الحزمة في ملف التحديث (${compat.actual}) لا يطابق التطبيق الحالي."
+            }
+        }
+    }
 
     fun startInternalDownloadAndInstall() {
         if (!update.hasDirectApkAsset) {
@@ -68,6 +101,7 @@ fun InAppUpdateDialog(
             return
         }
         errorText = null
+        signatureConflictFile = null
         isDownloading = true
         downloadProgress = 0
         downloadMbText = ""
@@ -85,13 +119,7 @@ fun InAppUpdateDialog(
             isDownloading = false
             result.onSuccess { apkFile ->
                 downloadedApk = apkFile
-                if (InAppUpdateDownloader.canInstallDirectly(context)) {
-                    InAppUpdateDownloader.launchApkInstall(context, apkFile)
-                    onDismiss()
-                } else {
-                    waitingForInstallPermission = true
-                    InAppUpdateDownloader.requestInstallPermission(context)
-                }
+                handleDownloadedApk(apkFile)
             }.onFailure { err ->
                 errorText = "تعذر تنزيل التحديث: ${err.localizedMessage ?: "خطأ في الشبكة"}"
             }
@@ -184,6 +212,19 @@ fun InAppUpdateDialog(
                             color = MaterialTheme.colorScheme.outline
                         )
                     }
+                } else if (signatureConflictFile != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "تم حفظ التحديث الجديد في مجلد التنزيلات (Downloads) باسم:\n$signatureConflictFile\n\nيرجى حذف النسخة القديمة لمرة واحدة فقط ثم تثبيت الملف من التنزيلات، وبعدها ستعمل جميع التحديثات القادمة تلقائياً بدون حذف.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 } else {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
@@ -225,18 +266,28 @@ fun InAppUpdateDialog(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
+            } else if (signatureConflictFile != null) {
+                Button(
+                    onClick = {
+                        InAppUpdateDownloader.openAppUninstallSettings(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("uninstall_old_app_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("حذف النسخة القديمة")
+                }
             } else {
                 Button(
                     onClick = {
                         val existingFile = downloadedApk
                         if (existingFile != null && existingFile.exists()) {
-                            if (InAppUpdateDownloader.canInstallDirectly(context)) {
-                                InAppUpdateDownloader.launchApkInstall(context, existingFile)
-                                onDismiss()
-                            } else {
-                                waitingForInstallPermission = true
-                                InAppUpdateDownloader.requestInstallPermission(context)
-                            }
+                            scope.launch { handleDownloadedApk(existingFile) }
                         } else {
                             startInternalDownloadAndInstall()
                         }
