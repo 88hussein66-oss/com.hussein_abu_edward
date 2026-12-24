@@ -79,20 +79,22 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk release-apk/ExamPrinter-hussein_abu1_edward.apk
           ls -lh release-apk/
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ExamPrinter-APK
-          path: |
-            release-apk/ExamPrinter-hussein_abu1_edward.apk
-
       - name: Publish GitHub Release with APK
-        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
           name: "تحديث طباعة الأسئلة الامتحانية (v${{ steps.version.outputs.name }})"
-          body: "تحديث تلقائي للبرنامج يتضمن أحدث التحسينات — يتم تنزيله وتثبيته مباشرة من داخل التطبيق مع الحفاظ على جميع المستندات السابقة."
+          body: "تحديث تلقائي للبرنامج بصيغة APK مباشرة — يتم تنزيله وتثبيته من داخل التطبيق تلقائياً مع الحفاظ على جميع المستندات السابقة."
           files: |
             release-apk/ExamPrinter-hussein_abu1_edward.apk
           generate_release_notes: true
+
+      - name: Direct APK Download Link
+        run: |
+          {
+            echo "## ✅ تم بناء ملف التطبيق بنجاح (صيغة APK مباشرة)"
+            echo ""
+            echo "⬇️ **[اضغط هنا لتحميل ملف ExamPrinter-hussein_abu1_edward.apk مباشرة](https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.name }}/ExamPrinter-hussein_abu1_edward.apk)**"
+            echo ""
+            echo "📌 ملاحظة: بعد تثبيت هذا الإصدار، ستصل جميع التحديثات القادمة وتُنزَّل وتُثبَّت تلقائياً من داخل التطبيق دون الحاجة للدخول إلى GitHub."
+          } >> "$GITHUB_STEP_SUMMARY"

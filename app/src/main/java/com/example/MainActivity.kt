@@ -8,14 +8,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.DeveloperPinDialog
@@ -29,6 +35,7 @@ import com.example.ui.viewmodel.DocumentViewModel
 import com.example.ui.viewmodel.ScreenState
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,25 +58,50 @@ fun DocCraftApp(
 ) {
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
     val developerState by viewModel.developerState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
 
     var showPinDialog by remember { mutableStateOf(false) }
     var showDevSettingsDialog by remember { mutableStateOf(false) }
     var startupUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
+    var dismissedVersion by remember { mutableStateOf<String?>(null) }
+    var lastCheckTimeMs by remember { mutableLongStateOf(0L) }
+
+    suspend fun checkUpdateIfNeeded() {
+        val repo = developerState.githubRepo
+        if (repo.isBlank() || startupUpdate != null) return
+        val now = System.currentTimeMillis()
+        if (now - lastCheckTimeMs < 30_000L) return
+        lastCheckTimeMs = now
+        val res = GitHubUpdateChecker.checkForUpdate(repo)
+        if (res is UpdateCheckResult.UpdateAvailable && res.latestVersion != dismissedVersion) {
+            startupUpdate = res
+        }
+    }
 
     // Check for GitHub release updates automatically on app launch for all users
     LaunchedEffect(developerState.githubRepo) {
-        if (developerState.githubRepo.isNotBlank() && startupUpdate == null) {
-            val res = GitHubUpdateChecker.checkForUpdate(developerState.githubRepo)
-            if (res is UpdateCheckResult.UpdateAvailable) {
-                startupUpdate = res
+        checkUpdateIfNeeded()
+    }
+
+    // Also check when returning to the app from background
+    DisposableEffect(lifecycleOwner, developerState.githubRepo) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { checkUpdateIfNeeded() }
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     startupUpdate?.let { update ->
         InAppUpdateDialog(
             update = update,
-            onDismiss = { startupUpdate = null }
+            onDismiss = {
+                dismissedVersion = update.latestVersion
+                startupUpdate = null
+            }
         )
     }
 
