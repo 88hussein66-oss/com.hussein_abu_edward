@@ -42,9 +42,13 @@ object IraqiExamTemplates {
         stage: IraqiSchoolStage,
         subject: IraqiSubject,
         term: IraqiExamTerm = IraqiExamTerm.FINAL_ROUND_1,
-        schoolName: String = "إدارة مدرسة ............ الابتدائية/المتوسطة",
-        teacherName: String = "معلم / مدرس المادة"
+        schoolName: String = "إدارة مدرسة ............ الابتدائية / م",
+        teacherName: String = "معلم / مدرس المادة",
+        isBlankTemplate: Boolean = true
     ): DocumentContent {
+        if (isBlankTemplate) {
+            return createIraqiBlankFillableExam(stage, subject, term, schoolName, teacherName)
+        }
         return when (subject) {
             IraqiSubject.ARABIC -> createIraqiArabicExam(stage, term, schoolName, teacherName)
             IraqiSubject.MATHEMATICS -> createIraqiMathExam(stage, term, schoolName, teacherName)
@@ -52,6 +56,381 @@ object IraqiExamTemplates {
             IraqiSubject.SCIENCE -> createIraqiScienceExam(stage, term, schoolName, teacherName)
             IraqiSubject.ISLAMIC -> createIraqiIslamicExam(stage, term, schoolName, teacherName)
             IraqiSubject.SOCIAL -> createIraqiSocialExam(stage, term, schoolName, teacherName)
+        }
+    }
+
+    // قوالب أسئلة رسمية فارغة مهيأة للتعبئة المباشرة من المعلم حسب المادة والصف (مطابقة لتصميم النماذج العراقية)
+    fun createIraqiBlankFillableExam(
+        stage: IraqiSchoolStage,
+        subject: IraqiSubject,
+        term: IraqiExamTerm,
+        schoolName: String,
+        teacherName: String
+    ): DocumentContent {
+        val stageName = stage.displayNameAr
+        val termName = term.displayNameAr
+        val safeSchool = schoolName.ifBlank { "إدارة مدرسة ............ الابتدائية / م" }
+        val safeTeacher = teacherName.ifBlank { "معلم المادة" }
+
+        return when (subject) {
+            IraqiSubject.ENGLISH -> DocumentContent(
+                title = "English Examination (Blank Template) - $stageName",
+                category = "امتحانات المدارس العراقية",
+                isIraqiExam = true,
+                examMinistry = "Republic of Iraq - Ministry of Education",
+                examSchool = safeSchool,
+                examSubject = "English Language",
+                examGrade = stageName,
+                examTerm = termName,
+                examYear = "2025 - 2026",
+                examTime = "Time: 2 Hours",
+                examNote = "Note: Answer all questions clearly.",
+                teacherName = safeTeacher,
+                blocks = mutableListOf(
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q1/ Read the passage then answer (True) or (False) (Only 5):",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "(Write reading passage here....................................................................)\n1- .................................................................... (        )\n2- .................................................................... (        )\n3- .................................................................... (        )\n4- .................................................................... (        )\n5- .................................................................... (        )\n6- .................................................................... (        )",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q2/ A) Choose the correct word between brackets (Only 5):",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "1- .......................................... ( .......... , .......... )\n2- .......................................... ( .......... , .......... )\n3- .......................................... ( .......... , .......... )\n4- .......................................... ( .......... , .......... )\n5- .......................................... ( .......... , .......... )\n6- .......................................... ( .......... , .......... )",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q2/ B) Match the word in List (A) with the word in List (B):",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.TABLE,
+                        tableHeaders = listOf("List A", "List B"),
+                        tableRows = listOf(
+                            listOf("1- ..............................", "a- .............................."),
+                            listOf("2- ..............................", "b- .............................."),
+                            listOf("3- ..............................", "c- .............................."),
+                            listOf("4- ..............................", "d- .............................."),
+                            listOf("5- ..............................", "e- ..............................")
+                        )
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q3/ Complete the sentences with words from the box (Only 5):",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "(( ............  —  ............  —  ............  —  ............  —  ............ ))\n1- ........................................................................\n2- ........................................................................\n3- ........................................................................\n4- ........................................................................\n5- ........................................................................",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q4/ Write the missing letters / Spelling (Only 5):",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "1- ...............   2- ...............   3- ...............   4- ...............   5- ...............   6- ...............",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "Q5/ Re-write the sentence using punctuation marks:",
+                        scoreText = "(10M)",
+                        alignment = TextAlignment.END,
+                        fontSizeSp = 15,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "(( .................................................................................... ))",
+                        alignment = TextAlignment.CENTER,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(
+                        type = BlockType.SIGNATURE,
+                        signatureName = safeTeacher,
+                        signatureRole = "Best Wishes of Success • Teacher of English"
+                    )
+                ),
+                footerNotes = "End of Questions • Best Wishes"
+            )
+
+            IraqiSubject.ARABIC -> DocumentContent(
+                title = "نموذج أسئلة اللغة العربية (فارغ) - $stageName",
+                category = "امتحانات المدارس العراقية",
+                isIraqiExam = true,
+                examMinistry = "جمهورية العراق - وزارة التربية",
+                examSchool = safeSchool,
+                examSubject = "اللغة العربية",
+                examGrade = stageName,
+                examTerm = termName,
+                examYear = "٢٠٢٥ - ٢٠٢٦ م",
+                examTime = "ساعة ونصف",
+                examNote = "ملاحظة: أجب عن جميع الأسئلة مع مراعاة دقة الخط والقواعد",
+                teacherName = safeTeacher,
+                blocks = mutableListOf(
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س١/ التعبير: اكتب في أحد الموضوعين الآتيين:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "١- ......................................................     ٢- ......................................................",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٢/ القواعد:",
+                        scoreText = "(٣٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\n   ١- ........................................................................\n   ٢- ........................................................................\nب/ .................................................................................................... (١٠ درجات)\n   ١- ........................................................................\n   ٢- ........................................................................\nج/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٣/ أجب عما يأتي:",
+                        scoreText = "(١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (٦ درجات)\n   ١- ........................................   ٢- ........................................\n   ٣- ........................................   ٤- ........................................\nب/ .................................................................................................... (٤ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٤/ أجب عما يأتي:",
+                        scoreText = "(١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (٤ درجات)\nب/ .................................................................................................... (٤ درجات)\nج/ أعرب ما تحته خط: ........................................................................ (درجتان)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٥/ الخط: اكتب بخط واضح وجميل (٥) مرات العبارة التالية:",
+                        scoreText = "(١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "( .................................................................................................... )",
+                        alignment = TextAlignment.CENTER,
+                        fontSizeSp = 15,
+                        isBold = true
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٦/ الإملاء:",
+                        scoreText = "(١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "تُرد القطعة الإملائية من قبل المعلم المراقب (أو اكتب نص الإملاء هنا ........................................)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 14
+                    ),
+                    DocumentBlock(
+                        type = BlockType.SIGNATURE,
+                        signatureName = safeTeacher,
+                        signatureRole = "أسأل الله لكم التوفيق والسداد • معلم المادة"
+                    )
+                ),
+                footerNotes = "أسأل الله لكم التوفيق والسداد"
+            )
+
+            else -> DocumentContent(
+                title = "نموذج أسئلة ${subject.displayNameAr} (فارغ) - $stageName",
+                category = "امتحانات المدارس العراقية",
+                isIraqiExam = true,
+                examMinistry = "جمهورية العراق - وزارة التربية",
+                examSchool = safeSchool,
+                examSubject = subject.displayNameAr,
+                examGrade = stageName,
+                examTerm = termName,
+                examYear = "٢٠٢٥ - ٢٠٢٦ م",
+                examTime = if (subject == IraqiSubject.MATHEMATICS) "ساعتان ونصف" else "ساعتان",
+                examNote = "ملاحظة: أجب عن خمسة أسئلة فقط، ولكل سؤال (٢٠) درجة",
+                teacherName = safeTeacher,
+                blocks = mutableListOf(
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س١/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\n   ١) ....................................................   ٢) ....................................................\n   ٣) ....................................................   ٤) ....................................................\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٢/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٣/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٤/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٥/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(type = BlockType.DIVIDER, text = "---"),
+                    DocumentBlock(
+                        type = BlockType.HEADING,
+                        text = "س٦/ أجب عما يأتي:",
+                        scoreText = "(٢٠ درجة)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 16,
+                        isBold = true,
+                        textColorHex = "#1E3A8A"
+                    ),
+                    DocumentBlock(
+                        type = BlockType.PARAGRAPH,
+                        text = "أ/ .................................................................................................... (١٠ درجات)\nب/ .................................................................................................... (١٠ درجات)",
+                        alignment = TextAlignment.START,
+                        fontSizeSp = 15
+                    ),
+                    DocumentBlock(
+                        type = BlockType.SIGNATURE,
+                        signatureName = safeTeacher,
+                        signatureRole = "أسأل الله لكم التوفيق والسداد • معلم / مدرس المادة"
+                    )
+                ),
+                footerNotes = "أسأل الله لكم التوفيق والسداد • انتهت الأسئلة"
+            )
         }
     }
 

@@ -21,8 +21,8 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.data.model.BlockType
-import com.example.data.model.DocumentBlock
 import com.example.data.model.DocumentContent
 import com.example.data.model.TextAlignment
 import java.io.File
@@ -33,22 +33,18 @@ object DocumentPdfExporter {
 
     private const val PAGE_WIDTH = 595 // A4 standard width in points (72 dpi)
     private const val PAGE_HEIGHT = 842 // A4 standard height in points
-    private const val MARGIN = 36f
+    private const val MARGIN = 34f
+    private const val BOTTOM_LIMIT = PAGE_HEIGHT - 54f
 
     fun generatePdfFile(context: Context, content: DocumentContent): File {
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas = page.canvas
-
-        drawDocumentContent(context, canvas, content, PAGE_WIDTH, PAGE_HEIGHT)
-
-        document.finishPage(page)
+        drawDocumentPages(context, document, content)
 
         val outputDir = File(context.cacheDir, "exported_documents")
         if (!outputDir.exists()) outputDir.mkdirs()
 
         val safeTitle = content.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_-]"), "_").take(30)
+            .ifBlank { "exam_document" }
         val file = File(outputDir, "${safeTitle}_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { out ->
             document.writeTo(out)
@@ -69,10 +65,10 @@ object DocumentPdfExporter {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, content.title)
-            putExtra(Intent.EXTRA_TEXT, "مستند مصدّر: ${content.title}")
+            putExtra(Intent.EXTRA_TEXT, "مستند: ${content.title}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "مشاركة المستند PDF"))
+        context.startActivity(Intent.createChooser(shareIntent, "مشاركة المستند PDF عبر التطبيقات"))
     }
 
     fun printDocument(context: Context, content: DocumentContent) {
@@ -98,7 +94,7 @@ object DocumentPdfExporter {
 
                     val info = PrintDocumentInfo.Builder(jobName)
                         .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                        .setPageCount(1)
+                        .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
                         .build()
 
                     callback?.onLayoutFinished(info, true)
@@ -112,22 +108,19 @@ object DocumentPdfExporter {
                 ) {
                     try {
                         pdfFile = generatePdfFile(context, content)
-                        val inStream = FileInputStream(pdfFile)
-                        val outStream = FileOutputStream(destination?.fileDescriptor)
-
-                        val buf = ByteArray(16384)
-                        var bytesRead: Int
-                        while (inStream.read(buf).also { bytesRead = it } > 0) {
-                            if (cancellationSignal?.isCanceled == true) {
-                                callback?.onWriteCancelled()
-                                inStream.close()
-                                outStream.close()
-                                return
+                        FileInputStream(pdfFile).use { inStream ->
+                            FileOutputStream(destination?.fileDescriptor).use { outStream ->
+                                val buf = ByteArray(16384)
+                                var bytesRead: Int
+                                while (inStream.read(buf).also { bytesRead = it } > 0) {
+                                    if (cancellationSignal?.isCanceled == true) {
+                                        callback?.onWriteCancelled()
+                                        return
+                                    }
+                                    outStream.write(buf, 0, bytesRead)
+                                }
                             }
-                            outStream.write(buf, 0, bytesRead)
                         }
-                        inStream.close()
-                        outStream.close()
                         callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
                     } catch (e: Exception) {
                         callback?.onWriteFailed(e.message)
@@ -141,41 +134,115 @@ object DocumentPdfExporter {
         )
     }
 
-    private fun drawDocumentContent(
-        context: Context,
-        canvas: Canvas,
-        content: DocumentContent,
-        width: Int,
-        height: Int
-    ) {
-        // Draw elegant page background
+    private fun startNewPage(
+        document: PdfDocument,
+        pageNumber: Int,
+        isIraqiExam: Boolean,
+        emblemBitmap: Bitmap?
+    ): Pair<PdfDocument.Page, Float> {
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
+        val page = document.startPage(pageInfo)
+        val canvas = page.canvas
+
+        // White page background
         val bgPaint = Paint().apply {
             color = Color.WHITE
             style = Paint.Style.FILL
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), PAGE_HEIGHT.toFloat(), bgPaint)
 
-        // Draw decorative outer border
-        val borderPaint = Paint().apply {
-            color = if (content.isIraqiExam) Color.rgb(30, 58, 138) else Color.rgb(226, 232, 240)
-            style = Paint.Style.STROKE
-            strokeWidth = if (content.isIraqiExam) 2f else 1.5f
+        // Subtle watermark of school emblem in page center
+        if (emblemBitmap != null) {
+            val watermarkPaint = Paint().apply {
+                alpha = 18
+                isFilterBitmap = true
+            }
+            val wmSize = 210f
+            val wmLeft = (PAGE_WIDTH - wmSize) / 2f
+            val wmTop = (PAGE_HEIGHT - wmSize) / 2f
+            canvas.drawBitmap(
+                emblemBitmap,
+                Rect(0, 0, emblemBitmap.width, emblemBitmap.height),
+                RectF(wmLeft, wmTop, wmLeft + wmSize, wmTop + wmSize),
+                watermarkPaint
+            )
         }
-        canvas.drawRect(16f, 16f, width - 16f, height - 16f, borderPaint)
 
-        if (content.isIraqiExam) {
-            // Secondary inner border for official exam look
+        // Double decorative Iraqi exam border
+        val borderPaint = Paint().apply {
+            color = if (isIraqiExam) Color.rgb(30, 58, 138) else Color.rgb(203, 213, 225)
+            style = Paint.Style.STROKE
+            strokeWidth = if (isIraqiExam) 2f else 1.2f
+        }
+        canvas.drawRect(14f, 14f, PAGE_WIDTH - 14f, PAGE_HEIGHT - 14f, borderPaint)
+
+        if (isIraqiExam) {
             val innerBorderPaint = Paint().apply {
-                color = Color.rgb(180, 83, 9) // subtle gold/amber
+                color = Color.rgb(180, 83, 9)
                 style = Paint.Style.STROKE
                 strokeWidth = 0.8f
             }
-            canvas.drawRect(20f, 20f, width - 20f, height - 20f, innerBorderPaint)
+            canvas.drawRect(18f, 18f, PAGE_WIDTH - 18f, PAGE_HEIGHT - 18f, innerBorderPaint)
         }
 
-        var currentY = MARGIN + 6f
+        return page to (MARGIN + 4f)
+    }
 
-        // Draw Iraqi Official Exam Header
+    private fun drawFooterOnPage(canvas: Canvas, content: DocumentContent, pageNumber: Int) {
+        val footerLinePaint = Paint().apply {
+            color = Color.rgb(203, 213, 225)
+            strokeWidth = 0.8f
+        }
+        canvas.drawLine(MARGIN, PAGE_HEIGHT - 42f, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 42f, footerLinePaint)
+
+        if (content.footerNotes.isNotBlank()) {
+            val footerPaint = Paint().apply {
+                color = Color.rgb(71, 85, 105)
+                textSize = 9.5f
+                isAntiAlias = true
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val fx = (PAGE_WIDTH - footerPaint.measureText(content.footerNotes)) / 2f
+            canvas.drawText(content.footerNotes, fx.coerceAtLeast(MARGIN), PAGE_HEIGHT - 27f, footerPaint)
+        }
+
+        val pageNumPaint = Paint().apply {
+            color = Color.rgb(148, 163, 184)
+            textSize = 8.5f
+            isAntiAlias = true
+        }
+        val pageLabel = "- $pageNumber -"
+        canvas.drawText(pageLabel, MARGIN, PAGE_HEIGHT - 27f, pageNumPaint)
+    }
+
+    private fun drawDocumentPages(
+        context: Context,
+        document: PdfDocument,
+        content: DocumentContent
+    ) {
+        val emblemBitmap = try {
+            BitmapFactory.decodeResource(context.resources, R.drawable.school_emblem)
+        } catch (_: Exception) {
+            null
+        }
+
+        var pageNumber = 1
+        var (currentPage, currentY) = startNewPage(document, pageNumber, content.isIraqiExam, emblemBitmap)
+        var canvas = currentPage.canvas
+
+        fun ensureSpace(neededHeight: Float) {
+            if (currentY + neededHeight > BOTTOM_LIMIT) {
+                drawFooterOnPage(canvas, content, pageNumber)
+                document.finishPage(currentPage)
+                pageNumber++
+                val next = startNewPage(document, pageNumber, content.isIraqiExam, emblemBitmap)
+                currentPage = next.first
+                currentY = next.second
+                canvas = currentPage.canvas
+            }
+        }
+
+        // Draw Header on Page 1
         if (content.isIraqiExam) {
             val labelPaint = Paint().apply {
                 color = Color.rgb(15, 23, 42)
@@ -185,7 +252,7 @@ object DocumentPdfExporter {
             }
             val centerBasmalah = Paint().apply {
                 color = Color.rgb(30, 58, 138)
-                textSize = 11.5f
+                textSize = 11f
                 isAntiAlias = true
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
@@ -201,62 +268,62 @@ object DocumentPdfExporter {
                 isAntiAlias = true
             }
 
-            // Line 1:
-            // Right: Ministry
+            // Small header emblem in top-center
+            if (emblemBitmap != null) {
+                val logoSize = 26f
+                val logoX = (PAGE_WIDTH - logoSize) / 2f
+                canvas.drawBitmap(
+                    emblemBitmap,
+                    Rect(0, 0, emblemBitmap.width, emblemBitmap.height),
+                    RectF(logoX, currentY - 2f, logoX + logoSize, currentY + logoSize - 2f),
+                    Paint(Paint.FILTER_BITMAP_FLAG)
+                )
+            }
+
+            // Row 1: Right (Ministry), Left (Subject)
             val ministryText = content.examMinistry
-            canvas.drawText(ministryText, width - MARGIN - labelPaint.measureText(ministryText), currentY + 10f, labelPaint)
+            canvas.drawText(ministryText, PAGE_WIDTH - MARGIN - labelPaint.measureText(ministryText), currentY + 10f, labelPaint)
 
-            // Center: Basmalah
-            val basmalah = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-            canvas.drawText(basmalah, (width - centerBasmalah.measureText(basmalah)) / 2f, currentY + 10f, centerBasmalah)
-
-            // Left: Subject
             val subjectText = "المادة: ${content.examSubject}"
             canvas.drawText(subjectText, MARGIN, currentY + 10f, labelPaint)
 
-            currentY += 15f
+            currentY += 26f
 
-            // Line 2:
-            // Right: School
+            // Row 2: Right (School), Center (Basmalah), Left (Grade)
             val schoolText = content.examSchool
-            canvas.drawText(schoolText, width - MARGIN - textPaint.measureText(schoolText), currentY + 10f, textPaint)
+            canvas.drawText(schoolText, PAGE_WIDTH - MARGIN - textPaint.measureText(schoolText), currentY + 10f, textPaint)
 
-            // Center: Exam Term
-            val termText = content.examTerm
-            canvas.drawText(termText, (width - centerExamTitle.measureText(termText)) / 2f, currentY + 10f, centerExamTitle)
+            val basmalah = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+            canvas.drawText(basmalah, (PAGE_WIDTH - centerBasmalah.measureText(basmalah)) / 2f, currentY + 10f, centerBasmalah)
 
-            // Left: Grade
             val gradeText = "الصف: ${content.examGrade}"
             canvas.drawText(gradeText, MARGIN, currentY + 10f, labelPaint)
 
-            currentY += 15f
+            currentY += 16f
 
-            // Line 3:
-            // Center: Year
-            val yearText = "العام الدراسي: ${content.examYear}"
-            canvas.drawText(yearText, (width - textPaint.measureText(yearText)) / 2f, currentY + 10f, textPaint)
+            // Row 3: Center (Term + Year), Left (Time)
+            val termText = "${content.examTerm} (${content.examYear})"
+            canvas.drawText(termText, (PAGE_WIDTH - centerExamTitle.measureText(termText)) / 2f, currentY + 10f, centerExamTitle)
 
-            // Left: Time
             val timeText = "الوقت: ${content.examTime}"
             canvas.drawText(timeText, MARGIN, currentY + 10f, textPaint)
 
             currentY += 18f
 
-            // Header dividing line
             val dividerPaint = Paint().apply {
                 color = Color.rgb(30, 58, 138)
                 strokeWidth = 1.2f
             }
-            canvas.drawLine(MARGIN, currentY, width - MARGIN, currentY, dividerPaint)
-            currentY += 10f
+            canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, dividerPaint)
+            currentY += 8f
 
-            // Note Banner (ملاحظة: أجب عن خمسة أسئلة فقط...)
+            // Exam Note Banner
             if (content.examNote.isNotBlank()) {
                 val bannerPaint = Paint().apply {
-                    color = Color.rgb(254, 243, 199) // amber light container
+                    color = Color.rgb(254, 243, 199)
                     style = Paint.Style.FILL
                 }
-                val bannerRect = RectF(MARGIN, currentY, width - MARGIN, currentY + 20f)
+                val bannerRect = RectF(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 20f)
                 canvas.drawRoundRect(bannerRect, 4f, 4f, bannerPaint)
 
                 val notePaint = Paint().apply {
@@ -265,23 +332,21 @@ object DocumentPdfExporter {
                     isAntiAlias = true
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-                val noteX = (width - notePaint.measureText(content.examNote)) / 2f
-                canvas.drawText(content.examNote, noteX.coerceAtLeast(MARGIN + 6f), currentY + 14f, notePaint)
-                currentY += 28f
+                val noteX = (PAGE_WIDTH - notePaint.measureText(content.examNote)) / 2f
+                canvas.drawText(content.examNote, noteX.coerceAtLeast(MARGIN + 6f), currentY + 13.5f, notePaint)
+                currentY += 26f
             }
         } else if (content.institutionHeader.isNotBlank() || content.documentDate.isNotBlank()) {
-            // General Header
             val headerPaint = Paint().apply {
                 color = Color.rgb(71, 85, 105)
                 textSize = 10f
                 isAntiAlias = true
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             }
             if (content.institutionHeader.isNotBlank()) {
-                canvas.drawText(content.institutionHeader, width - MARGIN - headerPaint.measureText(content.institutionHeader), currentY, headerPaint)
+                canvas.drawText(content.institutionHeader, PAGE_WIDTH - MARGIN - headerPaint.measureText(content.institutionHeader), currentY + 10f, headerPaint)
             }
             if (content.documentDate.isNotBlank()) {
-                canvas.drawText(content.documentDate, MARGIN, currentY, headerPaint)
+                canvas.drawText(content.documentDate, MARGIN, currentY + 10f, headerPaint)
             }
             currentY += 18f
 
@@ -289,49 +354,48 @@ object DocumentPdfExporter {
                 color = Color.rgb(203, 213, 225)
                 strokeWidth = 0.8f
             }
-            canvas.drawLine(MARGIN, currentY, width - MARGIN, currentY, linePaint)
-            currentY += 15f
+            canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, linePaint)
+            currentY += 14f
         }
 
-        // Draw each block
+        // Draw Blocks
         for (block in content.blocks) {
-            if (currentY > height - MARGIN - 30f) break // Stop if page bounds reached
-
-            // Draw score indicator if present on question heading or paragraph
-            if (block.scoreText.isNotBlank()) {
-                val scorePaint = Paint().apply {
-                    color = Color.rgb(180, 83, 9)
-                    textSize = 10f
-                    isAntiAlias = true
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                }
-                canvas.drawText(block.scoreText, MARGIN, currentY + 14f, scorePaint)
-            }
-
             when (block.type) {
                 BlockType.HEADING -> {
                     val paint = Paint().apply {
                         color = parseColor(block.textColorHex, Color.rgb(30, 58, 138))
-                        textSize = block.fontSizeSp.toFloat().coerceIn(14f, 22f)
+                        textSize = block.fontSizeSp.toFloat().coerceIn(13f, 20f)
                         isAntiAlias = true
                         typeface = Typeface.create(Typeface.DEFAULT, if (block.isBold) Typeface.BOLD else Typeface.NORMAL)
                         isUnderlineText = block.isUnderline
                     }
+                    ensureSpace(paint.textSize + 14f)
+
+                    if (block.scoreText.isNotBlank()) {
+                        val scorePaint = Paint().apply {
+                            color = Color.rgb(180, 83, 9)
+                            textSize = 10f
+                            isAntiAlias = true
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        }
+                        canvas.drawText(block.scoreText, MARGIN, currentY + paint.textSize, scorePaint)
+                    }
+
                     val text = block.text
                     val x = when (block.alignment) {
-                        TextAlignment.CENTER -> (width - paint.measureText(text)) / 2f
-                        TextAlignment.START -> width - MARGIN - paint.measureText(text) // RTL default
+                        TextAlignment.CENTER -> (PAGE_WIDTH - paint.measureText(text)) / 2f
+                        TextAlignment.START -> PAGE_WIDTH - MARGIN - paint.measureText(text)
                         TextAlignment.END -> MARGIN
-                        TextAlignment.JUSTIFY -> width - MARGIN - paint.measureText(text)
+                        TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(text)
                     }
-                    canvas.drawText(text, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
+                    canvas.drawText(text, x.coerceAtLeast(MARGIN + 52f), currentY + paint.textSize, paint)
                     currentY += paint.textSize + 8f
                 }
 
                 BlockType.PARAGRAPH -> {
                     val paint = Paint().apply {
                         color = parseColor(block.textColorHex, Color.rgb(15, 23, 42))
-                        textSize = block.fontSizeSp.toFloat().coerceIn(11f, 16f)
+                        textSize = block.fontSizeSp.toFloat().coerceIn(11f, 15.5f)
                         isAntiAlias = true
                         val style = when {
                             block.isBold && block.isItalic -> Typeface.BOLD_ITALIC
@@ -343,75 +407,87 @@ object DocumentPdfExporter {
                         isUnderlineText = block.isUnderline
                     }
 
-                    // Word wrap paragraph
-                    val availableWidth = width - (MARGIN * 2) - if (block.scoreText.isNotBlank()) 60f else 0f
-                    val words = block.text.split(" ", "\n")
-                    var lineBuffer = StringBuilder()
+                    val availableWidth = PAGE_WIDTH - (MARGIN * 2) - if (block.scoreText.isNotBlank()) 56f else 0f
+                    val paragraphs = block.text.split("\n")
 
-                    for (word in words) {
-                        val testLine = if (lineBuffer.isEmpty()) word else "${lineBuffer} $word"
-                        if (paint.measureText(testLine) > availableWidth) {
-                            if (lineBuffer.isNotEmpty()) {
-                                val lineStr = lineBuffer.toString()
-                                val x = when (block.alignment) {
-                                    TextAlignment.CENTER -> (width - paint.measureText(lineStr)) / 2f
-                                    TextAlignment.START -> width - MARGIN - paint.measureText(lineStr)
-                                    TextAlignment.END -> MARGIN
-                                    TextAlignment.JUSTIFY -> width - MARGIN - paint.measureText(lineStr)
+                    for (para in paragraphs) {
+                        if (para.isBlank()) {
+                            ensureSpace(paint.textSize * 0.6f)
+                            currentY += paint.textSize * 0.6f
+                            continue
+                        }
+                        val words = para.split(" ")
+                        var lineBuffer = StringBuilder()
+
+                        for (word in words) {
+                            val testLine = if (lineBuffer.isEmpty()) word else "$lineBuffer $word"
+                            if (paint.measureText(testLine) > availableWidth) {
+                                if (lineBuffer.isNotEmpty()) {
+                                    ensureSpace(paint.textSize + 6f)
+                                    val lineStr = lineBuffer.toString()
+                                    val x = when (block.alignment) {
+                                        TextAlignment.CENTER -> (PAGE_WIDTH - paint.measureText(lineStr)) / 2f
+                                        TextAlignment.START -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
+                                        TextAlignment.END -> MARGIN
+                                        TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
+                                    }
+                                    canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
+                                    currentY += paint.textSize + 5f
+                                    lineBuffer = StringBuilder(word)
+                                } else {
+                                    ensureSpace(paint.textSize + 6f)
+                                    canvas.drawText(word, MARGIN, currentY + paint.textSize, paint)
+                                    currentY += paint.textSize + 5f
                                 }
-                                canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
-                                currentY += paint.textSize + 5f
-                                lineBuffer = StringBuilder(word)
                             } else {
-                                canvas.drawText(word, MARGIN, currentY + paint.textSize, paint)
-                                currentY += paint.textSize + 5f
+                                lineBuffer.append(if (lineBuffer.isEmpty()) word else " $word")
                             }
-                        } else {
-                            lineBuffer.append(if (lineBuffer.isEmpty()) word else " $word")
                         }
-                    }
 
-                    if (lineBuffer.isNotEmpty()) {
-                        val lineStr = lineBuffer.toString()
-                        val x = when (block.alignment) {
-                            TextAlignment.CENTER -> (width - paint.measureText(lineStr)) / 2f
-                            TextAlignment.START -> width - MARGIN - paint.measureText(lineStr)
-                            TextAlignment.END -> MARGIN
-                            TextAlignment.JUSTIFY -> width - MARGIN - paint.measureText(lineStr)
+                        if (lineBuffer.isNotEmpty()) {
+                            ensureSpace(paint.textSize + 6f)
+                            val lineStr = lineBuffer.toString()
+                            val x = when (block.alignment) {
+                                TextAlignment.CENTER -> (PAGE_WIDTH - paint.measureText(lineStr)) / 2f
+                                TextAlignment.START -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
+                                TextAlignment.END -> MARGIN
+                                TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
+                            }
+                            canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
+                            currentY += paint.textSize + 5f
                         }
-                        canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
-                        currentY += paint.textSize + 8f
                     }
+                    currentY += 4f
                 }
 
                 BlockType.MATH_FORMULA -> {
-                    // Draw math box
+                    ensureSpace(46f)
                     val boxPaint = Paint().apply {
                         color = Color.rgb(241, 245, 249)
                         style = Paint.Style.FILL
                     }
-                    val boxRect = RectF(MARGIN, currentY, width - MARGIN, currentY + 38f)
+                    val boxRect = RectF(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 38f)
                     canvas.drawRoundRect(boxRect, 6f, 6f, boxPaint)
 
                     val mathPaint = Paint().apply {
                         color = Color.rgb(30, 58, 138)
-                        textSize = 14f
+                        textSize = 13.5f
                         isAntiAlias = true
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
-                    val formulaX = (width - mathPaint.measureText(block.text)) / 2f
+                    val formulaX = (PAGE_WIDTH - mathPaint.measureText(block.text)) / 2f
                     canvas.drawText(block.text, formulaX.coerceAtLeast(MARGIN + 10f), currentY + 18f, mathPaint)
 
                     if (block.secondaryText.isNotBlank()) {
                         val secPaint = Paint().apply {
                             color = Color.rgb(100, 116, 139)
-                            textSize = 10f
+                            textSize = 9.5f
                             isAntiAlias = true
                         }
-                        val secX = (width - secPaint.measureText(block.secondaryText)) / 2f
+                        val secX = (PAGE_WIDTH - secPaint.measureText(block.secondaryText)) / 2f
                         canvas.drawText(block.secondaryText, secX.coerceAtLeast(MARGIN + 10f), currentY + 32f, secPaint)
                     }
-                    currentY += 46f
+                    currentY += 44f
                 }
 
                 BlockType.LIST -> {
@@ -421,31 +497,37 @@ object DocumentPdfExporter {
                         isAntiAlias = true
                     }
                     for ((index, item) in block.listItems.withIndex()) {
+                        ensureSpace(listPaint.textSize + 8f)
                         val prefix = when (block.listType) {
                             "NUMBERED_AR" -> "${ArabicAndMathSymbols.toArabicNumerals((index + 1).toString())}) "
                             "NUMBERED_EN" -> "${index + 1}) "
                             else -> "• "
                         }
                         val fullLine = "$prefix$item"
-                        val x = width - MARGIN - listPaint.measureText(fullLine)
+                        val x = if (block.listType == "NUMBERED_EN") {
+                            MARGIN
+                        } else {
+                            PAGE_WIDTH - MARGIN - listPaint.measureText(fullLine)
+                        }
                         canvas.drawText(fullLine, x.coerceAtLeast(MARGIN), currentY + listPaint.textSize, listPaint)
                         currentY += listPaint.textSize + 6f
                     }
-                    currentY += 6f
+                    currentY += 4f
                 }
 
                 BlockType.TABLE -> {
-                    val tableWidth = width - (MARGIN * 2)
+                    val tableWidth = PAGE_WIDTH - (MARGIN * 2)
                     val cols = block.tableHeaders.size.coerceAtLeast(1)
                     val colWidth = tableWidth / cols
                     val cellHeight = 20f
 
-                    // Draw Table Header
+                    ensureSpace(cellHeight * (block.tableRows.size + 1) + 10f)
+
                     val headerBg = Paint().apply {
                         color = Color.rgb(224, 231, 255)
                         style = Paint.Style.FILL
                     }
-                    canvas.drawRect(MARGIN, currentY, width - MARGIN, currentY + cellHeight, headerBg)
+                    canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + cellHeight, headerBg)
 
                     val textPaint = Paint().apply {
                         color = Color.rgb(30, 58, 138)
@@ -456,7 +538,7 @@ object DocumentPdfExporter {
 
                     for (c in 0 until cols) {
                         val hText = block.tableHeaders.getOrNull(c) ?: ""
-                        val cx = width - MARGIN - ((c + 1) * colWidth) + (colWidth - textPaint.measureText(hText)) / 2f
+                        val cx = PAGE_WIDTH - MARGIN - ((c + 1) * colWidth) + (colWidth - textPaint.measureText(hText)) / 2f
                         canvas.drawText(hText, cx.coerceAtLeast(MARGIN), currentY + 14f, textPaint)
                     }
 
@@ -465,10 +547,9 @@ object DocumentPdfExporter {
                         style = Paint.Style.STROKE
                         strokeWidth = 0.8f
                     }
-                    canvas.drawRect(MARGIN, currentY, width - MARGIN, currentY + cellHeight, gridPaint)
+                    canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + cellHeight, gridPaint)
                     currentY += cellHeight
 
-                    // Draw Table Rows
                     val cellTextPaint = Paint().apply {
                         color = Color.rgb(51, 65, 85)
                         textSize = 10f
@@ -476,10 +557,11 @@ object DocumentPdfExporter {
                     }
 
                     for (row in block.tableRows) {
-                        canvas.drawRect(MARGIN, currentY, width - MARGIN, currentY + cellHeight, gridPaint)
+                        ensureSpace(cellHeight + 4f)
+                        canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + cellHeight, gridPaint)
                         for (c in 0 until cols) {
                             val cellText = row.getOrNull(c) ?: ""
-                            val cx = width - MARGIN - ((c + 1) * colWidth) + (colWidth - cellTextPaint.measureText(cellText)) / 2f
+                            val cx = PAGE_WIDTH - MARGIN - ((c + 1) * colWidth) + (colWidth - cellTextPaint.measureText(cellText)) / 2f
                             canvas.drawText(cellText, cx.coerceAtLeast(MARGIN), currentY + 14f, cellTextPaint)
                         }
                         currentY += cellHeight
@@ -492,15 +574,17 @@ object DocumentPdfExporter {
                         try {
                             val bitmap = loadBitmap(context, block.imageUri!!)
                             if (bitmap != null) {
-                                val targetWidth = ((width - (MARGIN * 2)) * (block.imageWidthPercent / 100f)).coerceAtLeast(100f)
+                                val targetWidth = ((PAGE_WIDTH - (MARGIN * 2)) * (block.imageWidthPercent / 100f)).coerceAtLeast(100f)
                                 val aspectRatio = bitmap.height.toFloat() / bitmap.width.toFloat()
                                 val targetHeight = (targetWidth * aspectRatio).coerceAtMost(160f)
 
+                                ensureSpace(targetHeight + 12f)
+
                                 val x = when (block.alignment) {
-                                    TextAlignment.CENTER -> (width - targetWidth) / 2f
-                                    TextAlignment.START -> width - MARGIN - targetWidth
+                                    TextAlignment.CENTER -> (PAGE_WIDTH - targetWidth) / 2f
+                                    TextAlignment.START -> PAGE_WIDTH - MARGIN - targetWidth
                                     TextAlignment.END -> MARGIN
-                                    TextAlignment.JUSTIFY -> (width - targetWidth) / 2f
+                                    TextAlignment.JUSTIFY -> (PAGE_WIDTH - targetWidth) / 2f
                                 }
 
                                 val srcRect = Rect(0, 0, bitmap.width, bitmap.height)
@@ -508,22 +592,23 @@ object DocumentPdfExporter {
                                 canvas.drawBitmap(bitmap, srcRect, dstRect, null)
                                 currentY += targetHeight + 10f
                             }
-                        } catch (e: Exception) {
-                            // ignore image error
+                        } catch (_: Exception) {
                         }
                     }
                 }
 
                 BlockType.DIVIDER -> {
+                    ensureSpace(12f)
                     val divPaint = Paint().apply {
-                        color = if (content.isIraqiExam) Color.rgb(203, 213, 225) else Color.rgb(226, 232, 240)
+                        color = if (content.isIraqiExam) Color.rgb(148, 163, 184) else Color.rgb(226, 232, 240)
                         strokeWidth = 0.8f
                     }
-                    canvas.drawLine(MARGIN, currentY, width - MARGIN, currentY, divPaint)
-                    currentY += 10f
+                    canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, divPaint)
+                    currentY += 8f
                 }
 
                 BlockType.SIGNATURE -> {
+                    ensureSpace(44f)
                     val sigPaint = Paint().apply {
                         color = Color.rgb(15, 23, 42)
                         textSize = 11f
@@ -535,25 +620,17 @@ object DocumentPdfExporter {
                         textSize = 10f
                         isAntiAlias = true
                     }
-                    val nameX = width - MARGIN - sigPaint.measureText(block.signatureName)
-                    canvas.drawText(block.signatureName, nameX.coerceAtLeast(MARGIN), currentY + 14f, sigPaint)
-                    val roleX = width - MARGIN - rolePaint.measureText(block.signatureRole)
+                    val nameX = MARGIN
+                    canvas.drawText(block.signatureName, nameX, currentY + 14f, sigPaint)
+                    val roleX = (PAGE_WIDTH - rolePaint.measureText(block.signatureRole)) / 2f
                     canvas.drawText(block.signatureRole, roleX.coerceAtLeast(MARGIN), currentY + 28f, rolePaint)
                     currentY += 38f
                 }
             }
         }
 
-        // Footer note
-        if (content.footerNotes.isNotBlank()) {
-            val footerPaint = Paint().apply {
-                color = Color.rgb(148, 163, 184)
-                textSize = 9f
-                isAntiAlias = true
-            }
-            val fx = (width - footerPaint.measureText(content.footerNotes)) / 2f
-            canvas.drawText(content.footerNotes, fx.coerceAtLeast(MARGIN), height - 26f, footerPaint)
-        }
+        drawFooterOnPage(canvas, content, pageNumber)
+        document.finishPage(currentPage)
     }
 
     private fun loadBitmap(context: Context, uriString: String): Bitmap? {
@@ -562,7 +639,7 @@ object DocumentPdfExporter {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
@@ -570,7 +647,7 @@ object DocumentPdfExporter {
     private fun parseColor(hex: String, fallback: Int): Int {
         return try {
             if (hex.startsWith("#")) Color.parseColor(hex) else fallback
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             fallback
         }
     }

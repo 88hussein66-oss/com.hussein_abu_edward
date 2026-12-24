@@ -130,29 +130,29 @@ fun BlockItemView(
                     )
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onMoveUp, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onMoveUp) {
                             Icon(Icons.Default.ArrowUpward, contentDescription = "تحريك للأعلى", modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = onMoveDown, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onMoveDown) {
                             Icon(Icons.Default.ArrowDownward, contentDescription = "تحريك للأسفل", modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = onOpenStyle, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onOpenStyle) {
                             Icon(Icons.Default.FormatPaint, contentDescription = "تنسيق الخط والألوان", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDelete) {
                             Icon(Icons.Default.Delete, contentDescription = "حذف الكتلة", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
 
-            // Score Badge or Input
+            // Score Badge or Input (aligned to opposite edge like official Iraqi exam sheets)
             if (block.scoreText.isNotBlank() || isActive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isActive) {
@@ -168,7 +168,7 @@ fun BlockItemView(
                             ),
                             modifier = Modifier
                                 .width(170.dp)
-                                .height(46.dp),
+                                .height(48.dp),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = MaterialTheme.colorScheme.secondary,

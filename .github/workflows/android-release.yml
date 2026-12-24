@@ -53,6 +53,14 @@ jobs:
           fi
           ls -lh debug.keystore
 
+      - name: Compute App Version
+        id: version
+        run: |
+          NEXT_CODE=$((GITHUB_RUN_NUMBER + 1))
+          NEXT_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "code=$NEXT_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NEXT_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
@@ -60,12 +68,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
+        env:
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK for download
         run: |
           mkdir -p release-apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-apk/ExamPrinter-hussein_abu_edward.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-apk/ExamPrinter-hussein_abu1_edward.apk
           ls -lh release-apk/
 
       - name: Upload APK Artifact
@@ -73,16 +84,15 @@ jobs:
         with:
           name: ExamPrinter-APK
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            release-apk/ExamPrinter-hussein_abu_edward.apk
+            release-apk/ExamPrinter-hussein_abu1_edward.apk
 
       - name: Publish GitHub Release with APK
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: "إصدار طباعة الأسئلة الامتحانية (v1.0.${{ github.run_number }})"
+          tag_name: v${{ steps.version.outputs.name }}
+          name: "تحديث طباعة الأسئلة الامتحانية (v${{ steps.version.outputs.name }})"
+          body: "تحديث تلقائي للبرنامج يتضمن أحدث التحسينات — يتم تنزيله وتثبيته مباشرة من داخل التطبيق مع الحفاظ على جميع المستندات السابقة."
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            release-apk/ExamPrinter-hussein_abu_edward.apk
+            release-apk/ExamPrinter-hussein_abu1_edward.apk
           generate_release_notes: true

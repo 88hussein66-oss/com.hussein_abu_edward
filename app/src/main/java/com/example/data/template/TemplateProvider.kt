@@ -22,8 +22,40 @@ object TemplateProvider {
     val templates: List<DocumentTemplate> = listOf(
         // ==================== نماذج المدارس العراقية (رابع ابتدائي - سادس إعدادي) ====================
         DocumentTemplate(
+            id = "iraqi_blank_exam",
+            titleAr = "نموذج امتحاني فارغ للتعبئة (هيدر وفوتر رسمي)",
+            titleEn = "Blank Iraqi Exam Template",
+            descriptionAr = "ترويسة وزارية عراقية، ملاحظة الامتحان، ٦ أسئلة مفرغة بفروع ودرجات وفوتر جاهز للتعبئة",
+            category = "امتحانات المدارس العراقية",
+            iconName = "post_add",
+            isIraqiExam = true,
+            initialContent = IraqiExamTemplates.createIraqiBlankFillableExam(
+                stage = IraqiSchoolStage.PRIMARY_5,
+                subject = IraqiSubject.MATHEMATICS,
+                term = IraqiExamTerm.FINAL_ROUND_1,
+                schoolName = "إدارة مدرسة ............ الابتدائية / م",
+                teacherName = "معلم / مدرس المادة"
+            )
+        ),
+        DocumentTemplate(
+            id = "iraqi_blank_arabic",
+            titleAr = "نموذج لغة عربية فارغ (تعبير، قواعد، خط، إملاء)",
+            titleEn = "Blank Arabic Exam",
+            descriptionAr = "نموذج اللغة العربية المفرغ بتوزيع الدرجات الرسمي والترويسة الثلاثية وخاتمة المعلم",
+            category = "امتحانات المدارس العراقية",
+            iconName = "menu_book",
+            isIraqiExam = true,
+            initialContent = IraqiExamTemplates.createIraqiBlankFillableExam(
+                stage = IraqiSchoolStage.PRIMARY_5,
+                subject = IraqiSubject.ARABIC,
+                term = IraqiExamTerm.FINAL_ROUND_1,
+                schoolName = "إدارة مدرسة ............ الابتدائية / م",
+                teacherName = "معلم مادة اللغة العربية"
+            )
+        ),
+        DocumentTemplate(
             id = "iraqi_arabic_exam",
-            titleAr = "أسئلة اللغة العربية (المدارس العراقية)",
+            titleAr = "أسئلة اللغة العربية (نموذج استرشادي)",
             titleEn = "Iraqi Arabic Exam",
             descriptionAr = "تعبير، قواعد (مفعول به، كان وإن)، إعراب، خط 5 مرات، إملاء، وترويسة رسمية",
             category = "امتحانات المدارس العراقية",

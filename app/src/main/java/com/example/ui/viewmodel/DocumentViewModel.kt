@@ -197,10 +197,18 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         stage: com.example.data.template.IraqiSchoolStage,
         subject: com.example.data.template.IraqiSubject,
         term: com.example.data.template.IraqiExamTerm,
-        schoolName: String = "إدارة مدرسة ............ الابتدائية / المتوسطة",
-        teacherName: String = "معلم / مدرس المادة"
+        schoolName: String = "إدارة مدرسة ............ الابتدائية / م",
+        teacherName: String = "معلم / مدرس المادة",
+        isBlankTemplate: Boolean = true
     ) {
-        val exam = com.example.data.template.IraqiExamTemplates.generateIraqiExam(stage, subject, term, schoolName, teacherName)
+        val exam = com.example.data.template.IraqiExamTemplates.generateIraqiExam(
+            stage = stage,
+            subject = subject,
+            term = term,
+            schoolName = schoolName,
+            teacherName = teacherName,
+            isBlankTemplate = isBlankTemplate
+        )
         _currentDocId.value = 0L
         _currentDoc.value = exam
         _activeBlockIndex.value = 0
@@ -424,6 +432,18 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.deleteDocument(id)
             _statusMessage.value = "تم حذف المستند."
+        }
+    }
+
+    fun deleteCurrentDocument() {
+        viewModelScope.launch {
+            val id = _currentDocId.value
+            if (id > 0L) {
+                repository.deleteDocument(id)
+            }
+            _currentDocId.value = 0L
+            _statusMessage.value = "تم حذف المستند بنجاح."
+            navigateToHome()
         }
     }
 

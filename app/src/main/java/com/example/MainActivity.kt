@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,12 +20,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.DeveloperPinDialog
 import com.example.ui.components.DeveloperSettingsDialog
+import com.example.ui.components.InAppUpdateDialog
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.DocumentViewModel
 import com.example.ui.viewmodel.ScreenState
+import com.example.util.GitHubUpdateChecker
+import com.example.util.UpdateCheckResult
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +54,24 @@ fun DocCraftApp(
 
     var showPinDialog by remember { mutableStateOf(false) }
     var showDevSettingsDialog by remember { mutableStateOf(false) }
+    var startupUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
+
+    // Check for GitHub release updates automatically on app launch for all users
+    LaunchedEffect(developerState.githubRepo) {
+        if (developerState.githubRepo.isNotBlank() && startupUpdate == null) {
+            val res = GitHubUpdateChecker.checkForUpdate(developerState.githubRepo)
+            if (res is UpdateCheckResult.UpdateAvailable) {
+                startupUpdate = res
+            }
+        }
+    }
+
+    startupUpdate?.let { update ->
+        InAppUpdateDialog(
+            update = update,
+            onDismiss = { startupUpdate = null }
+        )
+    }
 
     if (showPinDialog) {
         DeveloperPinDialog(

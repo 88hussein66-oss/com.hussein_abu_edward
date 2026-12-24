@@ -1,0 +1,126 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+sealed class DownloadState {
+    object Idle : DownloadState()
+    data class Downloading(val bytesDownloaded: Long, val totalBytes: Long, val progress: Int) : DownloadState()
+    data class Success(val apkFile: File) : DownloadState()
+    data class Error(val message: String) : DownloadState()
+}
+
+object InAppUpdateDownloader {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long, progress: Int) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url(downloadUrl)
+                .header("User-Agent", "ExamPrinterApp-Updater")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(Exception("فشل الاتصال برابط التنزيل (رمز الاستجابة: ${response.code})"))
+                }
+
+                val contentType = response.header("Content-Type") ?: ""
+                if (contentType.contains("text/html", ignoreCase = true)) {
+                    return@withContext Result.failure(Exception("ملف APK غير مرفق بعد في هذا الإصدار على GitHub"))
+                }
+
+                val body = response.body ?: return@withContext Result.failure(Exception("ملف التحديث فارغ"))
+                val totalBytes = body.contentLength()
+
+                val updatesDir = File(context.cacheDir, "updates")
+                if (!updatesDir.exists()) updatesDir.mkdirs()
+
+                val apkFile = File(updatesDir, "ExamPrinter-update.apk")
+                if (apkFile.exists()) apkFile.delete()
+
+                body.byteStream().use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        var bytesDownloaded = 0L
+                        var read: Int
+
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            bytesDownloaded += read
+                            val progress = if (totalBytes > 0) ((bytesDownloaded * 100) / totalBytes).toInt() else 0
+                            withContext(Dispatchers.Main) {
+                                onProgress(bytesDownloaded, totalBytes, progress)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (!apkFile.exists() || apkFile.length() == 0L) {
+                    return@withContext Result.failure(Exception("ملف التحديث غير مكتمل أو تالف"))
+                }
+
+                Result.success(apkFile)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun canInstallDirectly(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun requestInstallPermission(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun launchApkInstall(context: Context, apkFile: File) {
+        try {
+            val apkUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}

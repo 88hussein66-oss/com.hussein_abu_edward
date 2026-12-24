@@ -341,15 +341,18 @@ fun DeveloperSettingsDialog(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Spacer(modifier = Modifier.height(4.dp))
+                                            var showInternalUpdater by remember { mutableStateOf(false) }
+                                            if (showInternalUpdater) {
+                                                InAppUpdateDialog(
+                                                    update = status,
+                                                    onDismiss = { showInternalUpdater = false }
+                                                )
+                                            }
                                             Button(
-                                                onClick = {
-                                                    try {
-                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.downloadUrl)))
-                                                    } catch (_: Exception) {}
-                                                },
+                                                onClick = { showInternalUpdater = true },
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Text("تحميل التحديث من GitHub", fontSize = 12.sp)
+                                                Text("تنزيل وتثبيت التحديث داخلياً", fontSize = 12.sp)
                                             }
                                         }
                                     }

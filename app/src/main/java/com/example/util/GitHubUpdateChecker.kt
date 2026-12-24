@@ -13,7 +13,8 @@ sealed class UpdateCheckResult {
         val latestVersion: String,
         val currentVersion: String,
         val releaseNotes: String,
-        val downloadUrl: String
+        val downloadUrl: String,
+        val hasDirectApkAsset: Boolean = false
     ) : UpdateCheckResult()
 
     data class UpToDate(val currentVersion: String) : UpdateCheckResult()
@@ -52,10 +53,11 @@ object GitHubUpdateChecker {
                 val json = JSONObject(bodyStr)
                 val tagName = json.optString("tag_name", "").removePrefix("v").removePrefix("V")
                 val htmlUrl = json.optString("html_url", "https://github.com/$repo/releases")
-                val releaseNotes = json.optString("body", "").ifBlank { "إصدار جديد متاح للتحميل والتحديث." }
+                val releaseNotes = json.optString("body", "").ifBlank { "إصدار جديد متاح للتثبيت المباشر من داخل التطبيق." }
 
                 // Prefer direct .apk asset URL if uploaded to GitHub Release
                 var apkUrl = htmlUrl
+                var hasApkAsset = false
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
@@ -63,6 +65,7 @@ object GitHubUpdateChecker {
                         val name = asset.optString("name", "")
                         if (name.endsWith(".apk", ignoreCase = true)) {
                             apkUrl = asset.optString("browser_download_url", htmlUrl)
+                            hasApkAsset = apkUrl.endsWith(".apk", ignoreCase = true)
                             break
                         }
                     }
@@ -74,7 +77,8 @@ object GitHubUpdateChecker {
                         latestVersion = tagName,
                         currentVersion = currentVer,
                         releaseNotes = releaseNotes,
-                        downloadUrl = apkUrl
+                        downloadUrl = apkUrl,
+                        hasDirectApkAsset = hasApkAsset
                     )
                 } else {
                     UpdateCheckResult.UpToDate(currentVersion = currentVer)

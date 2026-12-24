@@ -95,6 +95,7 @@ import com.example.data.local.DocumentEntity
 import com.example.data.template.DocumentTemplate
 import com.example.data.template.TemplateProvider
 import com.example.ui.components.HiddenSocialLinksRow
+import com.example.ui.components.InAppUpdateDialog
 import com.example.ui.components.IraqiExamCreatorDialog
 import com.example.ui.viewmodel.DocumentViewModel
 import com.example.util.GitHubUpdateChecker
@@ -123,6 +124,7 @@ fun HomeScreen(
     var showIraqiExamDialog by remember { mutableStateOf(false) }
     var selectedCategoryFilter by remember { mutableStateOf("الكل") }
     var secretTapCount by remember { mutableIntStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -131,10 +133,17 @@ fun HomeScreen(
         }
     }
 
+    availableUpdate?.let { update ->
+        InAppUpdateDialog(
+            update = update,
+            onDismiss = { availableUpdate = null }
+        )
+    }
+
     if (showIraqiExamDialog) {
         IraqiExamCreatorDialog(
-            onGenerate = { stage, subject, term, school, teacher ->
-                viewModel.createIraqiExamCustom(stage, subject, term, school, teacher)
+            onGenerate = { stage, subject, term, school, teacher, isBlank ->
+                viewModel.createIraqiExamCustom(stage, subject, term, school, teacher, isBlank)
             },
             onDismiss = { showIraqiExamDialog = false }
         )
@@ -310,21 +319,21 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "🇮🇶 توليد أسئلة للمدارس العراقية",
+                                    text = "🇮🇶 قوالب الأسئلة الامتحانية الرسمية (فارغة)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Text(
-                                text = "اختر المرحلة (رابع ابتدائي - سادس إعدادي) والمادة لتوليد نموذج رسمي بضغطة زر",
+                                text = "اختر نوع الأسئلة والصف (رابع ابتدائي - سادس إعدادي) لتظهر بالترتيب الرسمي فارغة وجاهزة لكتابة المعلم",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
 
                         Text(
-                            text = "توليد ←",
+                            text = "اختيار ←",
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 13.sp
@@ -476,10 +485,10 @@ fun HomeScreen(
                                 scope.launch {
                                     when (val res = GitHubUpdateChecker.checkForUpdate(developerState.githubRepo)) {
                                         is UpdateCheckResult.UpdateAvailable -> {
-                                            snackbarHostState.showSnackbar("يتوفر تحديث جديد (${res.latestVersion}) على GitHub!")
+                                            availableUpdate = res
                                         }
                                         is UpdateCheckResult.UpToDate -> {
-                                            snackbarHostState.showSnackbar("أنت تستخدم أحدث إصدار (${res.currentVersion})")
+                                            snackbarHostState.showSnackbar("أنت تستخدم أحدث إصدار من التطبيق (${res.currentVersion})")
                                         }
                                         is UpdateCheckResult.Error -> {
                                             snackbarHostState.showSnackbar(res.message)
@@ -729,17 +738,17 @@ fun SavedDocumentCard(
                 )
 
                 Row {
-                    IconButton(onClick = onOpen, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onOpen) {
+                        Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onPrint, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Print, contentDescription = "طباعة", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onPrint) {
+                        Icon(Icons.Default.Print, contentDescription = "طباعة", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Share, contentDescription = "مشاركة PDF", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onShare) {
+                        Icon(Icons.Default.Share, contentDescription = "مشاركة على مواقع التواصل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, contentDescription = "حذف المستند", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                     }
                 }
             }
