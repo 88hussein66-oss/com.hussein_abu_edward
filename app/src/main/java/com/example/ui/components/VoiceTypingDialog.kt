@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -10,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,19 +20,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -38,7 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,14 +87,52 @@ fun VoiceTypingDialog(
 
     var recognizedAccumulator by remember { mutableStateOf("") }
 
+    fun appendRecognized(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            recognizedAccumulator = if (recognizedAccumulator.isBlank()) clean else "$recognizedAccumulator $clean"
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         hasPermission = isGranted
         if (isGranted) {
             voiceManager.startListening { text ->
-                recognizedAccumulator = if (recognizedAccumulator.isEmpty()) text else "$recognizedAccumulator $text"
+                appendRecognized(text)
             }
+        }
+    }
+
+    val systemSpeechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val best = matches?.firstOrNull { !it.isNullOrBlank() }
+            if (!best.isNullOrBlank()) {
+                voiceManager.clearError()
+                appendRecognized(best)
+            }
+        }
+    }
+
+    // Automatically start listening immediately when dialog opens
+    LaunchedEffect(Unit) {
+        voiceManager.clearError()
+        if (hasPermission) {
+            voiceManager.startListening { text ->
+                appendRecognized(text)
+            }
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceManager.stopListening()
         }
     }
 
@@ -95,7 +141,7 @@ fun VoiceTypingDialog(
     LaunchedEffect(voiceState.isListening) {
         if (voiceState.isListening) {
             scaleAnim.animateTo(
-                targetValue = 1.25f,
+                targetValue = 1.2f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(600),
                     repeatMode = RepeatMode.Reverse
@@ -119,6 +165,7 @@ fun VoiceTypingDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -129,7 +176,7 @@ fun VoiceTypingDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "الإدخال الصوتي (Speech to Text)",
+                        text = "الإدخال الصوتي المباشر",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -142,11 +189,11 @@ fun VoiceTypingDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Language Selection Chips
                 Text(
-                    text = "اختر لغة الإدخال الصوتي:",
+                    text = "اختر لغة التحدث:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -154,42 +201,36 @@ fun VoiceTypingDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(
-                        selected = voiceState.selectedLanguage == VoiceLanguage.ARABIC,
-                        onClick = {
-                            voiceManager.setLanguage(VoiceLanguage.ARABIC)
-                        },
-                        label = { Text("🇸🇦 العربية") },
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
+                    VoiceLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = voiceState.selectedLanguage == lang,
+                            onClick = {
+                                voiceManager.setLanguage(lang)
+                                if (hasPermission) {
+                                    voiceManager.startListening { text ->
+                                        appendRecognized(text)
+                                    }
+                                }
+                            },
+                            label = { Text(lang.labelAr, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White
+                            )
                         )
-                    )
-
-                    FilterChip(
-                        selected = voiceState.selectedLanguage == VoiceLanguage.ENGLISH,
-                        onClick = {
-                            voiceManager.setLanguage(VoiceLanguage.ENGLISH)
-                        },
-                        label = { Text("🇺🇸 English") },
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Big Animated Mic Button
                 Box(
                     modifier = Modifier
-                        .size(90.dp)
+                        .size(86.dp)
                         .scale(scaleAnim.value)
                         .clip(CircleShape)
                         .background(
@@ -203,7 +244,7 @@ fun VoiceTypingDialog(
                                     voiceManager.stopListening()
                                 } else {
                                     voiceManager.startListening { text ->
-                                        recognizedAccumulator = if (recognizedAccumulator.isEmpty()) text else "$recognizedAccumulator $text"
+                                        appendRecognized(text)
                                     }
                                 }
                             }
@@ -212,21 +253,21 @@ fun VoiceTypingDialog(
                 ) {
                     Icon(
                         imageVector = if (voiceState.isListening) Icons.Default.Mic else Icons.Default.MicOff,
-                        contentDescription = "تسجيل صوتي",
+                        contentDescription = "بدء أو إيقاف التسجيل الصوتي",
                         tint = Color.White,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Status Text
                 Text(
                     text = when {
-                        !hasPermission -> "اضغط لمنح إذن الميكروفون والبدء"
-                        voiceState.isListening -> "جارٍ الاستماع... تكلّم الآن باللغة المختارة"
-                        recognizedAccumulator.isNotBlank() -> "تم التقاط النص! يمكنك إدراجه في المستند"
-                        else -> "اضغط على الميكروفون لبدء التحدث"
+                        !hasPermission -> "يرجى السماح بصلاحية الميكروفون للبدء بالتسجيل"
+                        voiceState.isListening -> "جارٍ الاستماع... تكلّم الآن (${voiceState.selectedLanguage.labelAr})"
+                        recognizedAccumulator.isNotBlank() -> "تم التقاط النص! اضغط الميكروفون لإضافة المزيد أو أدرج النص"
+                        else -> "اضغط على الميكروفون لإعادة التسجيل"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
@@ -245,25 +286,50 @@ fun VoiceTypingDialog(
                     )
                 }
 
+                // Direct Google Voice Dialog Fallback (works reliably on Xiaomi/MIUI/HyperOS)
+                if (voiceManager.hasRecognizeSpeechActivity()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            voiceManager.stopListening()
+                            try {
+                                systemSpeechLauncher.launch(voiceManager.buildRecognizeActivityIntent())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("التسجيل عبر مسجل Google مباشرة")
+                    }
+                }
+
                 // Live Preview Box
                 val displayText = when {
-                    voiceState.partialText.isNotBlank() -> "${recognizedAccumulator} ${voiceState.partialText}"
+                    voiceState.partialText.isNotBlank() && recognizedAccumulator.isNotBlank() ->
+                        "$recognizedAccumulator ${voiceState.partialText}"
+                    voiceState.partialText.isNotBlank() -> voiceState.partialText
                     recognizedAccumulator.isNotBlank() -> recognizedAccumulator
                     else -> ""
                 }
 
                 if (displayText.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(80.dp),
+                            .heightIn(min = 72.dp, max = 140.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
                                 .padding(12.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
@@ -276,7 +342,7 @@ fun VoiceTypingDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Action Buttons
                 Row(

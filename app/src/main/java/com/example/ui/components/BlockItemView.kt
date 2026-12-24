@@ -92,7 +92,7 @@ fun BlockItemView(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(top = block.topSpacingDp.dp, bottom = block.bottomSpacingDp.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable { onActivate() },
         color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.04f) else Color.Transparent,
@@ -285,7 +285,8 @@ fun HeadingBlockEditor(
             fontStyle = if (block.isItalic) FontStyle.Italic else FontStyle.Normal,
             textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
             textAlign = textAlign,
-            color = textColor
+            color = textColor,
+            lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
         ),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = Color.Transparent,
@@ -323,7 +324,7 @@ fun ParagraphBlockEditor(
             textDecoration = if (block.isUnderline) TextDecoration.Underline else TextDecoration.None,
             textAlign = textAlign,
             color = textColor,
-            lineHeight = (block.fontSizeSp + 8).sp
+            lineHeight = (block.fontSizeSp + block.lineSpacingExtraSp).sp
         ),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = Color.Transparent,
@@ -679,33 +680,50 @@ fun SignatureBlockEditor(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Text(
-                text = "خانة التوقيع والاعتماد الرسمي:",
+                text = "تذييل التواقيع أسفل الأسئلة (يمين: المعلم العضو • يسار: معلم المادة):",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = block.signatureName,
-                onValueChange = { onUpdateBlock(block.copy(signatureName = it)) },
+            // In RTL app layout, first item is Right side, second item is Left side
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("الاسم والتوقيع: أ. محمد عبد الله") },
-                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            OutlinedTextField(
-                value = block.signatureRole,
-                onValueChange = { onUpdateBlock(block.copy(signatureRole = it)) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("الصفة / المنصب: مدير الإدارة") },
-                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 13.sp)
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = block.signatureRole,
+                    onValueChange = { onUpdateBlock(block.copy(signatureRole = it)) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("الجهة اليمين", fontSize = 10.sp) },
+                    placeholder = { Text("المعلم العضو") },
+                    textStyle = TextStyle(
+                        fontFamily = CairoFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                )
+                OutlinedTextField(
+                    value = block.signatureName,
+                    onValueChange = { onUpdateBlock(block.copy(signatureName = it)) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("الجهة اليسار", fontSize = 10.sp) },
+                    placeholder = { Text("معلم المادة") },
+                    textStyle = TextStyle(
+                        fontFamily = CairoFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
         }
     }
 }

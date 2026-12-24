@@ -232,8 +232,18 @@ fun EditorScreen(
                         if (activeBlock != null) {
                             StyleSettingsBottomSheet(
                                 block = activeBlock,
-                                onUpdateStyle = { fSize, bold, italic, underline, align, colorHex ->
-                                    viewModel.updateActiveBlockStyle(fSize, bold, italic, underline, align, colorHex)
+                                onUpdateStyle = { fSize, bold, italic, underline, align, colorHex, lineSpacing, topSpacing, bottomSpacing ->
+                                    viewModel.updateActiveBlockStyle(
+                                        fontSizeSp = fSize,
+                                        isBold = bold,
+                                        isItalic = italic,
+                                        isUnderline = underline,
+                                        alignment = align,
+                                        textColorHex = colorHex,
+                                        lineSpacingExtraSp = lineSpacing,
+                                        topSpacingDp = topSpacing,
+                                        bottomSpacingDp = bottomSpacing
+                                    )
                                 },
                                 onConvertNumerals = { toArabic, entireDoc ->
                                     viewModel.convertNumerals(toArabic, entireDoc)

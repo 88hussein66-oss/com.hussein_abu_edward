@@ -28,6 +28,9 @@ data class DocumentBlock(
     var scoreText: String = "", // e.g. "(٢٠ درجة)" or "(10 Marks)"
     var alignment: TextAlignment = TextAlignment.START,
     var fontSizeSp: Int = 16,
+    var lineSpacingExtraSp: Int = 8,
+    var topSpacingDp: Int = 0,
+    var bottomSpacingDp: Int = 4,
     var isBold: Boolean = false,
     var isItalic: Boolean = false,
     var isUnderline: Boolean = false,

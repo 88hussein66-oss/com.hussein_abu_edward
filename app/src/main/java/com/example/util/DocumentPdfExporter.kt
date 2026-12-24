@@ -362,6 +362,12 @@ object DocumentPdfExporter {
 
         // Draw Blocks
         for (block in content.blocks) {
+            if (block.topSpacingDp > 0) {
+                val topExtra = block.topSpacingDp * 0.75f
+                ensureSpace(topExtra)
+                currentY += topExtra
+            }
+            val lineExtra = (block.lineSpacingExtraSp * 0.75f).coerceIn(2f, 28f)
             when (block.type) {
                 BlockType.HEADING -> {
                     val paint = Paint().apply {
@@ -371,7 +377,7 @@ object DocumentPdfExporter {
                         typeface = Typeface.create(Typeface.DEFAULT, if (block.isBold) Typeface.BOLD else Typeface.NORMAL)
                         isUnderlineText = block.isUnderline
                     }
-                    ensureSpace(paint.textSize + 14f)
+                    ensureSpace(paint.textSize + lineExtra + 6f)
 
                     if (block.scoreText.isNotBlank()) {
                         val scorePaint = Paint().apply {
@@ -391,7 +397,7 @@ object DocumentPdfExporter {
                         TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(text)
                     }
                     canvas.drawText(text, x.coerceAtLeast(MARGIN + 52f), currentY + paint.textSize, paint)
-                    currentY += paint.textSize + 8f
+                    currentY += paint.textSize + lineExtra
                 }
 
                 BlockType.PARAGRAPH -> {
@@ -425,7 +431,7 @@ object DocumentPdfExporter {
                             val testLine = if (lineBuffer.isEmpty()) word else "$lineBuffer $word"
                             if (paint.measureText(testLine) > availableWidth) {
                                 if (lineBuffer.isNotEmpty()) {
-                                    ensureSpace(paint.textSize + 6f)
+                                    ensureSpace(paint.textSize + lineExtra)
                                     val lineStr = lineBuffer.toString()
                                     val x = when (block.alignment) {
                                         TextAlignment.CENTER -> (PAGE_WIDTH - paint.measureText(lineStr)) / 2f
@@ -434,12 +440,12 @@ object DocumentPdfExporter {
                                         TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
                                     }
                                     canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
-                                    currentY += paint.textSize + 5f
+                                    currentY += paint.textSize + lineExtra
                                     lineBuffer = StringBuilder(word)
                                 } else {
-                                    ensureSpace(paint.textSize + 6f)
+                                    ensureSpace(paint.textSize + lineExtra)
                                     canvas.drawText(word, MARGIN, currentY + paint.textSize, paint)
-                                    currentY += paint.textSize + 5f
+                                    currentY += paint.textSize + lineExtra
                                 }
                             } else {
                                 lineBuffer.append(if (lineBuffer.isEmpty()) word else " $word")
@@ -447,7 +453,7 @@ object DocumentPdfExporter {
                         }
 
                         if (lineBuffer.isNotEmpty()) {
-                            ensureSpace(paint.textSize + 6f)
+                            ensureSpace(paint.textSize + lineExtra)
                             val lineStr = lineBuffer.toString()
                             val x = when (block.alignment) {
                                 TextAlignment.CENTER -> (PAGE_WIDTH - paint.measureText(lineStr)) / 2f
@@ -456,10 +462,9 @@ object DocumentPdfExporter {
                                 TextAlignment.JUSTIFY -> PAGE_WIDTH - MARGIN - paint.measureText(lineStr)
                             }
                             canvas.drawText(lineStr, x.coerceAtLeast(MARGIN), currentY + paint.textSize, paint)
-                            currentY += paint.textSize + 5f
+                            currentY += paint.textSize + lineExtra
                         }
                     }
-                    currentY += 4f
                 }
 
                 BlockType.MATH_FORMULA -> {
@@ -610,34 +615,51 @@ object DocumentPdfExporter {
                 }
 
                 BlockType.SIGNATURE -> {
-                    ensureSpace(48f)
-                    val boxWidth = 230f
-                    val boxLeft = (PAGE_WIDTH - boxWidth) / 2f
-                    val boxRect = RectF(boxLeft, currentY + 2f, boxLeft + boxWidth, currentY + 42f)
-                    val boxStroke = Paint().apply {
-                        color = Color.rgb(15, 23, 42)
-                        style = Paint.Style.STROKE
-                        strokeWidth = 1f
-                    }
-                    canvas.drawRect(boxRect, boxStroke)
+                    val rightLines = block.signatureRole.split("\n").filter { it.isNotBlank() }
+                    val leftLines = block.signatureName.split("\n").filter { it.isNotBlank() }
+                    val maxLines = maxOf(rightLines.size, leftLines.size, 1)
+                    val neededHeight = (maxLines * 15f) + 18f
+                    ensureSpace(neededHeight)
 
                     val sigPaint = Paint().apply {
                         color = Color.rgb(15, 23, 42)
-                        textSize = 11f
+                        textSize = 10.5f
                         isAntiAlias = true
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
-                    val rolePaint = Paint().apply {
-                        color = Color.rgb(71, 85, 105)
-                        textSize = 9.5f
+                    val sigSubPaint = Paint().apply {
+                        color = Color.rgb(51, 65, 85)
+                        textSize = 10f
                         isAntiAlias = true
                     }
-                    val nameX = (PAGE_WIDTH - sigPaint.measureText(block.signatureName)) / 2f
-                    canvas.drawText(block.signatureName, nameX.coerceAtLeast(boxLeft + 6f), currentY + 18f, sigPaint)
-                    val roleX = (PAGE_WIDTH - rolePaint.measureText(block.signatureRole)) / 2f
-                    canvas.drawText(block.signatureRole, roleX.coerceAtLeast(boxLeft + 6f), currentY + 33f, rolePaint)
-                    currentY += 48f
+
+                    val colWidth = 170f
+                    val rightColStart = PAGE_WIDTH - MARGIN - colWidth
+                    val leftColStart = MARGIN
+
+                    // Right side (المعلم العضو)
+                    var ry = currentY + 14f
+                    rightLines.forEachIndexed { idx, line ->
+                        val p = if (idx == 0) sigPaint else sigSubPaint
+                        val lineX = rightColStart + (colWidth - p.measureText(line)) / 2f
+                        canvas.drawText(line, lineX.coerceAtLeast(rightColStart), ry, p)
+                        ry += 14f
+                    }
+
+                    // Left side (معلم المادة)
+                    var ly = currentY + 14f
+                    leftLines.forEachIndexed { idx, line ->
+                        val p = if (idx == 0) sigPaint else sigSubPaint
+                        val lineX = leftColStart + (colWidth - p.measureText(line)) / 2f
+                        canvas.drawText(line, lineX.coerceAtLeast(leftColStart), ly, p)
+                        ly += 14f
+                    }
+
+                    currentY += neededHeight
                 }
+            }
+            if (block.bottomSpacingDp > 0) {
+                currentY += block.bottomSpacingDp * 0.75f
             }
         }
 

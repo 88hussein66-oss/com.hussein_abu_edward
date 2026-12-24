@@ -35,6 +35,9 @@ object DocumentJsonHelper {
             bObj.put("scoreText", block.scoreText)
             bObj.put("alignment", block.alignment.name)
             bObj.put("fontSizeSp", block.fontSizeSp)
+            bObj.put("lineSpacingExtraSp", block.lineSpacingExtraSp)
+            bObj.put("topSpacingDp", block.topSpacingDp)
+            bObj.put("bottomSpacingDp", block.bottomSpacingDp)
             bObj.put("isBold", block.isBold)
             bObj.put("isItalic", block.isItalic)
             bObj.put("isUnderline", block.isUnderline)
@@ -153,6 +156,9 @@ object DocumentJsonHelper {
                         scoreText = bObj.optString("scoreText", ""),
                         alignment = alignment,
                         fontSizeSp = bObj.optInt("fontSizeSp", 16),
+                        lineSpacingExtraSp = bObj.optInt("lineSpacingExtraSp", 8),
+                        topSpacingDp = bObj.optInt("topSpacingDp", 0),
+                        bottomSpacingDp = bObj.optInt("bottomSpacingDp", 4),
                         isBold = bObj.optBoolean("isBold", false),
                         isItalic = bObj.optBoolean("isItalic", false),
                         isUnderline = bObj.optBoolean("isUnderline", false),

@@ -157,8 +157,8 @@ object IraqiExamTemplates {
                     ),
                     DocumentBlock(
                         type = BlockType.SIGNATURE,
-                        signatureName = cleanTeacher,
-                        signatureRole = "مع تمنياتي لكم بالنجاح والتوفيق"
+                        signatureRole = "المعلم العضو\n.......................",
+                        signatureName = "معلم المادة\n$cleanTeacher"
                     )
                 ),
                 footerNotes = "انتهت الأسئلة • مع تمنياتنا لكم بالتوفيق والنجاح"
@@ -259,8 +259,8 @@ object IraqiExamTemplates {
                     ),
                     DocumentBlock(
                         type = BlockType.SIGNATURE,
-                        signatureName = cleanTeacher,
-                        signatureRole = "مع تمنياتي لكم بالتوفيق والنجاح"
+                        signatureRole = "المعلم العضو\n.......................",
+                        signatureName = "معلم المادة\n$cleanTeacher"
                     )
                 ),
                 footerNotes = "انتهت الأسئلة • مع تمنياتنا لكم بالتوفيق والنجاح"

@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatAlignCenter
 import androidx.compose.material.icons.filled.FormatAlignJustify
@@ -26,13 +29,16 @@ import androidx.compose.material.icons.filled.FormatAlignRight
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.FormatUnderlined
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Divider
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +59,10 @@ fun StyleSettingsBottomSheet(
         isItalic: Boolean?,
         isUnderline: Boolean?,
         alignment: TextAlignment?,
-        textColorHex: String?
+        textColorHex: String?,
+        lineSpacingExtraSp: Int?,
+        topSpacingDp: Int?,
+        bottomSpacingDp: Int?
     ) -> Unit,
     onConvertNumerals: (toArabic: Boolean, entireDoc: Boolean) -> Unit,
     onClose: () -> Unit
@@ -81,6 +90,8 @@ fun StyleSettingsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 500.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
             // Header
@@ -113,10 +124,11 @@ fun StyleSettingsBottomSheet(
                     // Bold
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.isBold) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, !block.isBold, null, null, null, null) },
+                            .clickable { onUpdateStyle(null, !block.isBold, null, null, null, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -129,10 +141,11 @@ fun StyleSettingsBottomSheet(
                     // Italic
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.isItalic) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, !block.isItalic, null, null, null) },
+                            .clickable { onUpdateStyle(null, null, !block.isItalic, null, null, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -145,10 +158,11 @@ fun StyleSettingsBottomSheet(
                     // Underline
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.isUnderline) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, null, !block.isUnderline, null, null) },
+                            .clickable { onUpdateStyle(null, null, null, !block.isUnderline, null, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -164,10 +178,11 @@ fun StyleSettingsBottomSheet(
                     // Right / Start (Arabic RTL default)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.alignment == TextAlignment.START) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.START, null) },
+                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.START, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -180,10 +195,11 @@ fun StyleSettingsBottomSheet(
                     // Center
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.alignment == TextAlignment.CENTER) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.CENTER, null) },
+                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.CENTER, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -196,10 +212,11 @@ fun StyleSettingsBottomSheet(
                     // Left / End
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.alignment == TextAlignment.END) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.END, null) },
+                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.END, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -212,10 +229,11 @@ fun StyleSettingsBottomSheet(
                     // Justify
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (block.alignment == TextAlignment.JUSTIFY) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.JUSTIFY, null) },
+                            .clickable { onUpdateStyle(null, null, null, null, TextAlignment.JUSTIFY, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -249,10 +267,11 @@ fun StyleSettingsBottomSheet(
                     val isSelected = block.fontSizeSp == size
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(40.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onUpdateStyle(size, null, null, null, null, null) },
+                            .clickable { onUpdateStyle(size, null, null, null, null, null, null, null, null) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -264,6 +283,50 @@ fun StyleSettingsBottomSheet(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Line Spacing & Vertical Block Spacing Controls (الأعلى / الأسفل)
+            Text(
+                text = "تباعد الأسطر والمسافة للأعلى والأسفل:",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            SpacingStepperRow(
+                label = "تباعد الأسطر",
+                valueLabel = "${block.lineSpacingExtraSp} pt",
+                onDecrease = {
+                    onUpdateStyle(null, null, null, null, null, null, (block.lineSpacingExtraSp - 2).coerceAtLeast(0), null, null)
+                },
+                onIncrease = {
+                    onUpdateStyle(null, null, null, null, null, null, (block.lineSpacingExtraSp + 2).coerceAtMost(36), null, null)
+                }
+            )
+            SpacingStepperRow(
+                label = "التباعد للأعلى",
+                valueLabel = "${block.topSpacingDp} dp",
+                onDecrease = {
+                    onUpdateStyle(null, null, null, null, null, null, null, (block.topSpacingDp - 4).coerceAtLeast(0), null)
+                },
+                onIncrease = {
+                    onUpdateStyle(null, null, null, null, null, null, null, (block.topSpacingDp + 4).coerceAtMost(60), null)
+                }
+            )
+            SpacingStepperRow(
+                label = "التباعد للأسفل",
+                valueLabel = "${block.bottomSpacingDp} dp",
+                onDecrease = {
+                    onUpdateStyle(null, null, null, null, null, null, null, null, (block.bottomSpacingDp - 4).coerceAtLeast(0))
+                },
+                onIncrease = {
+                    onUpdateStyle(null, null, null, null, null, null, null, null, (block.bottomSpacingDp + 4).coerceAtMost(60))
+                }
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
             Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
@@ -288,6 +351,7 @@ fun StyleSettingsBottomSheet(
                     val isSelected = block.textColorHex.equals(hex, ignoreCase = true)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(color)
@@ -296,7 +360,7 @@ fun StyleSettingsBottomSheet(
                                 color = if (isSelected) MaterialTheme.colorScheme.secondary else Color.LightGray,
                                 shape = CircleShape
                             )
-                            .clickable { onUpdateStyle(null, null, null, null, null, hex) }
+                            .clickable { onUpdateStyle(null, null, null, null, null, hex, null, null, null) }
                     )
                 }
             }
@@ -352,6 +416,54 @@ fun StyleSettingsBottomSheet(
                 ) {
                     Text("كل المستند (0-9)", fontSize = 11.sp)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpacingStepperRow(
+    label: String,
+    valueLabel: String,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            FilledTonalIconButton(onClick = onDecrease) {
+                Icon(
+                    imageVector = Icons.Default.Remove,
+                    contentDescription = "تقليل $label",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            FilledTonalIconButton(onClick = onIncrease) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "زيادة $label",
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

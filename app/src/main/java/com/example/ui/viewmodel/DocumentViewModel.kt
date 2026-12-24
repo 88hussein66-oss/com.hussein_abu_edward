@@ -320,8 +320,8 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             )
             BlockType.SIGNATURE -> DocumentBlock(
                 type = BlockType.SIGNATURE,
-                signatureName = "الاسم والتوقيع: .................................",
-                signatureRole = "الصفة / الوظيفة: ................................."
+                signatureRole = "المعلم العضو\n.......................",
+                signatureName = "معلم المادة\n......................."
             )
         }
 
@@ -363,7 +363,10 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         isItalic: Boolean? = null,
         isUnderline: Boolean? = null,
         alignment: TextAlignment? = null,
-        textColorHex: String? = null
+        textColorHex: String? = null,
+        lineSpacingExtraSp: Int? = null,
+        topSpacingDp: Int? = null,
+        bottomSpacingDp: Int? = null
     ) {
         val idx = _activeBlockIndex.value
         val list = _currentDoc.value.blocks.toMutableList()
@@ -375,6 +378,9 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             isUnderline?.let { b = b.copy(isUnderline = it) }
             alignment?.let { b = b.copy(alignment = it) }
             textColorHex?.let { b = b.copy(textColorHex = it) }
+            lineSpacingExtraSp?.let { b = b.copy(lineSpacingExtraSp = it.coerceIn(0, 36)) }
+            topSpacingDp?.let { b = b.copy(topSpacingDp = it.coerceIn(0, 60)) }
+            bottomSpacingDp?.let { b = b.copy(bottomSpacingDp = it.coerceIn(0, 60)) }
             list[idx] = b
             _currentDoc.value = _currentDoc.value.copy(blocks = list)
         }
