@@ -5,9 +5,6 @@ on:
     branches:
       - main
       - master
-      - '**'
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -27,12 +24,13 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Accept Android SDK Licenses
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name "sdkmanager" 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Restore debug keystore
         run: |
@@ -49,7 +47,7 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Copy APK with clean filename
+      - name: Prepare APK for download
         run: |
           mkdir -p release-apk
           cp app/build/outputs/apk/debug/app-debug.apk release-apk/ExamPrinter-hussein_abu_edward.apk
@@ -63,12 +61,11 @@ jobs:
             release-apk/ExamPrinter-hussein_abu_edward.apk
 
       - name: Publish GitHub Release with APK
-        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
-          name: "إصدار طباعة الأسئلة الامتحانية (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }})"
+          tag_name: v1.0.${{ github.run_number }}
+          name: "إصدار طباعة الأسئلة الامتحانية (v1.0.${{ github.run_number }})"
           files: |
             app/build/outputs/apk/debug/app-debug.apk
             release-apk/ExamPrinter-hussein_abu_edward.apk
