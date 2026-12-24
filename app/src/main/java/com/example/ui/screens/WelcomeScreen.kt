@@ -221,7 +221,7 @@ fun WelcomeScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "تصميم حسين أبو إدوار",
+                                text = "تصميم حسين أبو إدوارد",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,

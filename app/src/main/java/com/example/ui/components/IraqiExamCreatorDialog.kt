@@ -15,8 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Button
@@ -61,8 +59,7 @@ fun IraqiExamCreatorDialog(
     var selectedStage by remember { mutableStateOf(IraqiSchoolStage.PRIMARY_5) }
     var selectedSubject by remember { mutableStateOf(IraqiSubject.MATHEMATICS) }
     var selectedTerm by remember { mutableStateOf(IraqiExamTerm.FINAL_ROUND_1) }
-    var isBlankTemplate by remember { mutableStateOf(true) }
-    var schoolName by remember { mutableStateOf("إدارة مدرسة ............ الابتدائية / المتوسطة") }
+    var schoolName by remember { mutableStateOf(selectedStage.defaultSchoolSuffix) }
     var teacherName by remember { mutableStateOf("معلم / مدرس المادة") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -78,7 +75,6 @@ fun IraqiExamCreatorDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,7 +89,7 @@ fun IraqiExamCreatorDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "إعداد نموذج الأسئلة الوزاري",
+                            text = "إعداد النموذج الرسمي",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -104,67 +100,10 @@ fun IraqiExamCreatorDialog(
                     }
                 }
 
-                Text(
-                    text = "ترتيب رسمي للهيدر والفوتر والأسئلة لجميع صفوف المدارس العراقية",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 1. Template Type: Blank (Empty for Teacher) vs Suggested Questions
-                Text(
-                    text = "١. نوع النموذج المطلوب:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = isBlankTemplate,
-                        onClick = { isBlankTemplate = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.EditNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text("نموذج مفرغ للتعبئة (فارغ)", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = !isBlankTemplate,
-                        onClick = { isBlankTemplate = false },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Description,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text("أسئلة مقترحة جاهزة", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                            selectedLabelColor = Color.White
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 2. Choose Stage
                 Text(
-                    text = "٢. الصف والمرحلة الدراسية:",
+                    text = "الصف والمرحلة الدراسية:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -178,7 +117,10 @@ fun IraqiExamCreatorDialog(
                     IraqiSchoolStage.values().forEach { stage ->
                         FilterChip(
                             selected = selectedStage == stage,
-                            onClick = { selectedStage = stage },
+                            onClick = {
+                                selectedStage = stage
+                                schoolName = stage.defaultSchoolSuffix
+                            },
                             label = { Text(stage.displayNameAr, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -188,11 +130,10 @@ fun IraqiExamCreatorDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // 3. Choose Subject
                 Text(
-                    text = "٣. المادة الدراسية:",
+                    text = "المادة الدراسية:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -216,11 +157,10 @@ fun IraqiExamCreatorDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // 4. Choose Exam Term
                 Text(
-                    text = "٤. الدور ونوع الامتحان:",
+                    text = "نوع الامتحان:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -240,13 +180,12 @@ fun IraqiExamCreatorDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // School Name & Teacher Name
                 OutlinedTextField(
                     value = schoolName,
                     onValueChange = { schoolName = it },
-                    label = { Text("اسم المدرسة (مثال: مدرسة الهاشمية الابتدائية)") },
+                    label = { Text("اسم المدرسة") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -261,9 +200,8 @@ fun IraqiExamCreatorDialog(
                     singleLine = true
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -277,7 +215,7 @@ fun IraqiExamCreatorDialog(
 
                     Button(
                         onClick = {
-                            onGenerate(selectedStage, selectedSubject, selectedTerm, schoolName, teacherName, isBlankTemplate)
+                            onGenerate(selectedStage, selectedSubject, selectedTerm, schoolName, teacherName, true)
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -285,7 +223,7 @@ fun IraqiExamCreatorDialog(
                     ) {
                         Icon(Icons.Default.PostAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBlankTemplate) "فتح النموذج المفرغ" else "توليد النموذج المقترح")
+                        Text("فتح النموذج وتعبئته")
                     }
                 }
             }

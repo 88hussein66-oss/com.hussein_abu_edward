@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,7 +26,9 @@ object InAppUpdateDownloader {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     suspend fun downloadApk(
@@ -36,6 +39,7 @@ object InAppUpdateDownloader {
         try {
             val request = Request.Builder()
                 .url(downloadUrl)
+                .header("Accept", "application/octet-stream, application/vnd.android.package-archive, */*")
                 .header("User-Agent", "ExamPrinterApp-Updater")
                 .build()
 
@@ -46,7 +50,7 @@ object InAppUpdateDownloader {
 
                 val contentType = response.header("Content-Type") ?: ""
                 if (contentType.contains("text/html", ignoreCase = true)) {
-                    return@withContext Result.failure(Exception("ملف APK غير مرفق بعد في هذا الإصدار على GitHub"))
+                    return@withContext Result.failure(Exception("ملف التحديث غير متاح للتحميل المباشر بعد، يرجى المحاولة بعد قليل."))
                 }
 
                 val body = response.body ?: return@withContext Result.failure(Exception("ملف التحديث فارغ"))
@@ -60,14 +64,14 @@ object InAppUpdateDownloader {
 
                 body.byteStream().use { input ->
                     FileOutputStream(apkFile).use { output ->
-                        val buffer = ByteArray(8192)
+                        val buffer = ByteArray(16384)
                         var bytesDownloaded = 0L
                         var read: Int
 
                         while (input.read(buffer).also { read = it } != -1) {
                             output.write(buffer, 0, read)
                             bytesDownloaded += read
-                            val progress = if (totalBytes > 0) ((bytesDownloaded * 100) / totalBytes).toInt() else 0
+                            val progress = if (totalBytes > 0) ((bytesDownloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
                             withContext(Dispatchers.Main) {
                                 onProgress(bytesDownloaded, totalBytes, progress)
                             }
@@ -76,7 +80,7 @@ object InAppUpdateDownloader {
                     }
                 }
 
-                if (!apkFile.exists() || apkFile.length() == 0L) {
+                if (!apkFile.exists() || apkFile.length() < 100_000L) {
                     return@withContext Result.failure(Exception("ملف التحديث غير مكتمل أو تالف"))
                 }
 
@@ -105,8 +109,8 @@ object InAppUpdateDownloader {
         }
     }
 
-    fun launchApkInstall(context: Context, apkFile: File) {
-        try {
+    fun launchApkInstall(context: Context, apkFile: File): Boolean {
+        return try {
             val apkUri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -119,8 +123,14 @@ object InAppUpdateDownloader {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(installIntent)
+            true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Toast.makeText(
+                context,
+                "تعذر فتح مثبت التحديث: ${e.localizedMessage ?: "خطأ غير معروف"}",
+                Toast.LENGTH_LONG
+            ).show()
+            false
         }
     }
 }

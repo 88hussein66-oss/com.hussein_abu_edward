@@ -375,7 +375,8 @@ fun EditorScreen(
                             .fillMaxWidth()
                             .shadow(4.dp, RoundedCornerShape(4.dp)),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(4.dp)
+                        shape = RoundedCornerShape(4.dp),
+                        border = if (currentDoc.isIraqiExam) BorderStroke(2.5.dp, Color(0xFFB91C1C)) else null
                     ) {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             // Subtle centered emblem watermark inside the exam paper
@@ -391,148 +392,140 @@ fun EditorScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp)
+                                .padding(12.dp)
                         ) {
-                            // Top decorative paper ribbon
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // ==================== Iraqi Official Exam Header ====================
+                            // ==================== Iraqi Official Exam Header (3 Columns matching Reference) ====================
                             if (currentDoc.isIraqiExam) {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                        .padding(bottom = 8.dp),
+                                    color = Color(0xFFFFFBFB),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.2.dp, Color(0xFFB91C1C).copy(alpha = 0.7f))
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        // Row 1: Ministry, Center Emblem + Basmalah, Subject
+                                        // 3-Column Classic Iraqi Exam Header
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.Top
                                         ) {
-                                            OutlinedTextField(
-                                                value = currentDoc.examMinistry,
-                                                onValueChange = { /* editable if needed */ },
-                                                modifier = Modifier.weight(1.25f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                                label = { Text("الجهة / الوزارة", fontSize = 9.sp) }
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            // Right Column (Start in RTL): إدارة / المدرسة
                                             Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                modifier = Modifier.weight(1.1f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = currentDoc.examMinistry,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(ministry = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                    label = { Text("الإدارة", fontSize = 9.sp) },
+                                                    singleLine = true
+                                                )
+                                                OutlinedTextField(
+                                                    value = currentDoc.examSchool,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(school = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
+                                                    label = { Text("المدرسة", fontSize = 9.sp) }
+                                                )
+                                            }
+
+                                            // Center Column: شعار + بسملة + نوع الامتحان + العام الدراسي
+                                            Column(
+                                                modifier = Modifier.weight(1.25f),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Image(
                                                     painter = painterResource(id = R.drawable.school_emblem),
                                                     contentDescription = "شعار المدرسة",
-                                                    modifier = Modifier.size(34.dp),
+                                                    modifier = Modifier.size(30.dp),
                                                     contentScale = ContentScale.Fit
                                                 )
                                                 Text(
-                                                    text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                                                    text = "بسم الله الرحمن الرحيم",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    color = Color(0xFF1E3A8A)
+                                                )
+                                                OutlinedTextField(
+                                                    value = currentDoc.examTerm,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(term = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(
+                                                        fontFamily = CairoFontFamily,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFFB91C1C),
+                                                        textAlign = TextAlign.Center
+                                                    ),
+                                                    label = { Text("الامتحان", fontSize = 9.sp) }
+                                                )
+                                                OutlinedTextField(
+                                                    value = currentDoc.examYear,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(year = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(
+                                                        fontFamily = CairoFontFamily,
+                                                        fontSize = 11.sp,
+                                                        textAlign = TextAlign.Center
+                                                    ),
+                                                    label = { Text("العام الدراسي", fontSize = 9.sp) },
+                                                    singleLine = true
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            OutlinedTextField(
-                                                value = currentDoc.examSubject,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(subject = it) },
-                                                modifier = Modifier.weight(1.1f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                                label = { Text("المادة", fontSize = 9.sp) }
-                                            )
-                                        }
 
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        // Row 2: School, Term, Grade
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            OutlinedTextField(
-                                                value = currentDoc.examSchool,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(school = it) },
-                                                modifier = Modifier.weight(1.3f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
-                                                label = { Text("المدرسة", fontSize = 9.sp) }
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            OutlinedTextField(
-                                                value = currentDoc.examTerm,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(term = it) },
-                                                modifier = Modifier.weight(1.2f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary),
-                                                label = { Text("الدور / الامتحان", fontSize = 9.sp) }
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            OutlinedTextField(
-                                                value = currentDoc.examGrade,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(grade = it) },
-                                                modifier = Modifier.weight(1f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                                label = { Text("الصف الدراسي", fontSize = 9.sp) }
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        // Row 3: Year, Time
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            OutlinedTextField(
-                                                value = currentDoc.examYear,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(year = it) },
-                                                modifier = Modifier.weight(1f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
-                                                label = { Text("العام الدراسي", fontSize = 9.sp) }
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            OutlinedTextField(
-                                                value = currentDoc.examTime,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(time = it) },
-                                                modifier = Modifier.weight(1f),
-                                                textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
-                                                label = { Text("وقت الامتحان", fontSize = 9.sp) }
-                                            )
+                                            // Left Column (End in RTL): الصف + المادة + الوقت
+                                            Column(
+                                                modifier = Modifier.weight(1.05f),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = currentDoc.examGrade,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(grade = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                    label = { Text("الصف", fontSize = 9.sp) },
+                                                    singleLine = true
+                                                )
+                                                OutlinedTextField(
+                                                    value = currentDoc.examSubject,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(subject = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                                    label = { Text("المادة", fontSize = 9.sp) },
+                                                    singleLine = true
+                                                )
+                                                OutlinedTextField(
+                                                    value = currentDoc.examTime,
+                                                    onValueChange = { viewModel.updateIraqiExamDetails(time = it) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    textStyle = TextStyle(fontFamily = CairoFontFamily, fontSize = 11.sp),
+                                                    label = { Text("الوقت", fontSize = 9.sp) },
+                                                    singleLine = true
+                                                )
+                                            }
                                         }
 
                                         Spacer(modifier = Modifier.height(6.dp))
 
                                         // Note Banner
-                                        Surface(
+                                        OutlinedTextField(
+                                            value = currentDoc.examNote,
+                                            onValueChange = { viewModel.updateIraqiExamDetails(note = it) },
                                             modifier = Modifier.fillMaxWidth(),
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = currentDoc.examNote,
-                                                onValueChange = { viewModel.updateIraqiExamDetails(note = it) },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                textStyle = TextStyle(
-                                                    fontFamily = CairoFontFamily,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.secondary,
-                                                    textAlign = TextAlign.Center
-                                                ),
-                                                label = { Text("ملاحظة الامتحان الوزاري", fontSize = 9.sp) }
-                                            )
-                                        }
+                                            textStyle = TextStyle(
+                                                fontFamily = CairoFontFamily,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF1E3A8A),
+                                                textAlign = TextAlign.Center
+                                            ),
+                                            label = { Text("ملاحظة الامتحان", fontSize = 9.sp) }
+                                        )
                                     }
                                 }
                             } else {

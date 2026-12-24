@@ -79,15 +79,6 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     init {
         val db = AppDatabase.getDatabase(application)
         repository = DocumentRepository(db.documentDao())
-
-        // Seed with sample templates if empty
-        viewModelScope.launch {
-            if (repository.getCount() == 0) {
-                for (template in TemplateProvider.templates.take(3)) {
-                    repository.saveDocument(content = template.initialContent)
-                }
-            }
-        }
     }
 
     val documents: StateFlow<List<DocumentEntity>> = combine(
@@ -160,7 +151,7 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun createBlankDocument() {
-        openTemplate("blank_doc")
+        openTemplate("official_iraqi_exam")
     }
 
     fun setSearchQuery(query: String) {
@@ -197,9 +188,11 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         stage: com.example.data.template.IraqiSchoolStage,
         subject: com.example.data.template.IraqiSubject,
         term: com.example.data.template.IraqiExamTerm,
-        schoolName: String = "إدارة مدرسة ............ الابتدائية / م",
+        schoolName: String = stage.defaultSchoolSuffix,
         teacherName: String = "معلم / مدرس المادة",
-        isBlankTemplate: Boolean = true
+        subjectCustomName: String = subject.displayNameAr,
+        examYear: String = "٢٠٢٥ / ٢٠٢٦",
+        examTime: String = stage.defaultExamTime
     ) {
         val exam = com.example.data.template.IraqiExamTemplates.generateIraqiExam(
             stage = stage,
@@ -207,7 +200,9 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             term = term,
             schoolName = schoolName,
             teacherName = teacherName,
-            isBlankTemplate = isBlankTemplate
+            subjectCustomName = subjectCustomName,
+            examYear = examYear,
+            examTime = examTime
         )
         _currentDocId.value = 0L
         _currentDoc.value = exam
@@ -217,6 +212,7 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateIraqiExamDetails(
+        ministry: String? = null,
         school: String? = null,
         subject: String? = null,
         grade: String? = null,
@@ -227,6 +223,7 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         teacher: String? = null
     ) {
         var doc = _currentDoc.value
+        ministry?.let { doc = doc.copy(examMinistry = it) }
         school?.let { doc = doc.copy(examSchool = it) }
         subject?.let { doc = doc.copy(examSubject = it) }
         grade?.let { doc = doc.copy(examGrade = it) }

@@ -25,4 +25,11 @@ class ExampleUnitTest {
         assertFalse(GitHubUpdateChecker.isNewerVersion("1.0.0", "1.0.0"))
         assertFalse(GitHubUpdateChecker.isNewerVersion("0.9.5", "1.0.0"))
     }
+
+    @Test
+    fun testOnlySingleOfficialTemplateExists() {
+        assertEquals(1, com.example.data.template.TemplateProvider.templates.size)
+        assertEquals("official_iraqi_exam", com.example.data.template.TemplateProvider.templates.first().id)
+        assertEquals("88hussein66-oss/com.hussein_abu_edward", com.example.data.repository.DEFAULT_GITHUB_REPO)
+    }
 }

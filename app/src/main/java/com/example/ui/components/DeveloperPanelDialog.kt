@@ -109,7 +109,7 @@ fun DeveloperPinDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "هذا القسم مخصص لمطور التطبيق (حسين أبو إدوار) لإضافة روابط التواصل والمواقع المخفية وإدارة تحديثات GitHub.",
+                    text = "هذا القسم مخصص لمطور التطبيق (حسين أبو إدوارد) لإضافة روابط التواصل والمواقع المخفية وإدارة تحديثات GitHub.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

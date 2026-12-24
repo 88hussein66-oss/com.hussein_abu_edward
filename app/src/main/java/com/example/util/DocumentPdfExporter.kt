@@ -168,21 +168,21 @@ object DocumentPdfExporter {
             )
         }
 
-        // Double decorative Iraqi exam border
+        // Double decorative crimson border matching the Iraqi exam sheet
         val borderPaint = Paint().apply {
-            color = if (isIraqiExam) Color.rgb(30, 58, 138) else Color.rgb(203, 213, 225)
+            color = if (isIraqiExam) Color.rgb(185, 28, 28) else Color.rgb(203, 213, 225)
             style = Paint.Style.STROKE
-            strokeWidth = if (isIraqiExam) 2f else 1.2f
+            strokeWidth = if (isIraqiExam) 2.6f else 1.2f
         }
         canvas.drawRect(14f, 14f, PAGE_WIDTH - 14f, PAGE_HEIGHT - 14f, borderPaint)
 
         if (isIraqiExam) {
             val innerBorderPaint = Paint().apply {
-                color = Color.rgb(180, 83, 9)
+                color = Color.rgb(185, 28, 28)
                 style = Paint.Style.STROKE
-                strokeWidth = 0.8f
+                strokeWidth = 0.9f
             }
-            canvas.drawRect(18f, 18f, PAGE_WIDTH - 18f, PAGE_HEIGHT - 18f, innerBorderPaint)
+            canvas.drawRect(18.5f, 18.5f, PAGE_WIDTH - 18.5f, PAGE_HEIGHT - 18.5f, innerBorderPaint)
         }
 
         return page to (MARGIN + 4f)
@@ -242,56 +242,48 @@ object DocumentPdfExporter {
             }
         }
 
-        // Draw Header on Page 1
+        // Draw Header on Page 1 (3-Column layout matching reference Iraqi exam sheet)
         if (content.isIraqiExam) {
             val labelPaint = Paint().apply {
                 color = Color.rgb(15, 23, 42)
-                textSize = 10f
+                textSize = 10.5f
                 isAntiAlias = true
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val centerBasmalah = Paint().apply {
-                color = Color.rgb(30, 58, 138)
+                color = Color.rgb(15, 23, 42)
                 textSize = 11f
                 isAntiAlias = true
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val centerExamTitle = Paint().apply {
-                color = Color.rgb(180, 83, 9)
+                color = Color.rgb(185, 28, 28)
                 textSize = 10.5f
                 isAntiAlias = true
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val textPaint = Paint().apply {
                 color = Color.rgb(51, 65, 85)
-                textSize = 9.5f
+                textSize = 10f
                 isAntiAlias = true
             }
 
             // Small header emblem in top-center
             if (emblemBitmap != null) {
-                val logoSize = 26f
+                val logoSize = 24f
                 val logoX = (PAGE_WIDTH - logoSize) / 2f
                 canvas.drawBitmap(
                     emblemBitmap,
                     Rect(0, 0, emblemBitmap.width, emblemBitmap.height),
-                    RectF(logoX, currentY - 2f, logoX + logoSize, currentY + logoSize - 2f),
+                    RectF(logoX, currentY - 4f, logoX + logoSize, currentY + logoSize - 4f),
                     Paint(Paint.FILTER_BITMAP_FLAG)
                 )
+                currentY += 24f
             }
 
-            // Row 1: Right (Ministry), Left (Subject)
-            val ministryText = content.examMinistry
+            // Row 1: Right (Ministry / إدارة), Center (بسم الله الرحمن الرحيم), Left (الصف)
+            val ministryText = content.examMinistry.ifBlank { "إدارة" }
             canvas.drawText(ministryText, PAGE_WIDTH - MARGIN - labelPaint.measureText(ministryText), currentY + 10f, labelPaint)
-
-            val subjectText = "المادة: ${content.examSubject}"
-            canvas.drawText(subjectText, MARGIN, currentY + 10f, labelPaint)
-
-            currentY += 26f
-
-            // Row 2: Right (School), Center (Basmalah), Left (Grade)
-            val schoolText = content.examSchool
-            canvas.drawText(schoolText, PAGE_WIDTH - MARGIN - textPaint.measureText(schoolText), currentY + 10f, textPaint)
 
             val basmalah = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
             canvas.drawText(basmalah, (PAGE_WIDTH - centerBasmalah.measureText(basmalah)) / 2f, currentY + 10f, centerBasmalah)
@@ -301,9 +293,21 @@ object DocumentPdfExporter {
 
             currentY += 16f
 
-            // Row 3: Center (Term + Year), Left (Time)
-            val termText = "${content.examTerm} (${content.examYear})"
+            // Row 2: Right (School), Center (Exam Term), Left (Subject)
+            val schoolText = content.examSchool
+            canvas.drawText(schoolText, PAGE_WIDTH - MARGIN - textPaint.measureText(schoolText), currentY + 10f, textPaint)
+
+            val termText = content.examTerm
             canvas.drawText(termText, (PAGE_WIDTH - centerExamTitle.measureText(termText)) / 2f, currentY + 10f, centerExamTitle)
+
+            val subjectText = "المادة: ${content.examSubject}"
+            canvas.drawText(subjectText, MARGIN, currentY + 10f, labelPaint)
+
+            currentY += 16f
+
+            // Row 3: Center (Year), Left (Time)
+            val yearText = "للعام الدراسي (${content.examYear})"
+            canvas.drawText(yearText, (PAGE_WIDTH - textPaint.measureText(yearText)) / 2f, currentY + 10f, textPaint)
 
             val timeText = "الوقت: ${content.examTime}"
             canvas.drawText(timeText, MARGIN, currentY + 10f, textPaint)
@@ -311,30 +315,28 @@ object DocumentPdfExporter {
             currentY += 18f
 
             val dividerPaint = Paint().apply {
-                color = Color.rgb(30, 58, 138)
+                color = Color.rgb(15, 23, 42)
                 strokeWidth = 1.2f
             }
-            canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, dividerPaint)
+            canvas.drawLine(18.5f, currentY, PAGE_WIDTH - 18.5f, currentY, dividerPaint)
             currentY += 8f
 
-            // Exam Note Banner
+            // Exam Note strip
             if (content.examNote.isNotBlank()) {
-                val bannerPaint = Paint().apply {
-                    color = Color.rgb(254, 243, 199)
-                    style = Paint.Style.FILL
-                }
-                val bannerRect = RectF(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 20f)
-                canvas.drawRoundRect(bannerRect, 4f, 4f, bannerPaint)
-
                 val notePaint = Paint().apply {
-                    color = Color.rgb(180, 83, 9)
+                    color = Color.rgb(30, 58, 138)
                     textSize = 9.5f
                     isAntiAlias = true
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
                 val noteX = (PAGE_WIDTH - notePaint.measureText(content.examNote)) / 2f
-                canvas.drawText(content.examNote, noteX.coerceAtLeast(MARGIN + 6f), currentY + 13.5f, notePaint)
-                currentY += 26f
+                canvas.drawText(content.examNote, noteX.coerceAtLeast(MARGIN + 4f), currentY + 10f, notePaint)
+                currentY += 18f
+                canvas.drawLine(18.5f, currentY, PAGE_WIDTH - 18.5f, currentY, Paint().apply {
+                    color = Color.rgb(148, 163, 184)
+                    strokeWidth = 0.8f
+                })
+                currentY += 8f
             }
         } else if (content.institutionHeader.isNotBlank() || content.documentDate.isNotBlank()) {
             val headerPaint = Paint().apply {
@@ -600,15 +602,25 @@ object DocumentPdfExporter {
                 BlockType.DIVIDER -> {
                     ensureSpace(12f)
                     val divPaint = Paint().apply {
-                        color = if (content.isIraqiExam) Color.rgb(148, 163, 184) else Color.rgb(226, 232, 240)
+                        color = if (content.isIraqiExam) Color.rgb(71, 85, 105) else Color.rgb(226, 232, 240)
                         strokeWidth = 0.8f
                     }
-                    canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, divPaint)
+                    canvas.drawLine(18.5f, currentY, PAGE_WIDTH - 18.5f, currentY, divPaint)
                     currentY += 8f
                 }
 
                 BlockType.SIGNATURE -> {
-                    ensureSpace(44f)
+                    ensureSpace(48f)
+                    val boxWidth = 230f
+                    val boxLeft = (PAGE_WIDTH - boxWidth) / 2f
+                    val boxRect = RectF(boxLeft, currentY + 2f, boxLeft + boxWidth, currentY + 42f)
+                    val boxStroke = Paint().apply {
+                        color = Color.rgb(15, 23, 42)
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1f
+                    }
+                    canvas.drawRect(boxRect, boxStroke)
+
                     val sigPaint = Paint().apply {
                         color = Color.rgb(15, 23, 42)
                         textSize = 11f
@@ -616,15 +628,15 @@ object DocumentPdfExporter {
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
                     val rolePaint = Paint().apply {
-                        color = Color.rgb(100, 116, 139)
-                        textSize = 10f
+                        color = Color.rgb(71, 85, 105)
+                        textSize = 9.5f
                         isAntiAlias = true
                     }
-                    val nameX = MARGIN
-                    canvas.drawText(block.signatureName, nameX, currentY + 14f, sigPaint)
+                    val nameX = (PAGE_WIDTH - sigPaint.measureText(block.signatureName)) / 2f
+                    canvas.drawText(block.signatureName, nameX.coerceAtLeast(boxLeft + 6f), currentY + 18f, sigPaint)
                     val roleX = (PAGE_WIDTH - rolePaint.measureText(block.signatureRole)) / 2f
-                    canvas.drawText(block.signatureRole, roleX.coerceAtLeast(MARGIN), currentY + 28f, rolePaint)
-                    currentY += 38f
+                    canvas.drawText(block.signatureRole, roleX.coerceAtLeast(boxLeft + 6f), currentY + 33f, rolePaint)
+                    currentY += 48f
                 }
             }
         }

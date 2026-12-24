@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -24,68 +25,109 @@ sealed class UpdateCheckResult {
 object GitHubUpdateChecker {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     suspend fun checkForUpdate(githubRepo: String): UpdateCheckResult = withContext(Dispatchers.IO) {
         val repo = githubRepo.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removeSuffix("/")
+            .removeSuffix(".git")
         if (repo.isBlank() || !repo.contains("/")) {
             return@withContext UpdateCheckResult.Error("يرجى إدخال اسم مستودع GitHub بصيغة: username/repo")
         }
 
         try {
-            val request = Request.Builder()
-                .url("https://api.github.com/repos/$repo/releases/latest")
-                .header("Accept", "application/vnd.github.v3+json")
-                .header("User-Agent", "ExamPrinterApp/${BuildConfig.VERSION_NAME}")
-                .build()
+            val latestResult = fetchReleaseJson("https://api.github.com/repos/$repo/releases/latest")
+            val releaseJson = when {
+                latestResult != null -> latestResult
+                else -> fetchFirstReleaseFromList("https://api.github.com/repos/$repo/releases?per_page=5")
+            } ?: return@withContext UpdateCheckResult.Error("لم يتم العثور على إصدارات منشورة بعد في هذا المستودع.")
 
-            client.newCall(request).execute().use { response ->
-                if (response.code == 404) {
-                    return@withContext UpdateCheckResult.Error("لم يتم العثور على إصدارات منشورة (Releases) في هذا المستودع بعد.")
-                }
-                if (!response.isSuccessful) {
-                    return@withContext UpdateCheckResult.Error("تعذر الاتصال بـ GitHub (رمز الاستجابة: ${response.code})")
-                }
+            val tagName = releaseJson.optString("tag_name", "").removePrefix("v").removePrefix("V")
+            val htmlUrl = releaseJson.optString("html_url", "https://github.com/$repo/releases")
+            val releaseNotes = releaseJson.optString("body", "")
+                .ifBlank { "إصدار جديد متاح للتنزيل والتثبيت المباشر من داخل التطبيق." }
 
-                val bodyStr = response.body?.string() ?: ""
-                val json = JSONObject(bodyStr)
-                val tagName = json.optString("tag_name", "").removePrefix("v").removePrefix("V")
-                val htmlUrl = json.optString("html_url", "https://github.com/$repo/releases")
-                val releaseNotes = json.optString("body", "").ifBlank { "إصدار جديد متاح للتثبيت المباشر من داخل التطبيق." }
-
-                // Prefer direct .apk asset URL if uploaded to GitHub Release
-                var apkUrl = htmlUrl
-                var hasApkAsset = false
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", htmlUrl)
-                            hasApkAsset = apkUrl.endsWith(".apk", ignoreCase = true)
-                            break
-                        }
+            var apkUrl = htmlUrl
+            var hasApkAsset = false
+            val assets = releaseJson.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name", "")
+                    val url = asset.optString("browser_download_url", "")
+                    if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+                        apkUrl = url
+                        hasApkAsset = true
+                        break
                     }
                 }
+            }
 
-                val currentVer = BuildConfig.VERSION_NAME
-                if (tagName.isNotBlank() && isNewerVersion(tagName, currentVer)) {
-                    UpdateCheckResult.UpdateAvailable(
-                        latestVersion = tagName,
-                        currentVersion = currentVer,
-                        releaseNotes = releaseNotes,
-                        downloadUrl = apkUrl,
-                        hasDirectApkAsset = hasApkAsset
-                    )
-                } else {
-                    UpdateCheckResult.UpToDate(currentVersion = currentVer)
-                }
+            val currentVer = BuildConfig.VERSION_NAME
+            if (tagName.isNotBlank() && isNewerVersion(tagName, currentVer)) {
+                UpdateCheckResult.UpdateAvailable(
+                    latestVersion = tagName,
+                    currentVersion = currentVer,
+                    releaseNotes = releaseNotes,
+                    downloadUrl = apkUrl,
+                    hasDirectApkAsset = hasApkAsset
+                )
+            } else {
+                UpdateCheckResult.UpToDate(currentVersion = currentVer)
             }
         } catch (e: Exception) {
-            UpdateCheckResult.Error("خطأ في الاتصال بالإنترنت أو GitHub: ${e.localizedMessage ?: "غير معروف"}")
+            UpdateCheckResult.Error("تعذر فحص التحديثات: ${e.localizedMessage ?: "خطأ في الشبكة"}")
+        }
+    }
+
+    private fun fetchReleaseJson(url: String): JSONObject? {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github.v3+json")
+            .header("Cache-Control", "no-cache")
+            .header("User-Agent", "ExamPrinterApp/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string() ?: return null
+            return try {
+                JSONObject(body)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun fetchFirstReleaseFromList(url: String): JSONObject? {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github.v3+json")
+            .header("Cache-Control", "no-cache")
+            .header("User-Agent", "ExamPrinterApp/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string() ?: return null
+            return try {
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (!obj.optBoolean("draft", false)) {
+                        return obj
+                    }
+                }
+                null
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
