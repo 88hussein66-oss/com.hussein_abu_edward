@@ -1,0 +1,374 @@
+package com.example.canvas
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CairoFontFamily
+import java.io.File
+import kotlin.math.roundToInt
+
+private const val A4_PT_WIDTH = 595f
+private val SelectionBlue = Color(0xFF1D4ED8)
+
+@Composable
+fun ExamCanvasItemView(
+    item: ExamItem,
+    paperWidthPx: Int,
+    paperHeightPx: Int,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onMove: (newX: Float, newY: Float) -> Unit,
+    onResizeImageDelta: (deltaWidthFraction: Float) -> Unit
+) {
+    if (paperWidthPx <= 0 || paperHeightPx <= 0) return
+
+    val density = LocalDensity.current
+    val paperWidthDp = with(density) { paperWidthPx.toDp() }
+    val scale = (paperWidthDp.value / A4_PT_WIDTH).coerceIn(0.35f, 3.0f)
+
+    val latestItem by rememberUpdatedState(item)
+    var dragX by remember(item.id, item.x) { mutableFloatStateOf(item.x) }
+    var dragY by remember(item.id, item.y) { mutableFloatStateOf(item.y) }
+
+    val xPx = (dragX * paperWidthPx).roundToInt()
+    val yPx = (dragY * paperHeightPx).roundToInt()
+
+    val itemColor = remember(item.colorHex) {
+        try {
+            Color(android.graphics.Color.parseColor(item.colorHex))
+        } catch (_: Exception) {
+            Color.Black
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(xPx, yPx) }
+            .testTag("canvas_item_${item.type.name.lowercase()}")
+            .pointerInput(item.id) {
+                detectTapGestures(
+                    onTap = { onSelect() },
+                    onDoubleTap = { onDoubleTap() }
+                )
+            }
+            .pointerInput(item.id, paperWidthPx, paperHeightPx) {
+                detectDragGestures(
+                    onDragStart = {
+                        onSelect()
+                        dragX = latestItem.x
+                        dragY = latestItem.y
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragX = (dragX + dragAmount.x / paperWidthPx).coerceIn(0f, 0.90f)
+                        dragY = (dragY + dragAmount.y / paperHeightPx).coerceIn(0f, 0.94f)
+                        onMove(dragX, dragY)
+                    }
+                )
+            }
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .border(1.2.dp, SelectionBlue, RoundedCornerShape(3.dp))
+                        .background(SelectionBlue.copy(alpha = 0.04f), RoundedCornerShape(3.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .padding(if (item.type == ExamItemType.IMAGE) 1.dp else 3.dp)
+    ) {
+        when (item.type) {
+            ExamItemType.IMAGE -> {
+                CanvasImageContent(
+                    item = item,
+                    paperWidthDpValue = paperWidthDp.value,
+                    isSelected = isSelected,
+                    onResizeDelta = onResizeImageDelta
+                )
+            }
+
+            ExamItemType.TEXT -> {
+                val isArabic = ExamCanvasDefaults.hasArabic(item.text)
+                val maxWidthDp = (paperWidthDp.value * 0.88f).dp
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
+                    Text(
+                        text = item.text,
+                        fontFamily = CairoFontFamily,
+                        fontSize = (item.sizeSp * scale).coerceAtLeast(7f).sp,
+                        lineHeight = (item.sizeSp * scale * 1.25f).coerceAtLeast(9f).sp,
+                        fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal,
+                        color = itemColor,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.widthIn(max = maxWidthDp)
+                    )
+                }
+            }
+
+            ExamItemType.ANGLE -> {
+                val label = if (item.text.startsWith("∠")) item.text else "∠ ${item.text}°"
+                Text(
+                    text = label,
+                    fontFamily = CairoFontFamily,
+                    fontSize = (item.sizeSp * scale).coerceAtLeast(9f).sp,
+                    fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal,
+                    color = itemColor
+                )
+            }
+
+            ExamItemType.FRACTION -> {
+                CanvasFractionContent(
+                    numerator = item.numerator,
+                    denominator = item.denominator,
+                    scaledSizeSp = (item.sizeSp * scale * 0.92f).coerceAtLeast(8f),
+                    bold = item.bold,
+                    color = itemColor,
+                    scale = scale
+                )
+            }
+
+            ExamItemType.ROOT -> {
+                CanvasRootContent(
+                    radicand = item.text,
+                    index = item.rootIndex,
+                    isArabicRtl = item.rootArabicRtl,
+                    scaledSizeSp = (item.sizeSp * scale * 0.95f).coerceAtLeast(8f),
+                    bold = item.bold,
+                    color = itemColor,
+                    scale = scale
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasImageContent(
+    item: ExamItem,
+    paperWidthDpValue: Float,
+    isSelected: Boolean,
+    onResizeDelta: (Float) -> Unit
+) {
+    val imageBitmap = remember(item.imagePath) {
+        val path = item.imagePath ?: return@remember null
+        val file = File(path)
+        if (!file.exists()) return@remember null
+        try {
+            BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    val widthDp = (paperWidthDpValue * item.imageWidthFraction.coerceIn(0.08f, 0.95f)).dp
+    val ratio = item.imageAspectRatio.coerceIn(0.25f, 4.0f)
+
+    Box(modifier = Modifier.width(widthDp)) {
+        if (imageBitmap != null) {
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = "صورة مضافة إلى الورقة",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(ratio)
+                    .alpha(item.imageAlpha.coerceIn(0.15f, 1.0f)),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.3f)
+                    .background(Color(0xFFF1F5F9)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("صورة", fontSize = 10.sp, color = Color.Gray)
+            }
+        }
+
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .minimumInteractiveComponentSize()
+                    .size(22.dp)
+                    .background(SelectionBlue, CircleShape)
+                    .border(1.5.dp, Color.White, CircleShape)
+                    .pointerInput(item.id, paperWidthDpValue) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val pxPerPaper = (paperWidthDpValue * density).coerceAtLeast(1f)
+                            onResizeDelta(dragAmount.x / pxPerPaper)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenWith,
+                    contentDescription = "اسحب لتغيير حجم الصورة",
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasFractionContent(
+    numerator: String,
+    denominator: String,
+    scaledSizeSp: Float,
+    bold: Boolean,
+    color: Color,
+    scale: Float
+) {
+    val maxChars = maxOf(numerator.length, denominator.length, 2)
+    val barWidthDp = ((maxChars * scaledSizeSp * 0.72f) + (12f * scale)).dp
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = (2f * scale).dp)
+    ) {
+        Text(
+            text = numerator.ifBlank { " " },
+            fontFamily = CairoFontFamily,
+            fontSize = scaledSizeSp.sp,
+            lineHeight = (scaledSizeSp * 1.15f).sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = color,
+            textAlign = TextAlign.Center
+        )
+        HorizontalDivider(
+            modifier = Modifier
+                .width(barWidthDp)
+                .padding(vertical = (2f * scale).dp),
+            thickness = (1.6f * scale).coerceAtLeast(1f).dp,
+            color = color
+        )
+        Text(
+            text = denominator.ifBlank { " " },
+            fontFamily = CairoFontFamily,
+            fontSize = scaledSizeSp.sp,
+            lineHeight = (scaledSizeSp * 1.15f).sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = color,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun CanvasRootContent(
+    radicand: String,
+    index: String,
+    isArabicRtl: Boolean,
+    scaledSizeSp: Float,
+    bold: Boolean,
+    color: Color,
+    scale: Float
+) {
+    val dir = if (isArabicRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (index.isNotBlank()) {
+                Text(
+                    text = index,
+                    fontFamily = CairoFontFamily,
+                    fontSize = (scaledSizeSp * 0.6f).coerceAtLeast(6f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = color,
+                    modifier = Modifier.padding(bottom = (8f * scale).dp, end = (1f * scale).dp)
+                )
+            }
+            Box(modifier = Modifier.padding(top = (2f * scale).dp)) {
+                val hookWidthDp = (14f * scale).coerceAtLeast(9f).dp
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val strokeW = (1.7f * scale).coerceAtLeast(1.1f).dp.toPx()
+                    val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val hw = hookWidthDp.toPx()
+                    val path = Path()
+                    if (isArabicRtl) {
+                        val rx = size.width - hw
+                        path.moveTo(size.width - 1f, size.height * 0.56f)
+                        path.lineTo(size.width - hw * 0.58f, size.height * 0.56f)
+                        path.lineTo(size.width - hw * 0.30f, size.height * 0.90f)
+                        path.lineTo(rx, 1.5f)
+                        path.lineTo(1.5f, 1.5f)
+                    } else {
+                        path.moveTo(1f, size.height * 0.56f)
+                        path.lineTo(hw * 0.42f, size.height * 0.56f)
+                        path.lineTo(hw * 0.68f, size.height * 0.90f)
+                        path.lineTo(hw, 1.5f)
+                        path.lineTo(size.width - 1.5f, 1.5f)
+                    }
+                    drawPath(path = path, color = color, style = stroke)
+                }
+                Text(
+                    text = radicand.ifBlank { " " },
+                    fontFamily = CairoFontFamily,
+                    fontSize = scaledSizeSp.sp,
+                    lineHeight = (scaledSizeSp * 1.15f).sp,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+                    color = color,
+                    modifier = Modifier.padding(
+                        start = (17f * scale).coerceAtLeast(11f).dp,
+                        end = (5f * scale).dp,
+                        top = (3f * scale).dp,
+                        bottom = (1f * scale).dp
+                    )
+                )
+            }
+        }
+    }
+}

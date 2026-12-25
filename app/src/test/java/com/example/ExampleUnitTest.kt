@@ -89,6 +89,14 @@ class ExampleUnitTest {
         assertTrue(marks.any { it.contains("تنوين ضم") })
         assertTrue(marks.any { it.contains("تنوين كسر") })
     }
+
+    @Test
+    fun testExamCanvasStarterAndDirection() {
+        val starter = com.example.canvas.ExamCanvasDefaults.defaultStarterItems()
+        assertEquals(4, starter.size)
+        assertTrue(starter[0].text.contains("بسم الله"))
+        assertTrue(starter[1].text.contains("نصف السنة"))
+        assertTrue(com.example.canvas.ExamCanvasDefaults.hasArabic("س1/ أجب عن الأسئلة"))
+        assertFalse(com.example.canvas.ExamCanvasDefaults.hasArabic("Q1/ Answer the following"))
+    }
 }
-
-

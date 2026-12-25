@@ -95,5 +95,37 @@ class ExampleRobolectricTest {
         assertEquals(120f, img.imageOffsetYDp, 0.01f)
         assertEquals(0.4f, img.imageAlpha, 0.01f)
     }
-}
 
+    @Test
+    fun `test ExamCanvasJson multi-page round-trip`() {
+        val doc = com.example.canvas.ExamDocument(
+            title = "اختبار الرياضيات",
+            pages = listOf(
+                com.example.canvas.ExamPage(
+                    items = listOf(
+                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.TEXT, text = "س1/ جد الناتج", x = 0.1f, y = 0.1f, sizeSp = 20f, bold = true, zIndex = 1),
+                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.FRACTION, numerator = "٣", denominator = "٤", x = 0.4f, y = 0.5f, sizeSp = 22f, zIndex = 2),
+                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.ROOT, text = "١٤٤", rootIndex = "", rootArabicRtl = true, x = 0.3f, y = 0.65f, zIndex = 3),
+                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.ANGLE, text = "∠ ٤٥°", x = 0.2f, y = 0.8f, zIndex = 4)
+                    )
+                ),
+                com.example.canvas.ExamPage(
+                    items = listOf(
+                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.IMAGE, imagePath = "/tmp/sample.jpg", imageWidthFraction = 0.45f, imageAlpha = 0.5f, zIndex = -1)
+                    )
+                )
+            )
+        )
+
+        val raw = com.example.canvas.ExamCanvasJson.encodeDocument(doc)
+        val decoded = com.example.canvas.ExamCanvasJson.decodeDocument(raw)
+        assertEquals("اختبار الرياضيات", decoded?.title)
+        assertEquals(2, decoded?.pages?.size)
+        assertEquals(4, decoded?.pages?.get(0)?.items?.size)
+        assertEquals("٣", decoded?.pages?.get(0)?.items?.get(1)?.numerator)
+        assertEquals("٤", decoded?.pages?.get(0)?.items?.get(1)?.denominator)
+        assertEquals("١٤٤", decoded?.pages?.get(0)?.items?.get(2)?.text)
+        assertEquals(0.45f, decoded?.pages?.get(1)?.items?.get(0)?.imageWidthFraction ?: 0f, 0.01f)
+        assertEquals(0.5f, decoded?.pages?.get(1)?.items?.get(0)?.imageAlpha ?: 0f, 0.01f)
+    }
+}

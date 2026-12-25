@@ -1,0 +1,715 @@
+package com.example.canvas
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChangeHistory
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.FlipToFront
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TextDecrease
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.TextIncrease
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import com.example.R
+import com.example.util.UpdateCheckResult
+
+private sealed class ActiveCanvasDialog {
+    data class EditText(val itemId: String, val text: String, val isNew: Boolean) : ActiveCanvasDialog()
+    data class EditFraction(val itemId: String?, val num: String, val den: String) : ActiveCanvasDialog()
+    data class EditAngle(val itemId: String?, val degree: String) : ActiveCanvasDialog()
+    data class EditRoot(val itemId: String?, val radicand: String, val index: String, val arabicRtl: Boolean) : ActiveCanvasDialog()
+    data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
+    data object SavedExams : ActiveCanvasDialog()
+    data object About : ActiveCanvasDialog()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExamCanvasScreen(
+    viewModel: ExamCanvasViewModel,
+    availableUpdate: UpdateCheckResult.UpdateAvailable? = null,
+    onOpenUpdateDialog: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var activeDialog by remember { mutableStateOf<ActiveCanvasDialog?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var replaceImageTargetId by remember { mutableStateOf<String?>(null) }
+    var paperSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val addImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.addImageFromUri(uri)
+        }
+    }
+
+    val replaceImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        val targetId = replaceImageTargetId
+        replaceImageTargetId = null
+        if (uri != null && targetId != null) {
+            viewModel.replaceImageFromUri(targetId, uri)
+        }
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        state.statusMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessage()
+        }
+    }
+
+    // Active Modal Dialogs
+    when (val dialog = activeDialog) {
+        is ActiveCanvasDialog.EditText -> {
+            TextEditorDialog(
+                initialText = dialog.text,
+                isNew = dialog.isNew,
+                onSave = { updated ->
+                    viewModel.updateTextItem(dialog.itemId, updated)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.EditFraction -> {
+            FractionEditorDialog(
+                initialNumerator = dialog.num,
+                initialDenominator = dialog.den,
+                onInsert = { n, d ->
+                    viewModel.addOrUpdateFraction(dialog.itemId, n, d)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.EditAngle -> {
+            AngleEditorDialog(
+                initialDegree = dialog.degree,
+                onInsert = { deg ->
+                    viewModel.addOrUpdateAngle(dialog.itemId, deg)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.EditRoot -> {
+            RootEditorDialog(
+                initialRadicand = dialog.radicand,
+                initialIndex = dialog.index,
+                initialArabicRtl = dialog.arabicRtl,
+                onInsert = { rad, idx, rtl ->
+                    viewModel.addOrUpdateRoot(dialog.itemId, rad, idx, rtl)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.ImageOptions -> {
+            val imgItem = state.currentPage.items.firstOrNull { it.id == dialog.itemId }
+            if (imgItem != null) {
+                ImageOptionsDialog(
+                    item = imgItem,
+                    onReplaceImage = {
+                        replaceImageTargetId = imgItem.id
+                        replaceImageLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onApplyStyle = { w, a -> viewModel.updateImageStyle(imgItem.id, w, a) },
+                    onSendBehind = { viewModel.sendSelectedToBack() },
+                    onBringToFront = { viewModel.bringSelectedToFront() },
+                    onDismiss = { activeDialog = null }
+                )
+            } else {
+                activeDialog = null
+            }
+        }
+
+        ActiveCanvasDialog.SavedExams -> {
+            SavedExamsDialog(
+                activeDocId = state.document.id,
+                activeTitle = state.document.title,
+                savedDocs = state.savedDocuments,
+                onRenameCurrent = { viewModel.renameCurrentDocument(it) },
+                onCreateNew = { viewModel.createNewDocument(it) },
+                onOpen = { viewModel.openDocument(it) },
+                onDelete = { viewModel.deleteSavedDocument(it) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.About -> {
+            AboutExamAppDialog(
+                versionName = BuildConfig.VERSION_NAME,
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        null -> Unit
+    }
+
+    val openEditorForItem: (ExamItem) -> Unit = { item ->
+        activeDialog = when (item.type) {
+            ExamItemType.TEXT -> ActiveCanvasDialog.EditText(item.id, item.text, isNew = false)
+            ExamItemType.FRACTION -> ActiveCanvasDialog.EditFraction(item.id, item.numerator, item.denominator)
+            ExamItemType.ANGLE -> ActiveCanvasDialog.EditAngle(
+                item.id,
+                item.text.removePrefix("∠").removeSuffix("°").trim()
+            )
+            ExamItemType.ROOT -> ActiveCanvasDialog.EditRoot(item.id, item.text, item.rootIndex, item.rootArabicRtl)
+            ExamItemType.IMAGE -> ActiveCanvasDialog.ImageOptions(item.id)
+        }
+    }
+
+    val openAddText: () -> Unit = {
+        val created = viewModel.addTextItem("اكتب السؤال هنا...")
+        activeDialog = ActiveCanvasDialog.EditText(created.id, created.text, isNew = true)
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                ),
+                actions = {
+                    if (availableUpdate != null) {
+                        IconButton(
+                            onClick = onOpenUpdateDialog,
+                            modifier = Modifier.testTag("update_available_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = "يتوفر تحديث جديد",
+                                tint = Color(0xFFFDE68A)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { viewModel.addPage() },
+                        modifier = Modifier.testTag("add_page_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NoteAdd,
+                            contentDescription = "صفحة جديدة",
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            try {
+                                ExamCanvasPdfExporter.printDocument(
+                                    context = context,
+                                    documentModel = state.document,
+                                    drawBorder = state.showBorderOnPdf
+                                )
+                            } catch (_: Exception) {
+                                viewModel.showMessage("تعذّر فتح الطباعة")
+                            }
+                        },
+                        modifier = Modifier.testTag("print_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Print,
+                            contentDescription = "طباعة المستند PDF",
+                            tint = Color.White
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("overflow_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "خيارات إضافية",
+                                tint = Color.White
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("مشاركة PDF") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    try {
+                                        ExamCanvasPdfExporter.sharePdf(
+                                            context = context,
+                                            documentModel = state.document,
+                                            drawBorder = state.showBorderOnPdf
+                                        )
+                                    } catch (_: Exception) {
+                                        viewModel.showMessage("تعذّرت مشاركة ملف PDF")
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("المستندات المحفوظة") },
+                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    activeDialog = ActiveCanvasDialog.SavedExams
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (state.englishDigits) "استخدام الأرقام العربية"
+                                        else "استخدام الأرقام الإنكليزية"
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.FormatSize, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    viewModel.toggleEnglishDigits()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (state.showBorderOnPdf) "إخفاء إطار الورقة في PDF"
+                                        else "إظهار إطار الورقة في PDF"
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    viewModel.togglePdfBorder()
+                                }
+                            )
+                            if (state.document.pages.size > 1) {
+                                DropdownMenuItem(
+                                    text = { Text("حذف الصفحة الحالية") },
+                                    leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        viewModel.deleteCurrentPage()
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("إعادة تعيين الصفحة") },
+                                onClick = {
+                                    menuExpanded = false
+                                    viewModel.resetCurrentPage()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("حول التطبيق") },
+                                onClick = {
+                                    menuExpanded = false
+                                    activeDialog = ActiveCanvasDialog.About
+                                }
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.TouchApp,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (state.selectedItem == null) {
+                            "اختر عنصراً لتحريكه، واضغط مرتين على النص لتعديله."
+                        } else {
+                            "العنصر محدد: اسحبه لتغيير مكانه أو اضغط مرتين لتعديل النص."
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (state.document.pages.size > 1) {
+                            "A4 • ${state.currentPageIndex + 1}/${state.document.pages.size}"
+                        } else {
+                            "A4"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = openAddText,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                modifier = Modifier.testTag("add_item_fab"),
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("إضافة عنصر", fontWeight = FontWeight.Bold) }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Optional update banner strip when a newer GitHub release is detected
+            if (availableUpdate != null) {
+                Surface(
+                    color = Color(0xFFFEF3C7),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenUpdateDialog() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = Color(0xFF92400E),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "يتوفر تحديث جديد (${availableUpdate.latestVersion}) — اضغط للتنزيل والتثبيت",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF92400E),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Horizontal Toolbar (matching main.dart tools + size/layering polish)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CanvasToolButton(Icons.Default.TextFields, "نص", "tool_text", openAddText)
+                    CanvasToolButton(
+                        Icons.Default.Image,
+                        "صورة",
+                        "tool_image",
+                        {
+                            addImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Functions,
+                        "كسر",
+                        "tool_fraction",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditFraction(
+                                itemId = null,
+                                num = if (state.englishDigits) "3" else "٣",
+                                den = if (state.englishDigits) "4" else "٤"
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.ChangeHistory,
+                        "زاوية",
+                        "tool_angle",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditAngle(
+                                itemId = null,
+                                degree = if (state.englishDigits) "45" else "٤٥"
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Functions,
+                        "جذر",
+                        "tool_root",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditRoot(
+                                itemId = null,
+                                radicand = if (state.englishDigits) "144" else "١٤٤",
+                                index = "",
+                                arabicRtl = !state.englishDigits
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FormatBold,
+                        "غامق",
+                        "tool_bold",
+                        { viewModel.toggleSelectedBold() },
+                        enabled = state.selectedItem != null && state.selectedItem?.type != ExamItemType.IMAGE
+                    )
+                    CanvasToolButton(
+                        Icons.Default.TextIncrease,
+                        "تكبير",
+                        "tool_size_up",
+                        { viewModel.adjustSelectedSize(2f) },
+                        enabled = state.selectedItem != null
+                    )
+                    CanvasToolButton(
+                        Icons.Default.TextDecrease,
+                        "تصغير",
+                        "tool_size_down",
+                        { viewModel.adjustSelectedSize(-2f) },
+                        enabled = state.selectedItem != null
+                    )
+                    if (state.selectedItem?.type == ExamItemType.IMAGE) {
+                        CanvasToolButton(
+                            Icons.Default.Tune,
+                            "تنسيق الصورة",
+                            "tool_image_options",
+                            {
+                                state.selectedItem?.let {
+                                    activeDialog = ActiveCanvasDialog.ImageOptions(it.id)
+                                }
+                            }
+                        )
+                    }
+                    CanvasToolButton(
+                        Icons.Default.FlipToBack,
+                        "خلف النص",
+                        "tool_send_back",
+                        { viewModel.sendSelectedToBack() },
+                        enabled = state.selectedItem != null
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FlipToFront,
+                        "أمام النص",
+                        "tool_bring_front",
+                        { viewModel.bringSelectedToFront() },
+                        enabled = state.selectedItem != null
+                    )
+                    CanvasToolButton(
+                        Icons.Default.DeleteOutline,
+                        "حذف",
+                        "tool_delete",
+                        { viewModel.deleteSelectedItem() },
+                        enabled = state.selectedItem != null
+                    )
+                }
+            }
+
+            // Multi-page selector strip (shown cleanly when document has 2+ pages)
+            if (state.document.pages.size > 1) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        state.document.pages.forEachIndexed { idx, _ ->
+                            FilterChip(
+                                selected = idx == state.currentPageIndex,
+                                onClick = { viewModel.selectPage(idx) },
+                                label = { Text("صفحة ${idx + 1}", fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Centered A4 Paper Canvas on #E8EBEF desk (exact match to main.dart)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.selectItem(null) })
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // Use LTR coordinate space on the A4 sheet so (x, y) match PDF coordinates 1:1
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .aspectRatio(210f / 297f, matchHeightConstraintsFirst = true)
+                            .shadow(6.dp, RoundedCornerShape(1.dp))
+                            .background(Color.White)
+                            .border(BorderStroke(1.2.dp, Color(0xFF1E293B)))
+                            .onSizeChanged { paperSize = it }
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { viewModel.selectItem(null) })
+                            }
+                    ) {
+                        val orderedItems = remember(state.currentPage.items) {
+                            state.currentPage.items.sortedBy { it.zIndex }
+                        }
+                        orderedItems.forEach { item ->
+                            ExamCanvasItemView(
+                                item = item,
+                                paperWidthPx = paperSize.width,
+                                paperHeightPx = paperSize.height,
+                                isSelected = item.id == state.selectedItemId,
+                                onSelect = { viewModel.selectItem(item.id) },
+                                onDoubleTap = { openEditorForItem(item) },
+                                onMove = { newX, newY -> viewModel.moveItem(item.id, newX, newY) },
+                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasToolButton(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
