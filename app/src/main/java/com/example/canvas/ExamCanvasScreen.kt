@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAdd
@@ -43,8 +44,10 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TextIncrease
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Hexagon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -92,9 +95,11 @@ import com.example.util.UpdateCheckResult
 private sealed class ActiveCanvasDialog {
     data class EditText(val itemId: String, val text: String, val isNew: Boolean) : ActiveCanvasDialog()
     data class EditFraction(val itemId: String?, val num: String, val den: String) : ActiveCanvasDialog()
-    data class EditAngle(val itemId: String?, val degree: String) : ActiveCanvasDialog()
+    data class EditAngle(val item: ExamItem?) : ActiveCanvasDialog()
+    data class EditShape(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditRoot(val itemId: String?, val radicand: String, val index: String, val arabicRtl: Boolean) : ActiveCanvasDialog()
     data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
+    data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
     data object About : ActiveCanvasDialog()
 }
@@ -168,9 +173,47 @@ fun ExamCanvasScreen(
 
         is ActiveCanvasDialog.EditAngle -> {
             AngleEditorDialog(
-                initialDegree = dialog.degree,
-                onInsert = { deg ->
-                    viewModel.addOrUpdateAngle(dialog.itemId, deg)
+                initialItem = dialog.item,
+                englishDigits = state.englishDigits,
+                onSave = { deg, label, lenFrac, rotDeg, strokePt, showArc, showLabel ->
+                    viewModel.addOrUpdateAngle(
+                        existingId = dialog.item?.id,
+                        degrees = deg,
+                        label = label,
+                        lengthFraction = lenFrac,
+                        rotationDeg = rotDeg,
+                        strokePt = strokePt,
+                        showArc = showArc,
+                        showLabel = showLabel
+                    )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.EditShape -> {
+            ShapeEditorDialog(
+                initialItem = dialog.item,
+                onSave = { kind, lenFrac, rotDeg, strokePt ->
+                    viewModel.addOrUpdateShape(
+                        existingId = dialog.item?.id,
+                        kind = kind,
+                        lengthFraction = lenFrac,
+                        rotationDeg = rotDeg,
+                        strokePt = strokePt
+                    )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.EditHeaderFooter -> {
+            HeaderFooterEditorDialog(
+                initial = state.document.headerFooter,
+                onSave = { updated ->
+                    viewModel.updateHeaderFooter(updated)
                     activeDialog = null
                 },
                 onDismiss = { activeDialog = null }
@@ -238,10 +281,9 @@ fun ExamCanvasScreen(
         activeDialog = when (item.type) {
             ExamItemType.TEXT -> ActiveCanvasDialog.EditText(item.id, item.text, isNew = false)
             ExamItemType.FRACTION -> ActiveCanvasDialog.EditFraction(item.id, item.numerator, item.denominator)
-            ExamItemType.ANGLE -> ActiveCanvasDialog.EditAngle(
-                item.id,
-                item.text.removePrefix("∠").removeSuffix("°").trim()
-            )
+            ExamItemType.ANGLE -> ActiveCanvasDialog.EditAngle(item)
+            ExamItemType.SHAPE -> ActiveCanvasDialog.EditShape(item)
+            ExamItemType.DIVIDER -> null
             ExamItemType.ROOT -> ActiveCanvasDialog.EditRoot(item.id, item.text, item.rootIndex, item.rootArabicRtl)
             ExamItemType.IMAGE -> ActiveCanvasDialog.ImageOptions(item.id)
         }
@@ -340,6 +382,14 @@ fun ExamCanvasScreen(
                                     } catch (_: Exception) {
                                         viewModel.showMessage("تعذّرت مشاركة ملف PDF")
                                     }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("تعديل الهامشة والتوقيع") },
+                                leadingIcon = { Icon(Icons.Default.Title, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    activeDialog = ActiveCanvasDialog.EditHeaderFooter
                                 }
                             )
                             DropdownMenuItem(
@@ -538,10 +588,23 @@ fun ExamCanvasScreen(
                         "زاوية",
                         "tool_angle",
                         {
-                            activeDialog = ActiveCanvasDialog.EditAngle(
-                                itemId = null,
-                                degree = if (state.englishDigits) "45" else "٤٥"
-                            )
+                            activeDialog = ActiveCanvasDialog.EditAngle(item = null)
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Outlined.Hexagon,
+                        "رسم هندسي",
+                        "tool_shape",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditShape(item = null)
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.HorizontalRule,
+                        "خط فاصل",
+                        "tool_divider",
+                        {
+                            viewModel.addDivider()
                         }
                     )
                     CanvasToolButton(
@@ -558,11 +621,22 @@ fun ExamCanvasScreen(
                         }
                     )
                     CanvasToolButton(
+                        Icons.Default.Title,
+                        "الهامشة والإطار",
+                        "tool_header_footer",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditHeaderFooter
+                        }
+                    )
+                    CanvasToolButton(
                         Icons.Default.FormatBold,
                         "غامق",
                         "tool_bold",
                         { viewModel.toggleSelectedBold() },
-                        enabled = state.selectedItem != null && state.selectedItem?.type != ExamItemType.IMAGE
+                        enabled = state.selectedItem != null &&
+                            state.selectedItem?.type != ExamItemType.IMAGE &&
+                            state.selectedItem?.type != ExamItemType.SHAPE &&
+                            state.selectedItem?.type != ExamItemType.DIVIDER
                     )
                     CanvasToolButton(
                         Icons.Default.TextIncrease,
@@ -586,6 +660,30 @@ fun ExamCanvasScreen(
                             {
                                 state.selectedItem?.let {
                                     activeDialog = ActiveCanvasDialog.ImageOptions(it.id)
+                                }
+                            }
+                        )
+                    }
+                    if (state.selectedItem?.type == ExamItemType.ANGLE) {
+                        CanvasToolButton(
+                            Icons.Default.Tune,
+                            "تنسيق الزاوية",
+                            "tool_angle_options",
+                            {
+                                state.selectedItem?.let {
+                                    activeDialog = ActiveCanvasDialog.EditAngle(it)
+                                }
+                            }
+                        )
+                    }
+                    if (state.selectedItem?.type == ExamItemType.SHAPE) {
+                        CanvasToolButton(
+                            Icons.Default.Tune,
+                            "تنسيق الرسم",
+                            "tool_shape_options",
+                            {
+                                state.selectedItem?.let {
+                                    activeDialog = ActiveCanvasDialog.EditShape(it)
                                 }
                             }
                         )
@@ -664,6 +762,17 @@ fun ExamCanvasScreen(
                                 detectTapGestures(onTap = { viewModel.selectItem(null) })
                             }
                     ) {
+                        // Official editable frame, ribbon banner, and bottom signatures
+                        ExamCanvasOfficialFrameOverlay(
+                            headerFooter = state.document.headerFooter,
+                            paperWidthPx = paperSize.width,
+                            paperHeightPx = paperSize.height,
+                            isFirstPage = state.currentPageIndex == 0,
+                            onEditHeaderFooter = {
+                                activeDialog = ActiveCanvasDialog.EditHeaderFooter
+                            }
+                        )
+
                         val orderedItems = remember(state.currentPage.items) {
                             state.currentPage.items.sortedBy { it.zIndex }
                         }
@@ -676,7 +785,8 @@ fun ExamCanvasScreen(
                                 onSelect = { viewModel.selectItem(item.id) },
                                 onDoubleTap = { openEditorForItem(item) },
                                 onMove = { newX, newY -> viewModel.moveItem(item.id, newX, newY) },
-                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) }
+                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
+                                onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
                             )
                         }
                     }

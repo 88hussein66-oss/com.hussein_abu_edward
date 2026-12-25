@@ -9,8 +9,46 @@ enum class ExamItemType {
     FRACTION,
     ROOT,
     ANGLE,
+    SHAPE,
+    DIVIDER,
     IMAGE
 }
+
+enum class ExamShapeKind(val labelAr: String) {
+    LINE("خط مستقيم"),
+    RAY("شعاع"),
+    PARALLEL_LINES("متوازيان"),
+    PERPENDICULAR_LINES("متعامدان"),
+    INTERSECTING_LINES("متقاطعان"),
+    TRIANGLE("مثلث"),
+    RECTANGLE("مستطيل"),
+    CIRCLE("دائرة")
+}
+
+enum class PageBorderStyle(val labelAr: String) {
+    DASH_DOT("إطار منقط-شرطة (رسمي)"),
+    SOLID("إطار متصل"),
+    NONE("بدون إطار")
+}
+
+data class ExamHeaderFooter(
+    val showHeader: Boolean = true,
+    val showFooter: Boolean = true,
+    val borderStyle: PageBorderStyle = PageBorderStyle.DASH_DOT,
+    val basmalah: String = "بسم الله الرحمن الرحيم",
+    val rightLine1: String = "إدارة",
+    val rightLine2: String = "مدرسة ............",
+    val rightLine3: String = "الابتدائية",
+    val centerTitle: String = "أسئلة امتحانات نصف السنة",
+    val centerYear: String = "للعام الدراسي 2025-2026",
+    val leftLine1: String = "الصف: الخامس الابتدائي",
+    val leftLine2: String = "المادة: - اللغة العربية",
+    val leftLine3: String = "الوقت: -",
+    val memberTeacherTitle: String = "المعلم العضو",
+    val memberTeacherName: String = "....................",
+    val subjectTeacherTitle: String = "معلم المادة",
+    val subjectTeacherName: String = "...................."
+)
 
 data class ExamItem(
     val id: String = UUID.randomUUID().toString(),
@@ -21,14 +59,23 @@ data class ExamItem(
     val rootIndex: String = "",
     val rootArabicRtl: Boolean = true,
     val x: Float = 0.08f, // Normalized 0..1 relative to A4 width
-    val y: Float = 0.08f, // Normalized 0..1 relative to A4 height
-    val sizeSp: Float = 18f, // Base size on a 595pt A4 reference page
+    val y: Float = 0.22f, // Normalized 0..1 relative to A4 height
+    val sizeSp: Float = 16f, // Base size on a 595pt A4 reference page
     val bold: Boolean = false,
     val colorHex: String = "#000000",
+    // Image properties
     val imagePath: String? = null,
     val imageWidthFraction: Float = 0.28f, // Relative to A4 width (0.08..0.95)
     val imageAspectRatio: Float = 1.16f, // width / height
     val imageAlpha: Float = 1.0f,
+    // Vector Angle / Shape / Divider properties
+    val shapeKind: ExamShapeKind = ExamShapeKind.LINE,
+    val angleDegrees: Float = 45f, // 5..355 degrees
+    val shapeLengthFraction: Float = 0.22f, // Ray/shape width fraction of A4 width (0.06..0.92)
+    val shapeRotationDeg: Float = 0f, // 0..360 degrees
+    val shapeStrokePt: Float = 1.8f, // Stroke width in pt (0.8..5.0)
+    val showAngleArc: Boolean = true,
+    val showAngleLabel: Boolean = true,
     val zIndex: Int = 0
 )
 
@@ -39,7 +86,8 @@ data class ExamPage(
 
 data class ExamDocument(
     val id: String = UUID.randomUUID().toString(),
-    val title: String = "أسئلة امتحان نصف السنة",
+    val title: String = "أسئلة امتحانات نصف السنة",
+    val headerFooter: ExamHeaderFooter = ExamHeaderFooter(),
     val pages: List<ExamPage> = defaultStarterPages(),
     val updatedAtMs: Long = System.currentTimeMillis()
 )
@@ -49,48 +97,11 @@ object ExamCanvasDefaults {
 
     fun hasArabic(text: String): Boolean = arabicRegex.containsMatchIn(text)
 
-    fun defaultStarterItems(): List<ExamItem> = listOf(
-        ExamItem(
-            id = "starter_1",
-            type = ExamItemType.TEXT,
-            text = "بسم الله الرحمن الرحيم",
-            x = 0.30f,
-            y = 0.04f,
-            sizeSp = 19f,
-            bold = true,
-            zIndex = 1
-        ),
-        ExamItem(
-            id = "starter_2",
-            type = ExamItemType.TEXT,
-            text = "أسئلة امتحان نصف السنة",
-            x = 0.25f,
-            y = 0.11f,
-            sizeSp = 22f,
-            bold = true,
-            zIndex = 2
-        ),
-        ExamItem(
-            id = "starter_3",
-            type = ExamItemType.TEXT,
-            text = "المادة: __________    الصف: __________",
-            x = 0.10f,
-            y = 0.20f,
-            sizeSp = 16f,
-            bold = false,
-            zIndex = 3
-        ),
-        ExamItem(
-            id = "starter_4",
-            type = ExamItemType.TEXT,
-            text = "س1/ أجب عن الأسئلة الآتية:",
-            x = 0.08f,
-            y = 0.30f,
-            sizeSp = 18f,
-            bold = true,
-            zIndex = 4
-        )
-    )
+    /**
+     * Clean blank body ready for the teacher to type/draw/insert questions,
+     * framed by the official editable header ribbon and bottom signatures.
+     */
+    fun defaultStarterItems(): List<ExamItem> = emptyList()
 }
 
 fun defaultStarterPages(): List<ExamPage> = listOf(
@@ -104,6 +115,7 @@ object ExamCanvasJson {
         root.put("id", doc.id)
         root.put("title", doc.title)
         root.put("updatedAtMs", doc.updatedAtMs)
+        root.put("headerFooter", encodeHeaderFooter(doc.headerFooter))
         val pagesArr = JSONArray()
         for (page in doc.pages) {
             val pObj = JSONObject()
@@ -123,6 +135,8 @@ object ExamCanvasJson {
         if (raw.isBlank()) return null
         return try {
             val root = JSONObject(raw)
+            val hfObj = root.optJSONObject("headerFooter")
+            val headerFooter = if (hfObj != null) decodeHeaderFooter(hfObj) else ExamHeaderFooter()
             val pagesArr = root.optJSONArray("pages") ?: JSONArray()
             val pages = mutableListOf<ExamPage>()
             for (i in 0 until pagesArr.length()) {
@@ -145,7 +159,8 @@ object ExamCanvasJson {
             }
             ExamDocument(
                 id = root.optString("id", UUID.randomUUID().toString()),
-                title = root.optString("title", "أسئلة امتحان نصف السنة"),
+                title = root.optString("title", "أسئلة امتحانات نصف السنة"),
+                headerFooter = headerFooter,
                 pages = pages,
                 updatedAtMs = root.optLong("updatedAtMs", System.currentTimeMillis())
             )
@@ -177,6 +192,52 @@ object ExamCanvasJson {
         }
     }
 
+    private fun encodeHeaderFooter(hf: ExamHeaderFooter): JSONObject = JSONObject().apply {
+        put("showHeader", hf.showHeader)
+        put("showFooter", hf.showFooter)
+        put("borderStyle", hf.borderStyle.name)
+        put("basmalah", hf.basmalah)
+        put("rightLine1", hf.rightLine1)
+        put("rightLine2", hf.rightLine2)
+        put("rightLine3", hf.rightLine3)
+        put("centerTitle", hf.centerTitle)
+        put("centerYear", hf.centerYear)
+        put("leftLine1", hf.leftLine1)
+        put("leftLine2", hf.leftLine2)
+        put("leftLine3", hf.leftLine3)
+        put("memberTeacherTitle", hf.memberTeacherTitle)
+        put("memberTeacherName", hf.memberTeacherName)
+        put("subjectTeacherTitle", hf.subjectTeacherTitle)
+        put("subjectTeacherName", hf.subjectTeacherName)
+    }
+
+    private fun decodeHeaderFooter(obj: JSONObject): ExamHeaderFooter {
+        val borderName = obj.optString("borderStyle", PageBorderStyle.DASH_DOT.name)
+        val border = try {
+            PageBorderStyle.valueOf(borderName)
+        } catch (_: Exception) {
+            PageBorderStyle.DASH_DOT
+        }
+        return ExamHeaderFooter(
+            showHeader = obj.optBoolean("showHeader", true),
+            showFooter = obj.optBoolean("showFooter", true),
+            borderStyle = border,
+            basmalah = obj.optString("basmalah", "بسم الله الرحمن الرحيم"),
+            rightLine1 = obj.optString("rightLine1", "إدارة"),
+            rightLine2 = obj.optString("rightLine2", "مدرسة ............"),
+            rightLine3 = obj.optString("rightLine3", "الابتدائية"),
+            centerTitle = obj.optString("centerTitle", "أسئلة امتحانات نصف السنة"),
+            centerYear = obj.optString("centerYear", "للعام الدراسي 2025-2026"),
+            leftLine1 = obj.optString("leftLine1", "الصف: الخامس الابتدائي"),
+            leftLine2 = obj.optString("leftLine2", "المادة: - اللغة العربية"),
+            leftLine3 = obj.optString("leftLine3", "الوقت: -"),
+            memberTeacherTitle = obj.optString("memberTeacherTitle", "المعلم العضو"),
+            memberTeacherName = obj.optString("memberTeacherName", "...................."),
+            subjectTeacherTitle = obj.optString("subjectTeacherTitle", "معلم المادة"),
+            subjectTeacherName = obj.optString("subjectTeacherName", "....................")
+        )
+    }
+
     private fun encodeItem(item: ExamItem): JSONObject = JSONObject().apply {
         put("id", item.id)
         put("type", item.type.name)
@@ -194,6 +255,13 @@ object ExamCanvasJson {
         put("imageWidthFraction", item.imageWidthFraction.toDouble())
         put("imageAspectRatio", item.imageAspectRatio.toDouble())
         put("imageAlpha", item.imageAlpha.toDouble())
+        put("shapeKind", item.shapeKind.name)
+        put("angleDegrees", item.angleDegrees.toDouble())
+        put("shapeLengthFraction", item.shapeLengthFraction.toDouble())
+        put("shapeRotationDeg", item.shapeRotationDeg.toDouble())
+        put("shapeStrokePt", item.shapeStrokePt.toDouble())
+        put("showAngleArc", item.showAngleArc)
+        put("showAngleLabel", item.showAngleLabel)
         put("zIndex", item.zIndex)
     }
 
@@ -204,6 +272,12 @@ object ExamCanvasJson {
         } catch (_: Exception) {
             ExamItemType.TEXT
         }
+        val shapeName = obj.optString("shapeKind", ExamShapeKind.LINE.name)
+        val shapeKind = try {
+            ExamShapeKind.valueOf(shapeName)
+        } catch (_: Exception) {
+            ExamShapeKind.LINE
+        }
         return ExamItem(
             id = obj.optString("id", UUID.randomUUID().toString()),
             type = type,
@@ -213,14 +287,21 @@ object ExamCanvasJson {
             rootIndex = obj.optString("rootIndex", ""),
             rootArabicRtl = obj.optBoolean("rootArabicRtl", true),
             x = obj.optDouble("x", 0.08).toFloat().coerceIn(0f, 0.96f),
-            y = obj.optDouble("y", 0.08).toFloat().coerceIn(0f, 0.96f),
-            sizeSp = obj.optDouble("sizeSp", 18.0).toFloat().coerceIn(8f, 64f),
+            y = obj.optDouble("y", 0.22).toFloat().coerceIn(0f, 0.96f),
+            sizeSp = obj.optDouble("sizeSp", 16.0).toFloat().coerceIn(8f, 64f),
             bold = obj.optBoolean("bold", false),
             colorHex = obj.optString("colorHex", "#000000"),
             imagePath = obj.optString("imagePath").takeIf { it.isNotBlank() },
             imageWidthFraction = obj.optDouble("imageWidthFraction", 0.28).toFloat().coerceIn(0.08f, 0.98f),
             imageAspectRatio = obj.optDouble("imageAspectRatio", 1.16).toFloat().coerceIn(0.2f, 5.0f),
             imageAlpha = obj.optDouble("imageAlpha", 1.0).toFloat().coerceIn(0.15f, 1.0f),
+            shapeKind = shapeKind,
+            angleDegrees = obj.optDouble("angleDegrees", 45.0).toFloat().coerceIn(5f, 355f),
+            shapeLengthFraction = obj.optDouble("shapeLengthFraction", 0.22).toFloat().coerceIn(0.06f, 0.94f),
+            shapeRotationDeg = obj.optDouble("shapeRotationDeg", 0.0).toFloat() % 360f,
+            shapeStrokePt = obj.optDouble("shapeStrokePt", 1.8).toFloat().coerceIn(0.8f, 5.0f),
+            showAngleArc = obj.optBoolean("showAngleArc", true),
+            showAngleLabel = obj.optBoolean("showAngleLabel", true),
             zIndex = obj.optInt("zIndex", 0)
         )
     }

@@ -88,29 +88,22 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
 
     fun addPage() {
         val state = _uiState.value
-        val newPage = ExamPage(
-            items = listOf(
-                ExamItem(
-                    type = ExamItemType.TEXT,
-                    text = "صفحة ${state.document.pages.size + 1}",
-                    x = 0.08f,
-                    y = 0.05f,
-                    sizeSp = 18f,
-                    bold = true,
-                    zIndex = 1
-                )
-            )
-        )
+        val newPage = ExamPage(items = emptyList())
         val updatedPages = state.document.pages + newPage
         val newIndex = updatedPages.lastIndex
         persistActive(state.document.copy(pages = updatedPages))
         _uiState.update {
             it.copy(
                 currentPageIndex = newIndex,
-                selectedItemId = newPage.items.first().id,
+                selectedItemId = null,
                 statusMessage = "تمت إضافة صفحة جديدة (${newIndex + 1})"
             )
         }
+    }
+
+    fun updateHeaderFooter(hf: ExamHeaderFooter) {
+        persistActive(_uiState.value.document.copy(headerFooter = hf))
+        _uiState.update { it.copy(statusMessage = "تم حفظ الهامشة والإطار والتوقيع") }
     }
 
     fun deleteCurrentPage() {
@@ -185,26 +178,112 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addOrUpdateAngle(existingId: String?, degree: String) {
-        val clean = degree.trim().ifBlank { if (_uiState.value.englishDigits) "45" else "٤٥" }
-        val formatted = if (clean.startsWith("∠")) clean else "∠ $clean°"
+    fun addOrUpdateAngle(
+        existingId: String?,
+        degrees: Float,
+        label: String,
+        lengthFraction: Float,
+        rotationDeg: Float,
+        strokePt: Float,
+        showArc: Boolean,
+        showLabel: Boolean
+    ) {
+        val cleanLabel = label.trim()
+        val clampedDeg = degrees.coerceIn(5f, 355f)
+        val clampedLen = lengthFraction.coerceIn(0.06f, 0.70f)
+        val clampedRot = ((rotationDeg % 360f) + 360f) % 360f
+        val clampedStroke = strokePt.coerceIn(0.8f, 5.0f)
+
         if (existingId != null) {
             updateCurrentPageItems { items ->
-                items.map { if (it.id == existingId) it.copy(text = formatted) else it }
+                items.map {
+                    if (it.id == existingId) {
+                        it.copy(
+                            text = cleanLabel,
+                            angleDegrees = clampedDeg,
+                            shapeLengthFraction = clampedLen,
+                            shapeRotationDeg = clampedRot,
+                            shapeStrokePt = clampedStroke,
+                            showAngleArc = showArc,
+                            showAngleLabel = showLabel
+                        )
+                    } else it
+                }
             }
         } else {
             val items = _uiState.value.currentPage.items
             val newItem = ExamItem(
                 type = ExamItemType.ANGLE,
-                text = formatted,
-                x = 0.35f,
-                y = 0.70f,
-                sizeSp = 24f,
+                text = cleanLabel,
+                angleDegrees = clampedDeg,
+                shapeLengthFraction = clampedLen,
+                shapeRotationDeg = clampedRot,
+                shapeStrokePt = clampedStroke,
+                showAngleArc = showArc,
+                showAngleLabel = showLabel,
+                x = 0.28f,
+                y = 0.34f,
+                sizeSp = 18f,
                 zIndex = nextMaxZ(items)
             )
             updateCurrentPageItems { it + newItem }
-            _uiState.update { it.copy(selectedItemId = newItem.id) }
+            _uiState.update { it.copy(selectedItemId = newItem.id, statusMessage = "تم إدراج الزاوية الهندسية") }
         }
+    }
+
+    fun addOrUpdateShape(
+        existingId: String?,
+        kind: ExamShapeKind,
+        lengthFraction: Float,
+        rotationDeg: Float,
+        strokePt: Float
+    ) {
+        val clampedLen = lengthFraction.coerceIn(0.06f, 0.90f)
+        val clampedRot = ((rotationDeg % 360f) + 360f) % 360f
+        val clampedStroke = strokePt.coerceIn(0.8f, 5.0f)
+
+        if (existingId != null) {
+            updateCurrentPageItems { items ->
+                items.map {
+                    if (it.id == existingId) {
+                        it.copy(
+                            shapeKind = kind,
+                            shapeLengthFraction = clampedLen,
+                            shapeRotationDeg = clampedRot,
+                            shapeStrokePt = clampedStroke
+                        )
+                    } else it
+                }
+            }
+        } else {
+            val items = _uiState.value.currentPage.items
+            val newItem = ExamItem(
+                type = ExamItemType.SHAPE,
+                shapeKind = kind,
+                shapeLengthFraction = clampedLen,
+                shapeRotationDeg = clampedRot,
+                shapeStrokePt = clampedStroke,
+                x = 0.26f,
+                y = 0.42f,
+                zIndex = nextMaxZ(items)
+            )
+            updateCurrentPageItems { it + newItem }
+            _uiState.update { it.copy(selectedItemId = newItem.id, statusMessage = "تم إدراج ${kind.labelAr}") }
+        }
+    }
+
+    fun addDivider() {
+        val items = _uiState.value.currentPage.items
+        val newItem = ExamItem(
+            type = ExamItemType.DIVIDER,
+            shapeLengthFraction = 0.86f,
+            shapeStrokePt = 1.6f,
+            x = 0.07f,
+            y = (0.30f + (items.size % 6) * 0.08f).coerceAtMost(0.82f),
+            zIndex = nextMaxZ(items)
+        )
+        updateCurrentPageItems { it + newItem }
+        _uiState.update { it.copy(selectedItemId = newItem.id, statusMessage = "تم إدراج خط فاصل") }
     }
 
     fun addOrUpdateRoot(existingId: String?, radicand: String, index: String, isArabicRtl: Boolean) {
@@ -294,6 +373,28 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun resizeSelectedShapeDelta(deltaWidthFraction: Float) {
+        val id = _uiState.value.selectedItemId ?: return
+        updateCurrentPageItems { items ->
+            items.map {
+                if (it.id == id) {
+                    when (it.type) {
+                        ExamItemType.ANGLE -> it.copy(
+                            shapeLengthFraction = (it.shapeLengthFraction + deltaWidthFraction * 0.5f).coerceIn(0.06f, 0.60f)
+                        )
+                        ExamItemType.SHAPE -> it.copy(
+                            shapeLengthFraction = (it.shapeLengthFraction + deltaWidthFraction).coerceIn(0.06f, 0.88f)
+                        )
+                        ExamItemType.DIVIDER -> it.copy(
+                            shapeLengthFraction = (it.shapeLengthFraction + deltaWidthFraction).coerceIn(0.10f, 0.92f)
+                        )
+                        else -> it
+                    }
+                } else it
+            }
+        }
+    }
+
     fun updateImageStyle(id: String, widthFraction: Float, alpha: Float) {
         updateCurrentPageItems { items ->
             items.map {
@@ -312,11 +413,20 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         updateCurrentPageItems { items ->
             items.map {
                 if (it.id == id) {
-                    if (it.type == ExamItemType.IMAGE) {
-                        val step = if (deltaSp > 0) 0.05f else -0.05f
-                        it.copy(imageWidthFraction = (it.imageWidthFraction + step).coerceIn(0.08f, 0.95f))
-                    } else {
-                        it.copy(sizeSp = (it.sizeSp + deltaSp).coerceIn(10f, 54f))
+                    when (it.type) {
+                        ExamItemType.IMAGE -> {
+                            val step = if (deltaSp > 0) 0.05f else -0.05f
+                            it.copy(imageWidthFraction = (it.imageWidthFraction + step).coerceIn(0.08f, 0.95f))
+                        }
+                        ExamItemType.ANGLE -> {
+                            val step = if (deltaSp > 0) 0.03f else -0.03f
+                            it.copy(shapeLengthFraction = (it.shapeLengthFraction + step).coerceIn(0.06f, 0.60f))
+                        }
+                        ExamItemType.SHAPE, ExamItemType.DIVIDER -> {
+                            val step = if (deltaSp > 0) 0.04f else -0.04f
+                            it.copy(shapeLengthFraction = (it.shapeLengthFraction + step).coerceIn(0.08f, 0.92f))
+                        }
+                        else -> it.copy(sizeSp = (it.sizeSp + deltaSp).coerceIn(10f, 54f))
                     }
                 } else it
             }
@@ -327,7 +437,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val id = _uiState.value.selectedItemId ?: return
         updateCurrentPageItems { items ->
             items.map {
-                if (it.id == id && it.type != ExamItemType.IMAGE) it.copy(bold = !it.bold) else it
+                if (it.id == id && it.type != ExamItemType.IMAGE && it.type != ExamItemType.SHAPE && it.type != ExamItemType.DIVIDER) {
+                    it.copy(bold = !it.bold)
+                } else it
             }
         }
     }

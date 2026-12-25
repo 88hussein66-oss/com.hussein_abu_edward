@@ -1,6 +1,7 @@
 package com.example.canvas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -28,7 +30,9 @@ import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,36 +46,23 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CairoFontFamily
+import com.example.util.ArabicAndMathSymbols
 import kotlin.math.roundToInt
-
-private val quickArabicMarks = listOf(
-    "َ" to "فتحة",
-    "ُ" to "ضمة",
-    "ِ" to "كسرة",
-    "ْ" to "سكون",
-    "ّ" to "شدة",
-    "ً" to "تنوين فتح",
-    "ٌ" to "تنوين ضم",
-    "ٍ" to "تنوين كسر",
-    "،" to "،",
-    "؛" to "؛",
-    "؟" to "؟",
-    "×" to "×",
-    "÷" to "÷",
-    "=" to "=",
-    "±" to "±",
-    "°" to "°"
-)
 
 @Composable
 fun TextEditorDialog(
@@ -81,51 +72,89 @@ fun TextEditorDialog(
     onDismiss: () -> Unit
 ) {
     var text by remember(initialText) { mutableStateOf(initialText) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    val symbolTabs = remember {
+        listOf(
+            "الحركات والتشكيل" to ArabicAndMathSymbols.diacritics,
+            "الفواصل والترقيم" to ArabicAndMathSymbols.punctuation,
+            "رموز الرياضيات" to (ArabicAndMathSymbols.mathBasic + ArabicAndMathSymbols.mathSetsAndGeometry)
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isNew) "إضافة نص" else "تعديل النص", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("text_editor_input"),
                     minLines = 3,
                     maxLines = 7,
                     label = { Text("اكتب السؤال أو النص هنا") },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = CairoFontFamily,
                         textDirection = if (ExamCanvasDefaults.hasArabic(text)) TextDirection.Rtl else TextDirection.Ltr
                     )
                 )
-                Text(
-                    text = "الحركات والفواصل والرموز السريعة:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
+                // Category tabs for full Arabic diacritics, punctuation, and math symbols
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    quickArabicMarks.forEach { (sym, label) ->
-                        Box(
+                    symbolTabs.forEachIndexed { index, (tabTitle, _) ->
+                        FilterChip(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            label = { Text(tabTitle, fontSize = 11.5.sp, maxLines = 1) }
+                        )
+                    }
+                }
+
+                val currentItems = symbolTabs[selectedTab].second
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    currentItems.forEach { sym ->
+                        Column(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .widthIn(min = 44.dp)
-                                .height(42.dp)
+                                .widthIn(min = 52.dp)
+                                .heightIn(min = 50.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { text += sym }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
+                                .clickable { text += sym.char }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = if (label.length > 2) "ب$sym" else sym,
-                                fontSize = 15.sp,
+                                text = if (sym.isDiacritic) "ب${sym.char}" else sym.char,
+                                fontFamily = CairoFontFamily,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = sym.labelAr.substringBefore(" ("),
+                                fontFamily = CairoFontFamily,
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -133,7 +162,10 @@ fun TextEditorDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(text) }) { Text("حفظ") }
+            Button(
+                onClick = { onSave(text) },
+                modifier = Modifier.testTag("text_editor_save")
+            ) { Text("حفظ") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }
@@ -183,26 +215,423 @@ fun FractionEditorDialog(
 
 @Composable
 fun AngleEditorDialog(
-    initialDegree: String,
-    onInsert: (degree: String) -> Unit,
+    initialItem: ExamItem?,
+    englishDigits: Boolean,
+    onSave: (
+        degrees: Float,
+        label: String,
+        lengthFraction: Float,
+        rotationDeg: Float,
+        strokePt: Float,
+        showArc: Boolean,
+        showLabel: Boolean
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var degree by remember(initialDegree) { mutableStateOf(initialDegree) }
+    var degrees by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.angleDegrees ?: 45f) }
+    var label by remember(initialItem?.id) {
+        mutableStateOf(
+            initialItem?.text ?: if (englishDigits) "45°" else "٤٥°"
+        )
+    }
+    var lengthFrac by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeLengthFraction ?: 0.18f) }
+    var rotationDeg by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeRotationDeg ?: 0f) }
+    var strokePt by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeStrokePt ?: 1.8f) }
+    var showArc by remember(initialItem?.id) { mutableStateOf(initialItem?.showAngleArc ?: true) }
+    var showLabel by remember(initialItem?.id) { mutableStateOf(initialItem?.showAngleLabel ?: true) }
+
+    val previewItem = remember(degrees, label, lengthFrac, rotationDeg, strokePt, showArc, showLabel) {
+        ExamItem(
+            type = ExamItemType.ANGLE,
+            text = label,
+            angleDegrees = degrees,
+            shapeLengthFraction = lengthFrac.coerceAtMost(0.24f),
+            shapeRotationDeg = rotationDeg,
+            shapeStrokePt = strokePt,
+            showAngleArc = showArc,
+            showAngleLabel = showLabel,
+            sizeSp = 18f
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إدراج قياس زاوية", fontWeight = FontWeight.Bold) },
+        title = { Text("رسم وتعديل زاوية هندسية", fontWeight = FontWeight.Bold) },
         text = {
-            OutlinedTextField(
-                value = degree,
-                onValueChange = { degree = it },
-                label = { Text("الدرجة (مثل: ٤٥ أو 45)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Live vector angle preview
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(145.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VectorAngleContent(item = previewItem, scale = 0.55f, color = Color.Black)
+                }
+
+                // Quick degree presets
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(30f, 45f, 60f, 90f, 120f, 180f).forEach { preset ->
+                        FilterChip(
+                            selected = degrees.roundToInt() == preset.roundToInt(),
+                            onClick = {
+                                degrees = preset
+                                val formatted = "${preset.roundToInt()}°"
+                                label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                            },
+                            label = { Text("${preset.roundToInt()}°", fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Text("قياس الزاوية: ${degrees.roundToInt()}°", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = degrees,
+                    onValueChange = {
+                        degrees = it
+                        val formatted = "${it.roundToInt()}°"
+                        label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                    },
+                    valueRange = 5f..355f
+                )
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("الكتابة داخل الزاوية (مثلاً: ٤٥° أو س° أو فارغ)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("طول ضلعي الزاوية: ${(lengthFrac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = lengthFrac,
+                    onValueChange = { lengthFrac = it },
+                    valueRange = 0.08f..0.42f
+                )
+
+                Text("تدوير الزاوية: ${rotationDeg.roundToInt()}°", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = rotationDeg,
+                    onValueChange = { rotationDeg = it },
+                    valueRange = 0f..360f
+                )
+
+                Text("سُمك الخط: ${"%.1f".format(strokePt)}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = strokePt,
+                    onValueChange = { strokePt = it },
+                    valueRange = 0.8f..4.5f
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showArc = !showArc }
+                    ) {
+                        Checkbox(checked = showArc, onCheckedChange = { showArc = it })
+                        Text("إظهار القوس", fontSize = 12.sp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showLabel = !showLabel }
+                    ) {
+                        Checkbox(checked = showLabel, onCheckedChange = { showLabel = it })
+                        Text("إظهار القياس", fontSize = 12.sp)
+                    }
+                }
+            }
         },
         confirmButton = {
-            Button(onClick = { onInsert(degree) }) { Text("إدراج") }
+            Button(
+                onClick = { onSave(degrees, label, lengthFrac, rotationDeg, strokePt, showArc, showLabel) },
+                modifier = Modifier.testTag("angle_editor_save")
+            ) {
+                Text(if (initialItem == null) "إدراج الزاوية" else "حفظ التعديل")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+fun ShapeEditorDialog(
+    initialItem: ExamItem?,
+    onSave: (kind: ExamShapeKind, lengthFraction: Float, rotationDeg: Float, strokePt: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var kind by remember(initialItem?.id) { mutableStateOf(initialItem?.shapeKind ?: ExamShapeKind.TRIANGLE) }
+    var lengthFrac by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeLengthFraction ?: 0.24f) }
+    var rotationDeg by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeRotationDeg ?: 0f) }
+    var strokePt by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeStrokePt ?: 1.8f) }
+
+    val previewItem = remember(kind, lengthFrac, rotationDeg, strokePt) {
+        ExamItem(
+            type = ExamItemType.SHAPE,
+            shapeKind = kind,
+            shapeLengthFraction = lengthFrac.coerceAtMost(0.28f),
+            shapeRotationDeg = rotationDeg,
+            shapeStrokePt = strokePt
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("رسم هندسي", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VectorShapeContent(item = previewItem, scale = 0.56f, color = Color.Black)
+                }
+
+                Text("نوع الرسم:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ExamShapeKind.entries.forEach { shape ->
+                        FilterChip(
+                            selected = kind == shape,
+                            onClick = { kind = shape },
+                            label = { Text(shape.labelAr, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Text("الطول / الحجم: ${(lengthFrac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = lengthFrac,
+                    onValueChange = { lengthFrac = it },
+                    valueRange = 0.08f..0.75f
+                )
+
+                Text("التدوير: ${rotationDeg.roundToInt()}°", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = rotationDeg,
+                    onValueChange = { rotationDeg = it },
+                    valueRange = 0f..360f
+                )
+
+                Text("سُمك الخط: ${"%.1f".format(strokePt)}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Slider(
+                    value = strokePt,
+                    onValueChange = { strokePt = it },
+                    valueRange = 0.8f..4.5f
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(kind, lengthFrac, rotationDeg, strokePt) },
+                modifier = Modifier.testTag("shape_editor_save")
+            ) {
+                Text(if (initialItem == null) "إدراج الرسم" else "حفظ التعديل")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+fun HeaderFooterEditorDialog(
+    initial: ExamHeaderFooter,
+    onSave: (ExamHeaderFooter) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var hf by remember(initial) { mutableStateOf(initial) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل الهامشة والإطار والتوقيع", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("نمط إطار الورقة:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PageBorderStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = hf.borderStyle == style,
+                            onClick = { hf = hf.copy(borderStyle = style) },
+                            label = { Text(style.labelAr, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { hf = hf.copy(showHeader = !hf.showHeader) }
+                    ) {
+                        Checkbox(checked = hf.showHeader, onCheckedChange = { hf = hf.copy(showHeader = it) })
+                        Text("إظهار الهامشة", fontSize = 12.sp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { hf = hf.copy(showFooter = !hf.showFooter) }
+                    ) {
+                        Checkbox(checked = hf.showFooter, onCheckedChange = { hf = hf.copy(showFooter = it) })
+                        Text("إظهار التوقيع", fontSize = 12.sp)
+                    }
+                }
+
+                HorizontalDivider()
+                OutlinedTextField(
+                    value = hf.basmalah,
+                    onValueChange = { hf = hf.copy(basmalah = it) },
+                    label = { Text("البسملة أعلى الإطار") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("العمود الأيمن (الإدارة والمدرسة):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = hf.rightLine1,
+                    onValueChange = { hf = hf.copy(rightLine1 = it) },
+                    label = { Text("السطر الأول (إدارة)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.rightLine2,
+                    onValueChange = { hf = hf.copy(rightLine2 = it) },
+                    label = { Text("السطر الثاني (اسم المدرسة)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.rightLine3,
+                    onValueChange = { hf = hf.copy(rightLine3 = it) },
+                    label = { Text("السطر الثالث (الابتدائية / المتوسطة...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("الشريط الأوسط:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = hf.centerTitle,
+                    onValueChange = { hf = hf.copy(centerTitle = it) },
+                    label = { Text("عنوان الامتحان") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.centerYear,
+                    onValueChange = { hf = hf.copy(centerYear = it) },
+                    label = { Text("العام الدراسي") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("العمود الأيسر (الصف / المادة / الوقت):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = hf.leftLine1,
+                    onValueChange = { hf = hf.copy(leftLine1 = it) },
+                    label = { Text("الصف") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.leftLine2,
+                    onValueChange = { hf = hf.copy(leftLine2 = it) },
+                    label = { Text("المادة") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.leftLine3,
+                    onValueChange = { hf = hf.copy(leftLine3 = it) },
+                    label = { Text("الوقت") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                HorizontalDivider()
+                Text("التوقيع أسفل الصفحة (يمين: المعلم العضو / يسار: معلم المادة):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = hf.memberTeacherTitle,
+                    onValueChange = { hf = hf.copy(memberTeacherTitle = it) },
+                    label = { Text("عنوان اليمين (المعلم العضو)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.memberTeacherName,
+                    onValueChange = { hf = hf.copy(memberTeacherName = it) },
+                    label = { Text("اسم المعلم العضو") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.subjectTeacherTitle,
+                    onValueChange = { hf = hf.copy(subjectTeacherTitle = it) },
+                    label = { Text("عنوان اليسار (معلم المادة)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = hf.subjectTeacherName,
+                    onValueChange = { hf = hf.copy(subjectTeacherName = it) },
+                    label = { Text("اسم معلم المادة") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(hf) },
+                modifier = Modifier.testTag("header_footer_save")
+            ) { Text("حفظ الهامشة") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }
@@ -467,7 +896,7 @@ fun AboutExamAppDialog(
         title = { Text("طباعة الاسئلة الامتحانية", fontWeight = FontWeight.Bold) },
         text = {
             Text(
-                text = "محرر حر لأوراق الأسئلة الامتحانية (عربي وإنجليزي) بحجم A4 مع دعم السحب والتحريك، الكسور العمودية، الجذور، الزوايا، الصور المرنة، الطباعة المباشرة، وتصدير ملفات PDF.\n\nالإصدار: $versionName"
+                text = "محرر حر لأوراق الأسئلة الامتحانية (عربي وإنجليزي) بحجم A4 مع هامشة رسمية قابلة للتعديل، توقيع المعلم العضو ومعلم المادة، السحب والتحريك، الكسور العمودية، الجذور، الزوايا والرسومات الهندسية القابلة لتغيير الطول والتدوير، الحركات العربية الكاملة، الصور المرنة، الطباعة المباشرة، وتصدير ملفات PDF.\n\nالإصدار: $versionName"
             )
         },
         confirmButton = {

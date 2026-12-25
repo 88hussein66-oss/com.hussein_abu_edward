@@ -100,13 +100,50 @@ class ExampleRobolectricTest {
     fun `test ExamCanvasJson multi-page round-trip`() {
         val doc = com.example.canvas.ExamDocument(
             title = "اختبار الرياضيات",
+            headerFooter = com.example.canvas.ExamHeaderFooter(
+                borderStyle = com.example.canvas.PageBorderStyle.DASH_DOT,
+                rightLine2 = "مدرسة حيفا",
+                leftLine1 = "الصف: الخامس الابتدائي",
+                memberTeacherName = "الصفا ماجد",
+                subjectTeacherName = "عيسى جاسم محمد"
+            ),
             pages = listOf(
                 com.example.canvas.ExamPage(
                     items = listOf(
                         com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.TEXT, text = "س1/ جد الناتج", x = 0.1f, y = 0.1f, sizeSp = 20f, bold = true, zIndex = 1),
                         com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.FRACTION, numerator = "٣", denominator = "٤", x = 0.4f, y = 0.5f, sizeSp = 22f, zIndex = 2),
                         com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.ROOT, text = "١٤٤", rootIndex = "", rootArabicRtl = true, x = 0.3f, y = 0.65f, zIndex = 3),
-                        com.example.canvas.ExamItem(type = com.example.canvas.ExamItemType.ANGLE, text = "∠ ٤٥°", x = 0.2f, y = 0.8f, zIndex = 4)
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.ANGLE,
+                            text = "٩٠°",
+                            angleDegrees = 90f,
+                            shapeLengthFraction = 0.25f,
+                            shapeRotationDeg = 15f,
+                            shapeStrokePt = 2.2f,
+                            showAngleArc = true,
+                            showAngleLabel = true,
+                            x = 0.2f,
+                            y = 0.4f,
+                            zIndex = 4
+                        ),
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.SHAPE,
+                            shapeKind = com.example.canvas.ExamShapeKind.PARALLEL_LINES,
+                            shapeLengthFraction = 0.35f,
+                            shapeRotationDeg = 30f,
+                            shapeStrokePt = 1.8f,
+                            x = 0.45f,
+                            y = 0.35f,
+                            zIndex = 5
+                        ),
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.DIVIDER,
+                            shapeLengthFraction = 0.85f,
+                            shapeStrokePt = 1.5f,
+                            x = 0.07f,
+                            y = 0.55f,
+                            zIndex = 6
+                        )
                     )
                 ),
                 com.example.canvas.ExamPage(
@@ -120,11 +157,25 @@ class ExampleRobolectricTest {
         val raw = com.example.canvas.ExamCanvasJson.encodeDocument(doc)
         val decoded = com.example.canvas.ExamCanvasJson.decodeDocument(raw)
         assertEquals("اختبار الرياضيات", decoded?.title)
+        assertEquals("مدرسة حيفا", decoded?.headerFooter?.rightLine2)
+        assertEquals("الصفا ماجد", decoded?.headerFooter?.memberTeacherName)
+        assertEquals("عيسى جاسم محمد", decoded?.headerFooter?.subjectTeacherName)
+        assertEquals(com.example.canvas.PageBorderStyle.DASH_DOT, decoded?.headerFooter?.borderStyle)
         assertEquals(2, decoded?.pages?.size)
-        assertEquals(4, decoded?.pages?.get(0)?.items?.size)
+        assertEquals(6, decoded?.pages?.get(0)?.items?.size)
         assertEquals("٣", decoded?.pages?.get(0)?.items?.get(1)?.numerator)
         assertEquals("٤", decoded?.pages?.get(0)?.items?.get(1)?.denominator)
         assertEquals("١٤٤", decoded?.pages?.get(0)?.items?.get(2)?.text)
+        val decodedAngle = decoded?.pages?.get(0)?.items?.get(3)
+        assertEquals(90f, decodedAngle?.angleDegrees ?: 0f, 0.01f)
+        assertEquals(0.25f, decodedAngle?.shapeLengthFraction ?: 0f, 0.01f)
+        assertEquals(15f, decodedAngle?.shapeRotationDeg ?: 0f, 0.01f)
+        val decodedShape = decoded?.pages?.get(0)?.items?.get(4)
+        assertEquals(com.example.canvas.ExamShapeKind.PARALLEL_LINES, decodedShape?.shapeKind)
+        assertEquals(30f, decodedShape?.shapeRotationDeg ?: 0f, 0.01f)
+        val decodedDivider = decoded?.pages?.get(0)?.items?.get(5)
+        assertEquals(com.example.canvas.ExamItemType.DIVIDER, decodedDivider?.type)
+        assertEquals(0.85f, decodedDivider?.shapeLengthFraction ?: 0f, 0.01f)
         assertEquals(0.45f, decoded?.pages?.get(1)?.items?.get(0)?.imageWidthFraction ?: 0f, 0.01f)
         assertEquals(0.5f, decoded?.pages?.get(1)?.items?.get(0)?.imageAlpha ?: 0f, 0.01f)
     }

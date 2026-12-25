@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,7 +69,8 @@ fun ExamCanvasItemView(
     onSelect: () -> Unit,
     onDoubleTap: () -> Unit,
     onMove: (newX: Float, newY: Float) -> Unit,
-    onResizeImageDelta: (deltaWidthFraction: Float) -> Unit
+    onResizeImageDelta: (deltaWidthFraction: Float) -> Unit,
+    onResizeShapeDelta: (deltaWidthFraction: Float) -> Unit
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -157,14 +159,66 @@ fun ExamCanvasItemView(
             }
 
             ExamItemType.ANGLE -> {
-                val label = if (item.text.startsWith("∠")) item.text else "∠ ${item.text}°"
-                Text(
-                    text = label,
-                    fontFamily = CairoFontFamily,
-                    fontSize = (item.sizeSp * scale).coerceAtLeast(9f).sp,
-                    fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal,
-                    color = itemColor
-                )
+                Box {
+                    VectorAngleContent(
+                        item = item,
+                        scale = scale,
+                        color = itemColor
+                    )
+                    if (isSelected) {
+                        ResizeCornerHandle(
+                            itemId = item.id,
+                            paperWidthDpValue = paperWidthDp.value,
+                            contentDescription = "اسحب لتغيير طول الزاوية",
+                            onResizeDelta = onResizeShapeDelta,
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                }
+            }
+
+            ExamItemType.SHAPE -> {
+                Box {
+                    VectorShapeContent(
+                        item = item,
+                        scale = scale,
+                        color = itemColor
+                    )
+                    if (isSelected) {
+                        ResizeCornerHandle(
+                            itemId = item.id,
+                            paperWidthDpValue = paperWidthDp.value,
+                            contentDescription = "اسحب لتغيير حجم الرسم",
+                            onResizeDelta = onResizeShapeDelta,
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                }
+            }
+
+            ExamItemType.DIVIDER -> {
+                val widthDp = (paperWidthDp.value * item.shapeLengthFraction.coerceIn(0.10f, 0.92f)).dp
+                Box(
+                    modifier = Modifier
+                        .width(widthDp)
+                        .height((16f * scale).coerceAtLeast(12f).dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.fillMaxWidth(),
+                        thickness = (item.shapeStrokePt * scale).coerceAtLeast(1f).dp,
+                        color = itemColor
+                    )
+                    if (isSelected) {
+                        ResizeCornerHandle(
+                            itemId = item.id,
+                            paperWidthDpValue = paperWidthDp.value,
+                            contentDescription = "اسحب لتغيير طول الخط",
+                            onResizeDelta = onResizeShapeDelta,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                    }
+                }
             }
 
             ExamItemType.FRACTION -> {
@@ -238,30 +292,46 @@ private fun CanvasImageContent(
         }
 
         if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .minimumInteractiveComponentSize()
-                    .size(22.dp)
-                    .background(SelectionBlue, CircleShape)
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .pointerInput(item.id, paperWidthDpValue) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val pxPerPaper = (paperWidthDpValue * density).coerceAtLeast(1f)
-                            onResizeDelta(dragAmount.x / pxPerPaper)
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.OpenWith,
-                    contentDescription = "اسحب لتغيير حجم الصورة",
-                    tint = Color.White,
-                    modifier = Modifier.size(12.dp)
-                )
-            }
+            ResizeCornerHandle(
+                itemId = item.id,
+                paperWidthDpValue = paperWidthDpValue,
+                contentDescription = "اسحب لتغيير حجم الصورة",
+                onResizeDelta = onResizeDelta,
+                modifier = Modifier.align(Alignment.BottomEnd)
+            )
         }
+    }
+}
+
+@Composable
+private fun ResizeCornerHandle(
+    itemId: String,
+    paperWidthDpValue: Float,
+    contentDescription: String,
+    onResizeDelta: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(22.dp)
+            .background(SelectionBlue, CircleShape)
+            .border(1.5.dp, Color.White, CircleShape)
+            .pointerInput(itemId, paperWidthDpValue) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    val pxPerPaper = (paperWidthDpValue * density).coerceAtLeast(1f)
+                    onResizeDelta(dragAmount.x / pxPerPaper)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.OpenWith,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(12.dp)
+        )
     }
 }
 

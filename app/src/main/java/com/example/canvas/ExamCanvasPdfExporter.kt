@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -50,7 +51,14 @@ object ExamCanvasPdfExporter {
         documentModel.pages.forEachIndexed { pageIndex, page ->
             val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
             val pdfPage = pdf.startPage(pageInfo)
-            drawPage(pdfPage.canvas, page, baseTypeface, drawBorder)
+            drawPage(
+                canvas = pdfPage.canvas,
+                page = page,
+                headerFooter = documentModel.headerFooter,
+                isFirstPage = pageIndex == 0,
+                baseTypeface = baseTypeface,
+                drawBorder = drawBorder
+            )
             pdf.finishPage(pdfPage)
         }
 
@@ -148,21 +156,22 @@ object ExamCanvasPdfExporter {
     private fun drawPage(
         canvas: Canvas,
         page: ExamPage,
+        headerFooter: ExamHeaderFooter,
+        isFirstPage: Boolean,
         baseTypeface: Typeface,
         drawBorder: Boolean
     ) {
         // Pure white A4 background
         canvas.drawColor(Color.WHITE)
 
-        if (drawBorder) {
-            val borderPaint = Paint().apply {
-                color = Color.BLACK
-                style = Paint.Style.STROKE
-                strokeWidth = 1.4f
-                isAntiAlias = true
-            }
-            canvas.drawRect(8f, 8f, PAGE_WIDTH - 8f, PAGE_HEIGHT - 8f, borderPaint)
-        }
+        // Official outer frame, Basmalah, 3-column header with swallow-tail ribbon, and bottom signatures
+        drawOfficialFrameOverlayPdf(
+            canvas = canvas,
+            hf = headerFooter,
+            isFirstPage = isFirstPage,
+            baseTypeface = baseTypeface,
+            allowBorder = drawBorder
+        )
 
         val orderedItems = page.items.sortedBy { it.zIndex }
         for (item in orderedItems) {
@@ -177,11 +186,249 @@ object ExamCanvasPdfExporter {
             when (item.type) {
                 ExamItemType.IMAGE -> drawImageItem(canvas, item, itemX, itemY)
                 ExamItemType.TEXT -> drawTextItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.ANGLE -> drawAngleItem(canvas, item, itemX, itemY, itemColor, typeface)
+                ExamItemType.ANGLE -> drawPdfAngleItem(canvas, item, itemX, itemY, itemColor, typeface)
+                ExamItemType.SHAPE -> drawPdfShapeItem(canvas, item, itemX, itemY, itemColor)
+                ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
                 ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
                 ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)
             }
         }
+    }
+
+    private fun drawOfficialFrameOverlayPdf(
+        canvas: Canvas,
+        hf: ExamHeaderFooter,
+        isFirstPage: Boolean,
+        baseTypeface: Typeface,
+        allowBorder: Boolean
+    ) {
+        val inset = OfficialHeaderMetrics.BORDER_INSET
+        val boldTf = Typeface.create(baseTypeface, Typeface.BOLD)
+        val regularTf = Typeface.create(baseTypeface, Typeface.NORMAL)
+
+        // 1. Outer frame matching ExamCanvasHeaderFooter
+        if (allowBorder && hf.borderStyle != PageBorderStyle.NONE) {
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = if (hf.borderStyle == PageBorderStyle.DASH_DOT) 3.4f else 1.8f
+                if (hf.borderStyle == PageBorderStyle.DASH_DOT) {
+                    pathEffect = DashPathEffect(floatArrayOf(14f, 6f, 3f, 6f), 0f)
+                }
+            }
+            canvas.drawRect(inset, inset, PAGE_WIDTH - inset, PAGE_HEIGHT - inset, borderPaint)
+        }
+
+        // 2. Basmalah sitting cleanly across the top border line with white cutout
+        if (isFirstPage && hf.showHeader && hf.basmalah.isNotBlank()) {
+            val basPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 15f
+                typeface = boldTf
+                textAlign = Paint.Align.CENTER
+            }
+            val textW = basPaint.measureText(hf.basmalah)
+            val centerX = PAGE_WIDTH / 2f
+            val bgPaint = Paint().apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+            canvas.drawRect(centerX - textW / 2f - 10f, inset - 11f, centerX + textW / 2f + 10f, inset + 11f, bgPaint)
+            val fm = basPaint.fontMetrics
+            canvas.drawText(hf.basmalah, centerX, inset - (fm.ascent + fm.descent) / 2f, basPaint)
+        }
+
+        // 3. Official 3-Column Header with folded swallow-tail banner ribbon
+        if (isFirstPage && hf.showHeader) {
+            val sideInset = inset + 12f
+            val totalW = PAGE_WIDTH - sideInset * 2f
+            val leftColW = totalW * (1.05f / 3.45f)
+            val centerColW = totalW * (1.45f / 3.45f)
+            val rightColW = totalW * (0.95f / 3.45f)
+
+            val centerY = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
+
+            // Left side (صف / مادة / وقت) — matching RTL row End
+            val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 11f
+                typeface = boldTf
+                textAlign = Paint.Align.RIGHT
+            }
+            val leftAnchorX = sideInset + leftColW - 4f
+            drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint)
+
+            // Center folded swallow-tail ribbon
+            val ribbonLeft = sideInset + leftColW
+            val ribbonH = 68f
+            val ribbonTop = centerY - ribbonH / 2f
+            canvas.save()
+            canvas.translate(ribbonLeft, ribbonTop)
+            drawSwallowTailRibbonPdf(canvas, centerColW, ribbonH)
+            canvas.restore()
+
+            val ribbonTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 11.2f
+                typeface = boldTf
+                textAlign = Paint.Align.CENTER
+            }
+            val ribbonCenterX = ribbonLeft + centerColW / 2f
+            val ribbonCenterY = ribbonTop + ribbonH * 0.42f
+            canvas.drawText(hf.centerTitle, ribbonCenterX, ribbonCenterY - 4f, ribbonTitlePaint)
+            val yearPaint = Paint(ribbonTitlePaint).apply { textSize = 10.3f }
+            canvas.drawText(hf.centerYear, ribbonCenterX, ribbonCenterY + 13f, yearPaint)
+
+            // Right side (إدارة / مدرسة / الابتدائية) — matching RTL row Start
+            val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 11f
+                typeface = boldTf
+                textAlign = Paint.Align.CENTER
+            }
+            val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f
+            drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY, rightPaint)
+
+            // Double horizontal divider below header
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = 1.1f
+            }
+            val divX1 = inset + 8f
+            val divX2 = PAGE_WIDTH - inset - 8f
+            val divY = OfficialHeaderMetrics.HEADER_DIVIDER_Y
+            canvas.drawLine(divX1, divY, divX2, divY, divPaint)
+            canvas.drawLine(divX1, divY + 2.6f, divX2, divY + 2.6f, divPaint)
+        }
+
+        // 4. Bottom signature divider & editable teachers (Right: المعلم العضو, Left: معلم المادة)
+        if (hf.showFooter) {
+            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                style = Paint.Style.STROKE
+                strokeWidth = 1.2f
+            }
+            val divX1 = inset + 8f
+            val divX2 = PAGE_WIDTH - inset - 8f
+            canvas.drawLine(divX1, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divX2, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divPaint)
+
+            val footerCenterY = OfficialHeaderMetrics.FOOTER_TOP + OfficialHeaderMetrics.FOOTER_HEIGHT / 2f
+            val sidePad = inset + 18f
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 11.2f
+                typeface = boldTf
+                textAlign = Paint.Align.CENTER
+            }
+            val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 10.8f
+                typeface = regularTf
+                textAlign = Paint.Align.CENTER
+            }
+
+            // Left: معلم المادة
+            val leftSigX = sidePad + 90f
+            canvas.drawText(hf.subjectTeacherTitle, leftSigX, footerCenterY - 4f, titlePaint)
+            canvas.drawText(hf.subjectTeacherName, leftSigX, footerCenterY + 13f, namePaint)
+
+            // Right: المعلم العضو
+            val rightSigX = PAGE_WIDTH - sidePad - 90f
+            canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - 4f, titlePaint)
+            canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + 13f, namePaint)
+        }
+    }
+
+    private fun drawHeaderColumnPdf(canvas: Canvas, lines: List<String>, x: Float, centerY: Float, paint: Paint) {
+        val visible = lines.filter { it.isNotBlank() }
+        if (visible.isEmpty()) return
+        val step = 15.5f
+        val startY = centerY - ((visible.size - 1) * step) / 2f + 4f
+        visible.forEachIndexed { idx, line ->
+            canvas.drawText(line, x, startY + idx * step, paint)
+        }
+    }
+
+    private fun drawSwallowTailRibbonPdf(canvas: Canvas, w: Float, h: Float) {
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+        }
+        val whiteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        val foldFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#D1D5DB")
+            style = Paint.Style.FILL
+        }
+
+        val mainLeft = w * 0.16f
+        val mainRight = w * 0.84f
+        val mainTop = h * 0.06f
+        val mainBot = h * 0.78f
+        val tailTop = h * 0.22f
+        val tailBot = h * 0.90f
+        val tailNotch = w * 0.075f
+        val foldDrop = h * 0.12f
+
+        val leftTail = Path().apply {
+            moveTo(mainLeft + w * 0.05f, tailTop)
+            lineTo(0f, tailTop)
+            lineTo(tailNotch, (tailTop + tailBot) / 2f)
+            lineTo(0f, tailBot)
+            lineTo(mainLeft + w * 0.05f, tailBot)
+            close()
+        }
+        canvas.drawPath(leftTail, whiteFill)
+        canvas.drawPath(leftTail, strokePaint)
+
+        val rightTail = Path().apply {
+            moveTo(mainRight - w * 0.05f, tailTop)
+            lineTo(w, tailTop)
+            lineTo(w - tailNotch, (tailTop + tailBot) / 2f)
+            lineTo(w, tailBot)
+            lineTo(mainRight - w * 0.05f, tailBot)
+            close()
+        }
+        canvas.drawPath(rightTail, whiteFill)
+        canvas.drawPath(rightTail, strokePaint)
+
+        val leftFold = Path().apply {
+            moveTo(mainLeft, mainBot)
+            lineTo(mainLeft + w * 0.05f, mainBot)
+            lineTo(mainLeft + w * 0.05f, tailBot)
+            close()
+        }
+        canvas.drawPath(leftFold, foldFill)
+        canvas.drawPath(leftFold, strokePaint)
+
+        val rightFold = Path().apply {
+            moveTo(mainRight, mainBot)
+            lineTo(mainRight - w * 0.05f, mainBot)
+            lineTo(mainRight - w * 0.05f, tailBot)
+            close()
+        }
+        canvas.drawPath(rightFold, foldFill)
+        canvas.drawPath(rightFold, strokePaint)
+
+        val mainRect = Path().apply {
+            moveTo(mainLeft, mainTop)
+            lineTo(mainRight, mainTop)
+            lineTo(mainRight, mainBot)
+            lineTo(mainLeft, mainBot)
+            close()
+        }
+        canvas.drawPath(mainRect, whiteFill)
+        canvas.drawPath(mainRect, strokePaint)
+
+        val subtlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(64, 0, 0, 0)
+            strokeWidth = 0.55f
+        }
+        canvas.drawLine(mainLeft + 2f, mainTop + foldDrop * 0.1f, mainRight - 2f, mainTop + foldDrop * 0.1f, subtlePaint)
     }
 
     private fun drawImageItem(canvas: Canvas, item: ExamItem, x: Float, y: Float) {
@@ -237,22 +484,6 @@ object ExamCanvasPdfExporter {
         canvas.restore()
     }
 
-    private fun drawAngleItem(
-        canvas: Canvas,
-        item: ExamItem,
-        x: Float,
-        y: Float,
-        color: Int,
-        typeface: Typeface
-    ) {
-        val label = if (item.text.startsWith("∠")) item.text else "∠ ${item.text}°"
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            textSize = item.sizeSp.coerceIn(10f, 64f)
-            this.typeface = typeface
-        }
-        canvas.drawText(label, x, y + paint.textSize * 0.9f, paint)
-    }
 
     private fun drawFractionItem(
         canvas: Canvas,

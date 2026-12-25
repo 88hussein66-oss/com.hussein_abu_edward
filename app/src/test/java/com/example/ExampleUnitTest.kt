@@ -93,9 +93,14 @@ class ExampleUnitTest {
     @Test
     fun testExamCanvasStarterAndDirection() {
         val starter = com.example.canvas.ExamCanvasDefaults.defaultStarterItems()
-        assertEquals(4, starter.size)
-        assertTrue(starter[0].text.contains("بسم الله"))
-        assertTrue(starter[1].text.contains("نصف السنة"))
+        assertTrue(starter.isEmpty())
+        val hf = com.example.canvas.ExamHeaderFooter()
+        assertTrue(hf.basmalah.contains("بسم الله"))
+        assertTrue(hf.centerTitle.contains("نصف السنة"))
+        assertTrue(hf.memberTeacherTitle.contains("المعلم العضو"))
+        assertTrue(hf.subjectTeacherTitle.contains("معلم المادة"))
+        assertEquals(com.example.canvas.PageBorderStyle.DASH_DOT, hf.borderStyle)
+        assertEquals(8, com.example.canvas.ExamShapeKind.entries.size)
         assertTrue(com.example.canvas.ExamCanvasDefaults.hasArabic("س1/ أجب عن الأسئلة"))
         assertFalse(com.example.canvas.ExamCanvasDefaults.hasArabic("Q1/ Answer the following"))
     }
