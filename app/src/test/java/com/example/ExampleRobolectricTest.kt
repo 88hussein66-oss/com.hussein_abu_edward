@@ -179,4 +179,53 @@ class ExampleRobolectricTest {
         assertEquals(0.45f, decoded?.pages?.get(1)?.items?.get(0)?.imageWidthFraction ?: 0f, 0.01f)
         assertEquals(0.5f, decoded?.pages?.get(1)?.items?.get(0)?.imageAlpha ?: 0f, 0.01f)
     }
+
+    @Test
+    fun `test GeminiVoiceCommandService structured JSON parsing`() {
+        val blankSquareJson = """{"action":"SHAPE","shapeKind":"SQUARE","label":"","showLabel":false,"formattedText":"مربع بدون رقم"}"""
+        val blankSquareCmd = com.example.canvas.GeminiVoiceCommandService.parseStructuredJson(
+            rawJson = blankSquareJson,
+            fallbackRawTranscript = "مربع بدون رقم",
+            englishDigits = false
+        )
+        assertTrue(blankSquareCmd is com.example.canvas.VoiceCanvasCommand.InsertShape)
+        blankSquareCmd as com.example.canvas.VoiceCanvasCommand.InsertShape
+        assertEquals(com.example.canvas.ExamShapeKind.SQUARE, blankSquareCmd.kind)
+        assertFalse(blankSquareCmd.showLabel)
+        assertEquals("", blankSquareCmd.label)
+
+        val numberedSquareJson = """{"action":"SHAPE","shapeKind":"SQUARE","label":"5 سم","showLabel":true,"formattedText":"مربع ٥ سم"}"""
+        val numberedSquareCmd = com.example.canvas.GeminiVoiceCommandService.parseStructuredJson(
+            rawJson = numberedSquareJson,
+            fallbackRawTranscript = "مربع ٥ سم",
+            englishDigits = false
+        )
+        assertTrue(numberedSquareCmd is com.example.canvas.VoiceCanvasCommand.InsertShape)
+        numberedSquareCmd as com.example.canvas.VoiceCanvasCommand.InsertShape
+        assertEquals(com.example.canvas.ExamShapeKind.SQUARE, numberedSquareCmd.kind)
+        assertTrue(numberedSquareCmd.showLabel)
+        assertEquals("٥ سم", numberedSquareCmd.label)
+
+        val angleJson = """{"action":"ANGLE","angleDegrees":45,"label":"45°","showLabel":true,"formattedText":"زاوية ٤٥"}"""
+        val angleCmd = com.example.canvas.GeminiVoiceCommandService.parseStructuredJson(
+            rawJson = angleJson,
+            fallbackRawTranscript = "زاوية ٤٥",
+            englishDigits = false
+        )
+        assertTrue(angleCmd is com.example.canvas.VoiceCanvasCommand.InsertAngle)
+        angleCmd as com.example.canvas.VoiceCanvasCommand.InsertAngle
+        assertEquals(45f, angleCmd.degrees, 0.01f)
+        assertTrue(angleCmd.showLabel)
+        assertEquals("٤٥°", angleCmd.label)
+
+        val textJson = """{"action":"TEXT","formattedText":"العلم\u064F نورٌ، أليس كذلك؟"}"""
+        val textCmd = com.example.canvas.GeminiVoiceCommandService.parseStructuredJson(
+            rawJson = textJson,
+            fallbackRawTranscript = "العلم ضمة نور فاصلة أليس كذلك علامة استفهام",
+            englishDigits = false,
+            forceTextOnly = true
+        )
+        assertTrue(textCmd is com.example.canvas.VoiceCanvasCommand.InsertText)
+        assertEquals("العلم\u064F نورٌ، أليس كذلك؟", (textCmd as com.example.canvas.VoiceCanvasCommand.InsertText).text)
+    }
 }

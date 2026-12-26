@@ -21,6 +21,7 @@ enum class ExamShapeKind(val labelAr: String) {
     PERPENDICULAR_LINES("متعامدان"),
     INTERSECTING_LINES("متقاطعان"),
     TRIANGLE("مثلث"),
+    SQUARE("مربع"),
     RECTANGLE("مستطيل"),
     CIRCLE("دائرة")
 }

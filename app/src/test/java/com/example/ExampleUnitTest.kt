@@ -100,7 +100,7 @@ class ExampleUnitTest {
         assertTrue(hf.memberTeacherTitle.contains("المعلم العضو"))
         assertTrue(hf.subjectTeacherTitle.contains("معلم المادة"))
         assertEquals(com.example.canvas.PageBorderStyle.DASH_DOT, hf.borderStyle)
-        assertEquals(8, com.example.canvas.ExamShapeKind.entries.size)
+        assertEquals(9, com.example.canvas.ExamShapeKind.entries.size)
         assertTrue(com.example.canvas.ExamCanvasDefaults.hasArabic("س1/ أجب عن الأسئلة"))
         assertFalse(com.example.canvas.ExamCanvasDefaults.hasArabic("Q1/ Answer the following"))
     }
@@ -168,5 +168,33 @@ class ExampleUnitTest {
 
         val plain = com.example.canvas.VoiceExamCommandParser.parse("س1: أجب عن جميع الأسئلة الآتية")
         assertTrue(plain is com.example.canvas.VoiceCanvasCommand.InsertText)
+    }
+
+    @Test
+    fun testSquareBlankOptionAndSpokenPunctuationDiacritics() {
+        val squareWithNum = com.example.canvas.VoiceExamCommandParser.parse("مربع 5 سم", englishDigits = false)
+        assertTrue(squareWithNum is com.example.canvas.VoiceCanvasCommand.InsertShape)
+        squareWithNum as com.example.canvas.VoiceCanvasCommand.InsertShape
+        assertEquals(com.example.canvas.ExamShapeKind.SQUARE, squareWithNum.kind)
+        assertTrue(squareWithNum.showLabel)
+        assertEquals("٥ سم", squareWithNum.label)
+
+        val squareBlank = com.example.canvas.VoiceExamCommandParser.parse("ارسم مربع بدون رقم", englishDigits = false)
+        assertTrue(squareBlank is com.example.canvas.VoiceCanvasCommand.InsertShape)
+        squareBlank as com.example.canvas.VoiceCanvasCommand.InsertShape
+        assertEquals(com.example.canvas.ExamShapeKind.SQUARE, squareBlank.kind)
+        assertFalse(squareBlank.showLabel)
+        assertEquals("", squareBlank.label)
+
+        val marked = com.example.canvas.VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(
+            "العلم فتحة نور فاصلة والتعلم ضمة حياة فاصلة منقوطة فاجتهد سكون علامة استفهام"
+        )
+        assertEquals("العلم\u064E نور، والتعلم\u064F حياة؛ فاجتهد\u0652؟", marked)
+
+        val shaddaFatha = com.example.canvas.VoiceExamCommandParser.applySpokenPunctuationAndDiacritics("إن شدة وفتحة العلم")
+        assertEquals("إن\u0651\u064E العلم", shaddaFatha)
+
+        val standaloneComma = com.example.canvas.VoiceExamCommandParser.applySpokenPunctuationAndDiacritics("فاصلة")
+        assertEquals("،", standaloneComma)
     }
 }

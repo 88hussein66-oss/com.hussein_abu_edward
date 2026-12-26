@@ -70,6 +70,7 @@ import kotlin.math.roundToInt
 fun TextEditorDialog(
     initialText: String,
     isNew: Boolean,
+    englishDigits: Boolean = false,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -79,13 +80,20 @@ fun TextEditorDialog(
 
     if (showVoiceDictation) {
         SmartVoiceDialog(
-            englishDigits = false,
+            englishDigits = englishDigits,
             textOnlyMode = true,
             onExecuteCommand = { },
             onInsertRawText = { spoken ->
-                val clean = spoken.trim()
+                val clean = VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(spoken)
                 if (clean.isNotEmpty()) {
-                    text = if (text.isBlank()) clean else "$text $clean"
+                    val first = clean.first()
+                    val attachDirectly = VoiceExamCommandParser.isCombiningDiacritic(first) ||
+                        VoiceExamCommandParser.isTrailingPunctuation(first)
+                    text = when {
+                        text.isBlank() -> clean
+                        attachDirectly -> "${text.trimEnd()}$clean"
+                        else -> "$text $clean"
+                    }
                 }
             },
             onDismiss = { showVoiceDictation = false }
@@ -333,7 +341,12 @@ fun AngleEditorDialog(
                     }
                 }
 
-                // Quick label options including blank angle ("بدون رقم") and symbols ("س°", "ص°", "؟")
+                // Clear choice: مع رقم vs بدون رقم + quick symbols
+                val currentDegreeLabel = if (englishDigits) {
+                    "${degrees.roundToInt()}°"
+                } else {
+                    ArabicAndMathSymbols.toArabicNumerals("${degrees.roundToInt()}°")
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -341,14 +354,23 @@ fun AngleEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        selected = !showLabel || label.isBlank(),
+                        selected = showLabel,
                         onClick = {
-                            showLabel = false
-                            label = ""
+                            showLabel = true
+                            if (label.isBlank()) {
+                                label = currentDegreeLabel
+                            }
                         },
-                        label = { Text("بدون رقم", fontSize = 12.sp) }
+                        label = { Text("مع رقم", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("angle_with_number_chip")
                     )
-                    listOf("س°", "ص°", "؟", if (englishDigits) "${degrees.roundToInt()}°" else ArabicAndMathSymbols.toArabicNumerals("${degrees.roundToInt()}°")).forEach { quickLabel ->
+                    FilterChip(
+                        selected = !showLabel,
+                        onClick = { showLabel = false },
+                        label = { Text("بدون رقم", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("angle_without_number_chip")
+                    )
+                    listOf("س°", "ص°", "؟", currentDegreeLabel).forEach { quickLabel ->
                         FilterChip(
                             selected = showLabel && label == quickLabel,
                             onClick = {
@@ -367,7 +389,7 @@ fun AngleEditorDialog(
                         degrees = it
                         // Only auto-update numeric degree labels; preserve blank or custom labels like "س°"
                         val isPureNumberLabel = Regex("^[\\d٠-٩]+°$").matches(label.trim())
-                        if (showLabel && isPureNumberLabel) {
+                        if (isPureNumberLabel) {
                             val formatted = "${it.roundToInt()}°"
                             label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
                         }
@@ -381,8 +403,9 @@ fun AngleEditorDialog(
                         label = it
                         showLabel = it.isNotBlank()
                     },
-                    label = { Text("الكتابة داخل الزاوية (اتركه فارغاً لزاوية بدون رقم)") },
+                    label = { Text("الكتابة داخل الزاوية (اختياري)") },
                     singleLine = true,
+                    enabled = showLabel,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -450,9 +473,11 @@ fun AngleEditorDialog(
 @Composable
 fun ShapeEditorDialog(
     initialItem: ExamItem?,
+    englishDigits: Boolean = false,
     onSave: (
         kind: ExamShapeKind,
         label: String,
+        showLabel: Boolean,
         sizeSp: Float,
         bold: Boolean,
         lengthFraction: Float,
@@ -463,13 +488,24 @@ fun ShapeEditorDialog(
 ) {
     var kind by remember(initialItem?.id) { mutableStateOf(initialItem?.shapeKind ?: ExamShapeKind.TRIANGLE) }
     var label by remember(initialItem?.id) { mutableStateOf(initialItem?.text ?: "") }
+    var showLabel by remember(initialItem?.id) {
+        mutableStateOf(
+            if (initialItem != null) initialItem.showAngleLabel && initialItem.text.isNotBlank() else false
+        )
+    }
     var sizeSp by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.sizeSp ?: 16f) }
     var bold by remember(initialItem?.id) { mutableStateOf(initialItem?.bold ?: false) }
     var lengthFrac by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeLengthFraction ?: 0.24f) }
     var rotationDeg by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeRotationDeg ?: 0f) }
     var strokePt by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeStrokePt ?: 1.8f) }
 
-    val previewItem = remember(kind, label, sizeSp, bold, lengthFrac, rotationDeg, strokePt) {
+    val quickLabels = remember(englishDigits) {
+        val cm5 = if (englishDigits) "5 سم" else "٥ سم"
+        val cm10 = if (englishDigits) "10 سم" else "١٠ سم"
+        listOf("س", cm5, cm10, "أ ب ج", "؟")
+    }
+
+    val previewItem = remember(kind, label, showLabel, sizeSp, bold, lengthFrac, rotationDeg, strokePt) {
         ExamItem(
             type = ExamItemType.SHAPE,
             text = label,
@@ -478,7 +514,8 @@ fun ShapeEditorDialog(
             shapeKind = kind,
             shapeLengthFraction = lengthFrac.coerceAtMost(0.28f),
             shapeRotationDeg = rotationDeg,
-            shapeStrokePt = strokePt
+            shapeStrokePt = strokePt,
+            showAngleLabel = showLabel
         )
     }
 
@@ -518,15 +555,55 @@ fun ShapeEditorDialog(
                     }
                 }
 
+                Text("الكتابة / القياس مع الشكل:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = !showLabel,
+                        onClick = { showLabel = false },
+                        label = { Text("بدون رقم", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("shape_without_number_chip")
+                    )
+                    FilterChip(
+                        selected = showLabel,
+                        onClick = {
+                            showLabel = true
+                            if (label.isBlank()) {
+                                label = quickLabels.first()
+                            }
+                        },
+                        label = { Text("مع رقم / نص", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("shape_with_number_chip")
+                    )
+                    quickLabels.forEach { preset ->
+                        FilterChip(
+                            selected = showLabel && label == preset,
+                            onClick = {
+                                showLabel = true
+                                label = preset
+                            },
+                            label = { Text(preset, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = label,
-                    onValueChange = { label = it },
-                    label = { Text("نص داخل أو أسفل الشكل (اختياري، مثل: أ ب ج)") },
+                    onValueChange = {
+                        label = it
+                        showLabel = it.isNotBlank()
+                    },
+                    label = { Text("رقم أو نص داخل / أسفل الشكل") },
                     singleLine = true,
+                    enabled = showLabel,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (label.isNotBlank()) {
+                if (showLabel && label.isNotBlank()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -574,7 +651,7 @@ fun ShapeEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(kind, label, sizeSp, bold, lengthFrac, rotationDeg, strokePt) },
+                onClick = { onSave(kind, label, showLabel, sizeSp, bold, lengthFrac, rotationDeg, strokePt) },
                 modifier = Modifier.testTag("shape_editor_save")
             ) {
                 Text(if (initialItem == null) "إدراج الرسم" else "حفظ التعديل")

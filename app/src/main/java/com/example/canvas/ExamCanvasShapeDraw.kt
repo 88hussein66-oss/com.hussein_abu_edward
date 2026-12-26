@@ -49,13 +49,15 @@ object VectorGeometryMetrics {
             ExamShapeKind.PARALLEL_LINES -> (w * 0.56f).coerceAtLeast(48f)
             ExamShapeKind.PERPENDICULAR_LINES, ExamShapeKind.INTERSECTING_LINES -> (w * 0.76f).coerceAtLeast(56f)
             ExamShapeKind.TRIANGLE -> (w * 0.86f).coerceAtLeast(56f)
+            ExamShapeKind.SQUARE -> w.coerceAtLeast(48f)
             ExamShapeKind.RECTANGLE -> (w * 0.64f).coerceAtLeast(46f)
             ExamShapeKind.CIRCLE -> w.coerceAtLeast(48f)
         }
-        val extraLabelH = if (item.text.isNotBlank() && isOpenShape(item.shapeKind)) 22f else 0f
+        val extraLabelH = if (item.showAngleLabel && item.text.isNotBlank() && isOpenShape(item.shapeKind)) 22f else 0f
         val bound = maxOf(w, h) * 1.12f
         return when (item.shapeKind) {
             ExamShapeKind.CIRCLE,
+            ExamShapeKind.SQUARE,
             ExamShapeKind.TRIANGLE,
             ExamShapeKind.PERPENDICULAR_LINES,
             ExamShapeKind.INTERSECTING_LINES -> bound to (bound + extraLabelH)
@@ -74,6 +76,7 @@ object VectorGeometryMetrics {
         ExamShapeKind.PERPENDICULAR_LINES,
         ExamShapeKind.INTERSECTING_LINES -> true
         ExamShapeKind.TRIANGLE,
+        ExamShapeKind.SQUARE,
         ExamShapeKind.RECTANGLE,
         ExamShapeKind.CIRCLE -> false
     }
@@ -200,7 +203,13 @@ fun VectorShapeContent(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val (boxWpt, boxHpt) = remember(item.shapeKind, item.shapeLengthFraction, item.shapeRotationDeg, item.text) {
+    val (boxWpt, boxHpt) = remember(
+        item.shapeKind,
+        item.shapeLengthFraction,
+        item.shapeRotationDeg,
+        item.text,
+        item.showAngleLabel
+    ) {
         VectorGeometryMetrics.shapeBoxSizePt(item)
     }
     val typeface = remember(context) {
@@ -215,7 +224,7 @@ fun VectorShapeContent(
         val pxPerPt = (scale * density.density).coerceAtLeast(0.4f)
         val strokeW = (item.shapeStrokePt.coerceIn(0.8f, 5.0f) * pxPerPt).coerceAtLeast(1.1f)
         val lenPx = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W) * pxPerPt
-        val label = item.text.trim()
+        val label = if (item.showAngleLabel) item.text.trim() else ""
         val extraLabelPx = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f * pxPerPt else 0f
         val shapeAreaH = (size.height - extraLabelPx).coerceAtLeast(24f)
         val maxSpan = min(size.width, shapeAreaH) * 0.90f
@@ -247,7 +256,7 @@ fun VectorShapeContent(
             val fm = textPaint.fontMetrics
             val ly = when (item.shapeKind) {
                 ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
-                ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
+                ExamShapeKind.SQUARE, ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
                 else -> shapeAreaH + extraLabelPx * 0.48f
             }
             drawContext.canvas.nativeCanvas.drawText(label, size.width / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)
@@ -358,6 +367,11 @@ fun drawShapeOnAndroidCanvas(
                 close()
             }
             canvas.drawPath(path, paint)
+        }
+
+        ExamShapeKind.SQUARE -> {
+            val s = span * 0.78f
+            canvas.drawRect(-s / 2f, -s / 2f, s / 2f, s / 2f, paint)
         }
 
         ExamShapeKind.RECTANGLE -> {
@@ -473,7 +487,7 @@ fun drawPdfShapeItem(
 ) {
     val (boxW, boxH) = VectorGeometryMetrics.shapeBoxSizePt(item)
     val lenPt = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W)
-    val label = item.text.trim()
+    val label = if (item.showAngleLabel) item.text.trim() else ""
     val extraLabelPt = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f else 0f
     val shapeAreaH = (boxH - extraLabelPt).coerceAtLeast(24f)
     val maxSpan = min(boxW, shapeAreaH) * 0.90f
@@ -505,7 +519,7 @@ fun drawPdfShapeItem(
         val fm = textPaint.fontMetrics
         val ly = when (item.shapeKind) {
             ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
-            ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
+            ExamShapeKind.SQUARE, ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
             else -> y + shapeAreaH + extraLabelPt * 0.48f
         }
         canvas.drawText(label, x + boxW / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)

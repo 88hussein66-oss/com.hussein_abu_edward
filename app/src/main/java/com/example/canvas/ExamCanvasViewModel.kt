@@ -239,7 +239,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         bold: Boolean,
         lengthFraction: Float,
         rotationDeg: Float,
-        strokePt: Float
+        strokePt: Float,
+        showLabel: Boolean = label.isNotBlank()
     ) {
         val cleanLabel = label.trim()
         val clampedSize = sizeSp.coerceIn(10f, 34f)
@@ -258,7 +259,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                             shapeKind = kind,
                             shapeLengthFraction = clampedLen,
                             shapeRotationDeg = clampedRot,
-                            shapeStrokePt = clampedStroke
+                            shapeStrokePt = clampedStroke,
+                            showAngleLabel = showLabel
                         )
                     } else it
                 }
@@ -274,6 +276,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 shapeLengthFraction = clampedLen,
                 shapeRotationDeg = clampedRot,
                 shapeStrokePt = clampedStroke,
+                showAngleLabel = showLabel,
                 x = 0.26f,
                 y = 0.42f,
                 zIndex = nextMaxZ(items)
@@ -310,7 +313,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                     bold = false,
                     lengthFraction = 0.24f,
                     rotationDeg = 0f,
-                    strokePt = 1.8f
+                    strokePt = 1.8f,
+                    showLabel = command.showLabel
                 )
             }
             is VoiceCanvasCommand.InsertRoot -> {

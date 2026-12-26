@@ -30,12 +30,15 @@ import com.example.ui.components.InAppUpdateDialog
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
+import com.example.util.configureAppCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure App Check with launch intent before any UI or Firebase operations
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme(darkTheme = false) {

@@ -165,6 +165,7 @@ fun ExamCanvasScreen(
             TextEditorDialog(
                 initialText = dialog.text,
                 isNew = dialog.isNew,
+                englishDigits = state.englishDigits,
                 onSave = { updated ->
                     viewModel.updateTextItem(dialog.itemId, updated)
                     activeDialog = null
@@ -209,7 +210,8 @@ fun ExamCanvasScreen(
         is ActiveCanvasDialog.EditShape -> {
             ShapeEditorDialog(
                 initialItem = dialog.item,
-                onSave = { kind, label, sizeSp, bold, lenFrac, rotDeg, strokePt ->
+                englishDigits = state.englishDigits,
+                onSave = { kind, label, showLabel, sizeSp, bold, lenFrac, rotDeg, strokePt ->
                     viewModel.addOrUpdateShape(
                         existingId = dialog.item?.id,
                         kind = kind,
@@ -218,7 +220,8 @@ fun ExamCanvasScreen(
                         bold = bold,
                         lengthFraction = lenFrac,
                         rotationDeg = rotDeg,
-                        strokePt = strokePt
+                        strokePt = strokePt,
+                        showLabel = showLabel
                     )
                     activeDialog = null
                 },

@@ -28,12 +28,13 @@ sealed class VoiceCanvasCommand {
 
     data class InsertShape(
         val kind: ExamShapeKind,
-        val label: String
+        val label: String,
+        val showLabel: Boolean = label.isNotBlank()
     ) : VoiceCanvasCommand() {
-        override fun summaryAr(): String = if (label.isNotBlank()) {
+        override fun summaryAr(): String = if (showLabel && label.isNotBlank()) {
             "إدراج ${kind.labelAr}: $label"
         } else {
-            "إدراج ${kind.labelAr}"
+            "إدراج ${kind.labelAr} (بدون رقم)"
         }
     }
 
@@ -121,6 +122,104 @@ object VoiceExamCommandParser {
         listOf("عشر") to (1 to 10)
     )
 
+    private val spokenMultiWordMarks = listOf(
+        listOf("شدة مع فتحة", "شده مع فتحه", "شدة وفتحة", "شده وفتحه", "شدة و فتحة", "شده و فتحه") to "\u0651\u064E",
+        listOf("شدة مع ضمة", "شده مع ضمه", "شدة وضمة", "شده وضمه", "شدة و ضمة", "شده و ضمه") to "\u0651\u064F",
+        listOf("شدة مع كسرة", "شده مع كسره", "شدة وكسرة", "شده وكسره", "شدة و كسرة", "شده و كسره") to "\u0651\u0650",
+        listOf("شدة مع تنوين فتح", "شده مع تنوين فتح", "شدة وتنوين فتح") to "\u0651\u064B",
+        listOf("شدة مع تنوين ضم", "شده مع تنوين ضم", "شدة وتنوين ضم") to "\u0651\u064C",
+        listOf("شدة مع تنوين كسر", "شده مع تنوين كسر", "شدة وتنوين كسر") to "\u0651\u064D",
+        listOf("تنوين بالفتح", "تنوين الفتح", "تنوين فتح", "فتحتين", "فتحتان") to "\u064B",
+        listOf("تنوين بالضم", "تنوين الضم", "تنوين ضم", "ضمتين", "ضمتان") to "\u064C",
+        listOf("تنوين بالكسر", "تنوين الكسر", "تنوين كسر", "كسرتين", "كسرتان") to "\u064D",
+        listOf("ألف خنجرية", "الف خنجرية", "الف خنجريه", "ألف صغيرة", "الف صغيره") to "\u0670",
+        listOf("فاصلة منقوطة", "فاصله منقوطه", "فارزة منقوطة", "فارزه منقوطه", "الفاصلة المنقوطة", "الفارزة المنقوطة") to "؛",
+        listOf("علامة استفهام", "علامه استفهام", "إشارة استفهام", "اشارة استفهام") to "؟",
+        listOf("نقطتان رأسيتان", "نقطتين رأسيتين", "نقطتان راسيتان", "نقطتين فوق بعض") to ":",
+        listOf("علامة تعجب", "علامه تعجب", "إشارة تعجب", "اشارة تعجب") to "!",
+        listOf("قوس مفتوح", "افتح قوس", "إفتح قوس") to "(",
+        listOf("قوس مغلق", "أغلق قوس", "اغلق قوس", "سكر قوس", "سد قوس") to ")"
+    )
+
+    private val spokenSingleWordMarks = listOf(
+        listOf("الفاصلة", "الفارزة", "فاصلة", "فاصله", "فارزة", "فارزه") to "،",
+        listOf("نقطتان", "نقطتين") to ":",
+        listOf("نقطة", "نقطه") to ".",
+        listOf("فتحة", "فتحه") to "\u064E",
+        listOf("ضمة", "ضمه") to "\u064F",
+        listOf("كسرة", "كسره") to "\u0650",
+        listOf("سكون") to "\u0652",
+        listOf("شدة", "شده") to "\u0651",
+        listOf("مدة", "مده") to "\u0653"
+    )
+
+    private val noNumberAliases = listOf(
+        "بدون رقم", "من غير رقم", "بلا رقم", "بدون قياس",
+        "بدون كتابة", "بدون كتابه", "بدون نص",
+        "فارغ", "فارغة", "فارغه", "فاضي", "فاضية", "فاضيه"
+    )
+
+    /**
+     * Converts spoken Arabic punctuation and diacritics into real Unicode marks
+     * attached directly to the preceding word/letter (no stray leading spaces).
+     */
+    fun applySpokenPunctuationAndDiacritics(rawInput: String): String {
+        if (rawInput.isBlank()) return rawInput
+        var result = rawInput.trim()
+
+        // Strip leading command verb only when the entire utterance is a single spoken mark
+        val singleCheck = stripLeadingCommandWord(normalizeArabic(result))
+        val isStandaloneMark = spokenMultiWordMarks.any { (aliases, _) ->
+            aliases.any { normalizeArabic(it) == singleCheck }
+        } || spokenSingleWordMarks.any { (aliases, _) ->
+            aliases.any { normalizeArabic(it) == singleCheck }
+        }
+        if (isStandaloneMark) {
+            for (word in leadingCommandWords) {
+                val pattern = Regex("""^${Regex.escape(word)}\s+""")
+                if (pattern.containsMatchIn(result)) {
+                    result = pattern.replaceFirst(result, "")
+                    break
+                }
+            }
+        }
+
+        // 1. Replace multi-word phrases first so e.g. "فاصلة منقوطة" beats "فاصلة"
+        for ((aliases, mark) in spokenMultiWordMarks) {
+            for (alias in aliases) {
+                val regex = Regex("""(?<!\S)${Regex.escape(alias)}(?!\S)""")
+                result = regex.replace(result, mark)
+            }
+        }
+
+        // 2. Replace standalone single-word marks
+        for ((aliases, mark) in spokenSingleWordMarks) {
+            for (alias in aliases) {
+                val regex = Regex("""(?<!\S)${Regex.escape(alias)}(?!\S)""")
+                result = regex.replace(result, mark)
+            }
+        }
+
+        // 3. Remove spaces immediately before combining Arabic diacritics and punctuation
+        result = result
+            .replace(Regex("""\s+([\u064B-\u0653\u0670])"""), "$1")
+            .replace(Regex("""\s+([،؛؟.:!)])"""), "$1")
+            .replace(Regex("""\(\s+"""), "(")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
+
+        return result
+    }
+
+    fun isCombiningDiacritic(ch: Char): Boolean {
+        val code = ch.code
+        return code in 0x064B..0x065F || code == 0x0670
+    }
+
+    fun isTrailingPunctuation(ch: Char): Boolean {
+        return ch in listOf('،', '؛', '؟', '.', ':', '!', ')')
+    }
+
     fun parse(rawInput: String, englishDigits: Boolean = false): VoiceCanvasCommand {
         val raw = rawInput.trim()
         if (raw.isEmpty()) return VoiceCanvasCommand.InsertText("")
@@ -142,11 +241,11 @@ object VoiceExamCommandParser {
         // 4. Angle (supports both numbered and blank "بدون رقم")
         parseAngle(stripped, normalized, englishDigits)?.let { return it }
 
-        // 5. Geometric shape (supports optional spoken label e.g. "مثلث أ ب ج")
-        parseShape(stripped, raw)?.let { return it }
+        // 5. Geometric shape (supports optional spoken label AND explicit "بدون رقم")
+        parseShape(stripped, raw, englishDigits)?.let { return it }
 
-        // 6. Regular dictated question text (preserve original spoken punctuation/diacritics)
-        return VoiceCanvasCommand.InsertText(raw)
+        // 6. Regular dictated question text (convert spoken punctuation & diacritics into real marks)
+        return VoiceCanvasCommand.InsertText(applySpokenPunctuationAndDiacritics(raw))
     }
 
     private fun isDividerCommand(stripped: String, normalized: String): Boolean {
@@ -302,7 +401,11 @@ object VoiceExamCommandParser {
         }
     }
 
-    private fun parseShape(stripped: String, raw: String): VoiceCanvasCommand.InsertShape? {
+    private fun parseShape(
+        stripped: String,
+        raw: String,
+        englishDigits: Boolean
+    ): VoiceCanvasCommand.InsertShape? {
         val entries = listOf(
             ExamShapeKind.PARALLEL_LINES to listOf("مستقيمين متوازيين", "مستقيمان متوازيان", "خطين متوازيين", "متوازيان", "متوازيين", "توازي"),
             ExamShapeKind.PERPENDICULAR_LINES to listOf("مستقيمين متعامدين", "مستقيمان متعامدان", "خطين متعامدين", "متعامدان", "متعامدين", "تعامد"),
@@ -310,9 +413,13 @@ object VoiceExamCommandParser {
             ExamShapeKind.RAY to listOf("شعاع", "نصف مستقيم"),
             ExamShapeKind.LINE to listOf("خط مستقيم", "مستقيم", "قطعه مستقيمه", "قطعة مستقيمة"),
             ExamShapeKind.TRIANGLE to listOf("مثلث"),
-            ExamShapeKind.RECTANGLE to listOf("مستطيل", "مربع"),
+            ExamShapeKind.SQUARE to listOf("مربع"),
+            ExamShapeKind.RECTANGLE to listOf("مستطيل"),
             ExamShapeKind.CIRCLE to listOf("دايره", "دائرة", "دائره")
         )
+
+        val normRaw = normalizeArabic(raw)
+        val noNumberRequested = noNumberAliases.any { normRaw.contains(normalizeArabic(it)) }
 
         // Only treat as a shape command if it starts with a shape keyword (after stripping command verb)
         // or is very short, so long dictated sentences mentioning a triangle aren't swallowed!
@@ -321,14 +428,30 @@ object VoiceExamCommandParser {
             for (alias in aliases) {
                 val normAlias = normalizeArabic(alias)
                 if (stripped == normAlias ||
-                    (stripped.startsWith("$normAlias ") && wordCount <= 5)
+                    (stripped.startsWith("$normAlias ") && wordCount <= 6)
                 ) {
-                    val remainder = raw.trim()
+                    if (noNumberRequested) {
+                        return VoiceCanvasCommand.InsertShape(
+                            kind = kind,
+                            label = "",
+                            showLabel = false
+                        )
+                    }
+                    val remainderRaw = raw.trim()
                         .replaceFirst(Regex("""^(${leadingCommandWords.joinToString("|")})\s+"""), "")
                         .replaceFirst(Regex("""^${Regex.escape(alias)}\s*""", RegexOption.IGNORE_CASE), "")
-                        .replaceFirst(Regex("""^(باسم|مكتوب\s+عليه|اكتب\s+عليه|تسميه|تسمية)\s+"""), "")
+                        .replaceFirst(Regex("""^(باسم|مكتوب\s+عليه|اكتب\s+عليه|تسميه|تسمية|طوله|طول\s+ضلعه|قياسه|قياس)\s+"""), "")
                         .trim()
-                    return VoiceCanvasCommand.InsertShape(kind = kind, label = remainder)
+                    val formattedRemainder = if (remainderRaw.isNotEmpty()) {
+                        formatDigits(applySpokenPunctuationAndDiacritics(remainderRaw), englishDigits)
+                    } else {
+                        ""
+                    }
+                    return VoiceCanvasCommand.InsertShape(
+                        kind = kind,
+                        label = formattedRemainder,
+                        showLabel = formattedRemainder.isNotEmpty()
+                    )
                 }
             }
         }

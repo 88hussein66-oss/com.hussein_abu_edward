@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,16 +71,20 @@ import androidx.core.content.ContextCompat
 import com.example.util.VoiceLanguage
 import com.example.util.VoiceRecognitionMode
 import com.example.util.VoiceTypingManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val voiceCommandExamples = listOf(
-    "كسر ثلاثة على خمسة",
-    "زاوية ٦٠",
-    "زاوية قائمة بدون رقم",
-    "زاوية س",
+    "مربع بدون رقم",
+    "مربع ٥ سم",
     "مثلث أ ب ج",
-    "دائرة",
-    "مستقيمان متوازيان",
+    "زاوية ٤٥",
+    "زاوية قائمة بدون رقم",
+    "كسر ثلاثة على خمسة",
     "جذر ١٤٤",
+    "فاصلة",
+    "فتحة",
+    "مستقيمان متوازيان",
     "خط فاصل"
 )
 
@@ -91,6 +97,7 @@ fun SmartVoiceDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val voiceManager = remember(context) { VoiceTypingManager(context.applicationContext) }
     val voiceState by voiceManager.state.collectAsState()
 
@@ -104,11 +111,66 @@ fun SmartVoiceDialog(
     }
 
     var recognizedAccumulator by remember { mutableStateOf("") }
+    var useGeminiAi by remember { mutableStateOf(voiceManager.isNetworkConnected()) }
+    var isAnalyzingWithAi by remember { mutableStateOf(false) }
+    var aiErrorMessage by remember { mutableStateOf<String?>(null) }
+    var aiResultCommand by remember { mutableStateOf<VoiceCanvasCommand?>(null) }
+    var aiFormattedText by remember { mutableStateOf<String?>(null) }
+    var aiJob by remember { mutableStateOf<Job?>(null) }
+
+    fun cancelAiJob() {
+        aiJob?.cancel()
+        aiJob = null
+        isAnalyzingWithAi = false
+    }
+
+    fun triggerGeminiAnalysis(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isEmpty()) return
+        if (!voiceManager.isNetworkConnected()) {
+            aiErrorMessage = "لا يوجد اتصال بالإنترنت لتحليل Gemini — يعمل الوضع المحلي الآن."
+            return
+        }
+        cancelAiJob()
+        aiErrorMessage = null
+        isAnalyzingWithAi = true
+        aiJob = scope.launch {
+            val result = if (textOnlyMode) {
+                GeminiVoiceCommandService.polishArabicText(clean, englishDigits)
+            } else {
+                GeminiVoiceCommandService.analyzeSpeech(clean, englishDigits, textOnlyMode = false)
+            }
+            isAnalyzingWithAi = false
+            when (result) {
+                is GeminiVoiceResult.Success -> {
+                    aiResultCommand = result.command
+                    aiFormattedText = result.formattedText
+                    aiErrorMessage = null
+                }
+                is GeminiVoiceResult.Error -> {
+                    aiErrorMessage = result.message
+                }
+            }
+        }
+    }
 
     fun appendRecognized(text: String) {
-        val clean = text.trim()
+        val clean = VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(text)
         if (clean.isNotEmpty()) {
-            recognizedAccumulator = if (recognizedAccumulator.isBlank()) clean else "$recognizedAccumulator $clean"
+            val first = clean.first()
+            val attachDirectly = VoiceExamCommandParser.isCombiningDiacritic(first) ||
+                VoiceExamCommandParser.isTrailingPunctuation(first)
+            val updated = when {
+                recognizedAccumulator.isBlank() -> clean
+                attachDirectly -> "${recognizedAccumulator.trimEnd()}$clean"
+                else -> "$recognizedAccumulator $clean"
+            }
+            recognizedAccumulator = updated
+            aiResultCommand = null
+            aiFormattedText = null
+            if (useGeminiAi && voiceState.mode != VoiceRecognitionMode.OFFLINE && voiceManager.isNetworkConnected()) {
+                triggerGeminiAnalysis(updated)
+            }
         }
     }
 
@@ -144,7 +206,10 @@ fun SmartVoiceDialog(
     }
 
     DisposableEffect(Unit) {
-        onDispose { voiceManager.stopListening() }
+        onDispose {
+            cancelAiJob()
+            voiceManager.stopListening()
+        }
     }
 
     val scaleAnim = remember { Animatable(1f) }
@@ -162,7 +227,7 @@ fun SmartVoiceDialog(
         }
     }
 
-    val displayText = when {
+    val rawDisplayText = when {
         voiceState.partialText.isNotBlank() && recognizedAccumulator.isNotBlank() ->
             "$recognizedAccumulator ${voiceState.partialText}"
         voiceState.partialText.isNotBlank() -> voiceState.partialText
@@ -170,12 +235,25 @@ fun SmartVoiceDialog(
         else -> ""
     }.trim()
 
-    val parsedCommand = remember(displayText, englishDigits, textOnlyMode) {
-        if (textOnlyMode || displayText.isBlank()) null
-        else VoiceExamCommandParser.parse(displayText, englishDigits)
+    val formattedDisplayText = remember(rawDisplayText, aiFormattedText) {
+        val aiText = aiFormattedText
+        if (!aiText.isNullOrBlank() && voiceState.partialText.isBlank()) {
+            aiText
+        } else {
+            VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(rawDisplayText)
+        }
+    }
+
+    val effectiveCommand = remember(formattedDisplayText, englishDigits, textOnlyMode, aiResultCommand, voiceState.partialText) {
+        when {
+            textOnlyMode || formattedDisplayText.isBlank() -> null
+            aiResultCommand != null && voiceState.partialText.isBlank() -> aiResultCommand
+            else -> VoiceExamCommandParser.parse(formattedDisplayText, englishDigits)
+        }
     }
 
     Dialog(onDismissRequest = {
+        cancelAiJob()
         voiceManager.stopListening()
         onDismiss()
     }) {
@@ -198,12 +276,13 @@ fun SmartVoiceDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (textOnlyMode) "إملاء صوتي للنص" else "الإدخال الصوتي الذكي",
+                        text = if (textOnlyMode) "إملاء صوتي ذكي للنص" else "الإدخال الصوتي الذكي",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     IconButton(onClick = {
+                        cancelAiJob()
                         voiceManager.stopListening()
                         onDismiss()
                     }) {
@@ -211,18 +290,45 @@ fun SmartVoiceDialog(
                     }
                 }
 
-                // Online / Offline / Auto mode chips
+                // Online / Offline / Auto mode + Gemini AI toggle chip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    FilterChip(
+                        selected = useGeminiAi,
+                        onClick = {
+                            useGeminiAi = !useGeminiAi
+                            aiErrorMessage = null
+                            if (useGeminiAi && rawDisplayText.isNotBlank() && voiceState.mode != VoiceRecognitionMode.OFFLINE) {
+                                triggerGeminiAnalysis(rawDisplayText)
+                            } else if (!useGeminiAi) {
+                                cancelAiJob()
+                                aiResultCommand = null
+                                aiFormattedText = null
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("ذكاء Gemini", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("voice_gemini_toggle_chip")
+                    )
                     VoiceRecognitionMode.entries.forEach { mode ->
                         FilterChip(
                             selected = voiceState.mode == mode,
                             onClick = {
                                 voiceManager.setMode(mode)
+                                if (mode == VoiceRecognitionMode.OFFLINE) {
+                                    useGeminiAi = false
+                                    cancelAiJob()
+                                }
                                 if (hasPermission) {
                                     voiceManager.startListening { appendRecognized(it) }
                                 }
@@ -293,7 +399,8 @@ fun SmartVoiceDialog(
                     text = when {
                         !hasPermission -> "يرجى منح إذن الميكروفون للبدء"
                         voiceState.isListening -> "جارٍ الاستماع... تكلّم الآن"
-                        displayText.isNotBlank() -> "تم التقاط الصوت — يمكنك المتابعة أو التنفيذ"
+                        isAnalyzingWithAi -> "جارٍ تحليل الأمر وتشكيل النص عبر Gemini..."
+                        formattedDisplayText.isNotBlank() -> "تم التقاط الصوت — يمكنك المتابعة أو التنفيذ"
                         else -> "اضغط الميكروفون وتحدّث بالعربية"
                     },
                     fontSize = 13.sp,
@@ -301,6 +408,14 @@ fun SmartVoiceDialog(
                     color = if (voiceState.isListening) Color(0xFFE11D48) else MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
+
+                if (isAnalyzingWithAi) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                }
 
                 voiceState.statusHint?.let { hint ->
                     Text(
@@ -322,6 +437,24 @@ fun SmartVoiceDialog(
                     )
                 }
 
+                aiErrorMessage?.let { aiErr ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                    ) {
+                        Text(
+                            text = aiErr,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 if (voiceManager.hasRecognizeSpeechActivity()) {
                     TextButton(
                         onClick = {
@@ -338,8 +471,8 @@ fun SmartVoiceDialog(
                     }
                 }
 
-                // Live Recognized Text Preview
-                if (displayText.isNotBlank()) {
+                // Live Recognized & Formatted Text Preview
+                if (formattedDisplayText.isNotBlank()) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -354,17 +487,28 @@ fun SmartVoiceDialog(
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = displayText,
-                                fontSize = 14.sp,
+                                text = formattedDisplayText,
+                                fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+
+                    if (!isAnalyzingWithAi && voiceManager.isNetworkConnected()) {
+                        TextButton(
+                            onClick = { triggerGeminiAnalysis(rawDisplayText) },
+                            modifier = Modifier.testTag("voice_gemini_analyze_button")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("تحليل وتدقيق بـ Gemini", fontSize = 12.sp)
                         }
                     }
                 }
 
                 // Live Smart Command Detection Badge
-                if (parsedCommand != null && parsedCommand !is VoiceCanvasCommand.InsertText) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                if (effectiveCommand != null && effectiveCommand !is VoiceCanvasCommand.InsertText) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -384,7 +528,11 @@ fun SmartVoiceDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "أمر مكتشف: ${parsedCommand.summaryAr()}",
+                                text = if (aiResultCommand != null) {
+                                    "Gemini: ${effectiveCommand.summaryAr()}"
+                                } else {
+                                    "أمر مكتشف: ${effectiveCommand.summaryAr()}"
+                                },
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -393,7 +541,7 @@ fun SmartVoiceDialog(
                     }
                 }
 
-                // Quick tappable command examples (great for discovery & testing)
+                // Quick tappable command examples
                 if (!textOnlyMode) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -415,8 +563,11 @@ fun SmartVoiceDialog(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 modifier = Modifier
                                     .clickable {
-                                        recognizedAccumulator = example
                                         voiceManager.stopListening()
+                                        cancelAiJob()
+                                        aiResultCommand = null
+                                        aiFormattedText = null
+                                        recognizedAccumulator = VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(example)
                                     }
                                     .padding(vertical = 4.dp)
                             ) {
@@ -434,14 +585,15 @@ fun SmartVoiceDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Action buttons
-                if (displayText.isNotBlank() && parsedCommand != null && parsedCommand !is VoiceCanvasCommand.InsertText) {
+                if (formattedDisplayText.isNotBlank() && effectiveCommand != null && effectiveCommand !is VoiceCanvasCommand.InsertText) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
-                                onInsertRawText(displayText)
+                                onInsertRawText(formattedDisplayText)
+                                cancelAiJob()
                                 voiceManager.stopListening()
                                 onDismiss()
                             },
@@ -451,7 +603,8 @@ fun SmartVoiceDialog(
                         }
                         Button(
                             onClick = {
-                                onExecuteCommand(parsedCommand)
+                                onExecuteCommand(effectiveCommand)
+                                cancelAiJob()
                                 voiceManager.stopListening()
                                 onDismiss()
                             },
@@ -471,6 +624,7 @@ fun SmartVoiceDialog(
                     ) {
                         OutlinedButton(
                             onClick = {
+                                cancelAiJob()
                                 voiceManager.stopListening()
                                 onDismiss()
                             },
@@ -480,17 +634,19 @@ fun SmartVoiceDialog(
                         }
                         Button(
                             onClick = {
-                                if (displayText.isNotBlank()) {
+                                if (formattedDisplayText.isNotBlank()) {
                                     if (textOnlyMode) {
-                                        onInsertRawText(displayText)
+                                        onInsertRawText(formattedDisplayText)
                                     } else {
-                                        onExecuteCommand(VoiceExamCommandParser.parse(displayText, englishDigits))
+                                        val cmd = aiResultCommand ?: VoiceExamCommandParser.parse(formattedDisplayText, englishDigits)
+                                        onExecuteCommand(cmd)
                                     }
                                 }
+                                cancelAiJob()
                                 voiceManager.stopListening()
                                 onDismiss()
                             },
-                            enabled = displayText.isNotBlank(),
+                            enabled = formattedDisplayText.isNotBlank(),
                             modifier = Modifier
                                 .weight(1.3f)
                                 .testTag("voice_insert_button")
