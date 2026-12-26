@@ -1,11 +1,32 @@
 package com.example.canvas
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+
+data class NormalizedCropRect(
+    val left: Float = 0.08f,
+    val top: Float = 0.12f,
+    val right: Float = 0.92f,
+    val bottom: Float = 0.65f
+) {
+    fun clamped(minSpan: Float = 0.08f): NormalizedCropRect {
+        val l = left.coerceIn(0f, 1f - minSpan)
+        val t = top.coerceIn(0f, 1f - minSpan)
+        val r = right.coerceIn(l + minSpan, 1f)
+        val b = bottom.coerceIn(t + minSpan, 1f)
+        return NormalizedCropRect(l, t, r, b)
+    }
+
+    val width: Float get() = (right - left).coerceAtLeast(0.01f)
+    val height: Float get() = (bottom - top).coerceAtLeast(0.01f)
+}
 
 data class PersistedCanvasPrefs(
     val activeDocument: ExamDocument,
@@ -53,19 +74,18 @@ class ExamCanvasRepository(private val context: Context) {
         prefs.edit().putBoolean(KEY_SHOW_BORDER_PDF, enabled).apply()
     }
 
+    private fun imagesDir(): File = File(context.filesDir, "exam_images").apply {
+        if (!exists()) mkdirs()
+    }
+
     /**
      * Copies a picked gallery image URI into app-private storage so the image
      * remains readable across app restarts and PDF exports without needing
      * persistent external storage permissions.
-     *
-     * Returns Pair(internalFilePath, aspectRatioWidthOverHeight).
      */
     fun copyImageToInternalStorage(uri: Uri): Pair<String, Float>? {
         return try {
-            val imagesDir = File(context.filesDir, "exam_images").apply {
-                if (!exists()) mkdirs()
-            }
-            val destFile = File(imagesDir, "img_${UUID.randomUUID()}.jpg")
+            val destFile = File(imagesDir(), "img_${UUID.randomUUID()}.jpg")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(destFile).use { output ->
                     input.copyTo(output)
@@ -81,6 +101,79 @@ class ExamCanvasRepository(private val context: Context) {
             }
             destFile.absolutePath to aspect
         } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Loads a memory-safe EXIF-oriented Bitmap for interactive cropping.
+     */
+    fun decodeOrientedBitmap(sourceFile: File, maxDimensionPx: Int = 2048): Bitmap? {
+        if (!sourceFile.exists()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > maxDimensionPx || bounds.outHeight / sampleSize > maxDimensionPx) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath, opts) ?: return null
+
+            val orientation = try {
+                ExifInterface(sourceFile.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val rotation = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (rotation == 0f) {
+                decoded
+            } else {
+                val matrix = Matrix().apply { postRotate(rotation) }
+                val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                if (rotated !== decoded) decoded.recycle()
+                rotated
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Crops a normalized region out of an already copied local image file and
+     * saves the cropped question image to app-private storage.
+     */
+    fun cropAndSaveFile(sourcePath: String, cropRect: NormalizedCropRect): Pair<String, Float>? {
+        val srcFile = File(sourcePath)
+        val full = decodeOrientedBitmap(srcFile, maxDimensionPx = 2200) ?: return null
+        return try {
+            val safe = cropRect.clamped(minSpan = 0.05f)
+            val leftPx = (safe.left * full.width).toInt().coerceIn(0, (full.width - 1).coerceAtLeast(0))
+            val topPx = (safe.top * full.height).toInt().coerceIn(0, (full.height - 1).coerceAtLeast(0))
+            val cropW = (safe.width * full.width).toInt().coerceIn(1, (full.width - leftPx).coerceAtLeast(1))
+            val cropH = (safe.height * full.height).toInt().coerceIn(1, (full.height - topPx).coerceAtLeast(1))
+
+            val cropped = Bitmap.createBitmap(full, leftPx, topPx, cropW, cropH)
+            val outFile = File(imagesDir(), "crop_${UUID.randomUUID()}.jpg")
+            FileOutputStream(outFile).use { out ->
+                cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            val aspect = (cropped.width.toFloat() / cropped.height.toFloat()).coerceIn(0.20f, 5.0f)
+            if (cropped !== full) cropped.recycle()
+            full.recycle()
+            outFile.absolutePath to aspect
+        } catch (_: Exception) {
+            full.recycle()
             null
         }
     }

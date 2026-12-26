@@ -23,10 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +75,22 @@ fun TextEditorDialog(
 ) {
     var text by remember(initialText) { mutableStateOf(initialText) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showVoiceDictation by remember { mutableStateOf(false) }
+
+    if (showVoiceDictation) {
+        SmartVoiceDialog(
+            englishDigits = false,
+            textOnlyMode = true,
+            onExecuteCommand = { },
+            onInsertRawText = { spoken ->
+                val clean = spoken.trim()
+                if (clean.isNotEmpty()) {
+                    text = if (text.isBlank()) clean else "$text $clean"
+                }
+            },
+            onDismiss = { showVoiceDictation = false }
+        )
+    }
 
     val symbolTabs = remember {
         listOf(
@@ -84,7 +102,25 @@ fun TextEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "إضافة نص" else "تعديل النص", fontWeight = FontWeight.Bold) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (isNew) "إضافة نص" else "تعديل النص", fontWeight = FontWeight.Bold)
+                IconButton(
+                    onClick = { showVoiceDictation = true },
+                    modifier = Modifier.testTag("text_editor_voice_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "إملاء صوتي داخل النص",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -287,10 +323,39 @@ fun AngleEditorDialog(
                             selected = degrees.roundToInt() == preset.roundToInt(),
                             onClick = {
                                 degrees = preset
-                                val formatted = "${preset.roundToInt()}°"
-                                label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                                if (showLabel && (label.isBlank() || label.endsWith("°"))) {
+                                    val formatted = "${preset.roundToInt()}°"
+                                    label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                                }
                             },
                             label = { Text("${preset.roundToInt()}°", fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                // Quick label options including blank angle ("بدون رقم") and symbols ("س°", "ص°", "؟")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = !showLabel || label.isBlank(),
+                        onClick = {
+                            showLabel = false
+                            label = ""
+                        },
+                        label = { Text("بدون رقم", fontSize = 12.sp) }
+                    )
+                    listOf("س°", "ص°", "؟", if (englishDigits) "${degrees.roundToInt()}°" else ArabicAndMathSymbols.toArabicNumerals("${degrees.roundToInt()}°")).forEach { quickLabel ->
+                        FilterChip(
+                            selected = showLabel && label == quickLabel,
+                            onClick = {
+                                showLabel = true
+                                label = quickLabel
+                            },
+                            label = { Text(quickLabel, fontSize = 12.sp) }
                         )
                     }
                 }
@@ -300,16 +365,23 @@ fun AngleEditorDialog(
                     value = degrees,
                     onValueChange = {
                         degrees = it
-                        val formatted = "${it.roundToInt()}°"
-                        label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                        // Only auto-update numeric degree labels; preserve blank or custom labels like "س°"
+                        val isPureNumberLabel = Regex("^[\\d٠-٩]+°$").matches(label.trim())
+                        if (showLabel && isPureNumberLabel) {
+                            val formatted = "${it.roundToInt()}°"
+                            label = if (englishDigits) formatted else ArabicAndMathSymbols.toArabicNumerals(formatted)
+                        }
                     },
                     valueRange = 5f..355f
                 )
 
                 OutlinedTextField(
                     value = label,
-                    onValueChange = { label = it },
-                    label = { Text("الكتابة داخل الزاوية (مثلاً: ٤٥° أو س° أو فارغ)") },
+                    onValueChange = {
+                        label = it
+                        showLabel = it.isNotBlank()
+                    },
+                    label = { Text("الكتابة داخل الزاوية (اتركه فارغاً لزاوية بدون رقم)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -378,17 +450,31 @@ fun AngleEditorDialog(
 @Composable
 fun ShapeEditorDialog(
     initialItem: ExamItem?,
-    onSave: (kind: ExamShapeKind, lengthFraction: Float, rotationDeg: Float, strokePt: Float) -> Unit,
+    onSave: (
+        kind: ExamShapeKind,
+        label: String,
+        sizeSp: Float,
+        bold: Boolean,
+        lengthFraction: Float,
+        rotationDeg: Float,
+        strokePt: Float
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
     var kind by remember(initialItem?.id) { mutableStateOf(initialItem?.shapeKind ?: ExamShapeKind.TRIANGLE) }
+    var label by remember(initialItem?.id) { mutableStateOf(initialItem?.text ?: "") }
+    var sizeSp by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.sizeSp ?: 16f) }
+    var bold by remember(initialItem?.id) { mutableStateOf(initialItem?.bold ?: false) }
     var lengthFrac by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeLengthFraction ?: 0.24f) }
     var rotationDeg by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeRotationDeg ?: 0f) }
     var strokePt by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeStrokePt ?: 1.8f) }
 
-    val previewItem = remember(kind, lengthFrac, rotationDeg, strokePt) {
+    val previewItem = remember(kind, label, sizeSp, bold, lengthFrac, rotationDeg, strokePt) {
         ExamItem(
             type = ExamItemType.SHAPE,
+            text = label,
+            sizeSp = sizeSp,
+            bold = bold,
             shapeKind = kind,
             shapeLengthFraction = lengthFrac.coerceAtMost(0.28f),
             shapeRotationDeg = rotationDeg,
@@ -407,7 +493,7 @@ fun ShapeEditorDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(130.dp)
+                        .height(145.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
@@ -429,6 +515,38 @@ fun ShapeEditorDialog(
                             onClick = { kind = shape },
                             label = { Text(shape.labelAr, fontSize = 12.sp) }
                         )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("نص داخل أو أسفل الشكل (اختياري، مثل: أ ب ج)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (label.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("حجم النص: ${sizeSp.roundToInt()}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Slider(
+                                value = sizeSp,
+                                onValueChange = { sizeSp = it },
+                                valueRange = 10f..30f
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { bold = !bold }
+                        ) {
+                            Checkbox(checked = bold, onCheckedChange = { bold = it })
+                            Text("غامق", fontSize = 12.sp)
+                        }
                     }
                 }
 
@@ -456,7 +574,7 @@ fun ShapeEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(kind, lengthFrac, rotationDeg, strokePt) },
+                onClick = { onSave(kind, label, sizeSp, bold, lengthFrac, rotationDeg, strokePt) },
                 modifier = Modifier.testTag("shape_editor_save")
             ) {
                 Text(if (initialItem == null) "إدراج الرسم" else "حفظ التعديل")
@@ -697,6 +815,7 @@ fun RootEditorDialog(
 fun ImageOptionsDialog(
     item: ExamItem,
     onReplaceImage: () -> Unit,
+    onCropImage: () -> Unit,
     onApplyStyle: (widthFraction: Float, alpha: Float) -> Unit,
     onSendBehind: () -> Unit,
     onBringToFront: () -> Unit,
@@ -710,16 +829,32 @@ fun ImageOptionsDialog(
         title = { Text("تنسيق الصورة", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        onDismiss()
-                        onReplaceImage()
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("استبدال الصورة")
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onReplaceImage()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("استبدال", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onCropImage()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("قص جزء", fontSize = 12.sp)
+                    }
                 }
 
                 Text("الحجم: ${(widthFrac * 100).roundToInt()}%", fontWeight = FontWeight.Bold, fontSize = 13.sp)

@@ -234,10 +234,15 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     fun addOrUpdateShape(
         existingId: String?,
         kind: ExamShapeKind,
+        label: String,
+        sizeSp: Float,
+        bold: Boolean,
         lengthFraction: Float,
         rotationDeg: Float,
         strokePt: Float
     ) {
+        val cleanLabel = label.trim()
+        val clampedSize = sizeSp.coerceIn(10f, 34f)
         val clampedLen = lengthFraction.coerceIn(0.06f, 0.90f)
         val clampedRot = ((rotationDeg % 360f) + 360f) % 360f
         val clampedStroke = strokePt.coerceIn(0.8f, 5.0f)
@@ -247,6 +252,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 items.map {
                     if (it.id == existingId) {
                         it.copy(
+                            text = cleanLabel,
+                            sizeSp = clampedSize,
+                            bold = bold,
                             shapeKind = kind,
                             shapeLengthFraction = clampedLen,
                             shapeRotationDeg = clampedRot,
@@ -259,6 +267,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             val items = _uiState.value.currentPage.items
             val newItem = ExamItem(
                 type = ExamItemType.SHAPE,
+                text = cleanLabel,
+                sizeSp = clampedSize,
+                bold = bold,
                 shapeKind = kind,
                 shapeLengthFraction = clampedLen,
                 shapeRotationDeg = clampedRot,
@@ -269,6 +280,57 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             )
             updateCurrentPageItems { it + newItem }
             _uiState.update { it.copy(selectedItemId = newItem.id, statusMessage = "تم إدراج ${kind.labelAr}") }
+        }
+    }
+
+    fun executeVoiceCommand(command: VoiceCanvasCommand) {
+        when (command) {
+            is VoiceCanvasCommand.InsertFraction -> {
+                addOrUpdateFraction(existingId = null, numerator = command.numerator, denominator = command.denominator)
+                _uiState.update { it.copy(statusMessage = "تم تنفيذ الأمر: ${command.summaryAr()}") }
+            }
+            is VoiceCanvasCommand.InsertAngle -> {
+                addOrUpdateAngle(
+                    existingId = null,
+                    degrees = command.degrees,
+                    label = command.label,
+                    lengthFraction = 0.18f,
+                    rotationDeg = 0f,
+                    strokePt = 1.8f,
+                    showArc = true,
+                    showLabel = command.showLabel
+                )
+            }
+            is VoiceCanvasCommand.InsertShape -> {
+                addOrUpdateShape(
+                    existingId = null,
+                    kind = command.kind,
+                    label = command.label,
+                    sizeSp = 16f,
+                    bold = false,
+                    lengthFraction = 0.24f,
+                    rotationDeg = 0f,
+                    strokePt = 1.8f
+                )
+            }
+            is VoiceCanvasCommand.InsertRoot -> {
+                addOrUpdateRoot(
+                    existingId = null,
+                    radicand = command.radicand,
+                    index = command.index,
+                    isArabicRtl = command.isArabicRtl
+                )
+                _uiState.update { it.copy(statusMessage = "تم تنفيذ الأمر: ${command.summaryAr()}") }
+            }
+            VoiceCanvasCommand.InsertDivider -> {
+                addDivider()
+            }
+            is VoiceCanvasCommand.InsertText -> {
+                if (command.text.isNotBlank()) {
+                    addTextItem(command.text)
+                    _uiState.update { it.copy(statusMessage = "تم إدراج النص بالإدخال الصوتي") }
+                }
+            }
         }
     }
 
@@ -336,6 +398,70 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             )
             updateCurrentPageItems { it + newItem }
             _uiState.update { it.copy(selectedItemId = newItem.id, statusMessage = "تمت إضافة الصورة") }
+        }
+    }
+
+    fun stageImageForCrop(uri: Uri, onReady: (sourcePath: String) -> Unit) {
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                repository.copyImageToInternalStorage(uri)
+            }
+            if (copied == null) {
+                _uiState.update { it.copy(statusMessage = "تعذّر تحميل الصورة للقص، حاول مرة أخرى") }
+                return@launch
+            }
+            onReady(copied.first)
+        }
+    }
+
+    fun commitCroppedQuestion(
+        sourcePath: String,
+        cropRect: NormalizedCropRect,
+        insertWidthFraction: Float,
+        replaceItemId: String? = null
+    ) {
+        viewModelScope.launch {
+            val cropped = withContext(Dispatchers.IO) {
+                repository.cropAndSaveFile(sourcePath, cropRect)
+            }
+            if (cropped == null) {
+                _uiState.update { it.copy(statusMessage = "تعذّر قص الجزء المحدد من الصورة") }
+                return@launch
+            }
+            val (path, aspect) = cropped
+            val safeWidth = insertWidthFraction.coerceIn(0.15f, 0.92f)
+            if (replaceItemId != null) {
+                updateCurrentPageItems { items ->
+                    items.map {
+                        if (it.id == replaceItemId) {
+                            it.copy(
+                                imagePath = path,
+                                imageAspectRatio = aspect,
+                                imageWidthFraction = safeWidth
+                            )
+                        } else it
+                    }
+                }
+                _uiState.update { it.copy(statusMessage = "تم قص وتحديث الصورة") }
+            } else {
+                val items = _uiState.value.currentPage.items
+                val newItem = ExamItem(
+                    type = ExamItemType.IMAGE,
+                    imagePath = path,
+                    imageWidthFraction = safeWidth,
+                    imageAspectRatio = aspect,
+                    x = ((1f - safeWidth) / 2f).coerceIn(0.04f, 0.45f),
+                    y = (0.24f + (items.size % 4) * 0.08f).coerceAtMost(0.68f),
+                    zIndex = nextMaxZ(items)
+                )
+                updateCurrentPageItems { it + newItem }
+                _uiState.update {
+                    it.copy(
+                        selectedItemId = newItem.id,
+                        statusMessage = "تم إدراج السؤال المقصوص من الصورة"
+                    )
+                }
+            }
         }
     }
 
@@ -437,7 +563,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val id = _uiState.value.selectedItemId ?: return
         updateCurrentPageItems { items ->
             items.map {
-                if (it.id == id && it.type != ExamItemType.IMAGE && it.type != ExamItemType.SHAPE && it.type != ExamItemType.DIVIDER) {
+                if (it.id == id && it.type != ExamItemType.IMAGE && it.type != ExamItemType.DIVIDER) {
                     it.copy(bold = !it.bold)
                 } else it
             }

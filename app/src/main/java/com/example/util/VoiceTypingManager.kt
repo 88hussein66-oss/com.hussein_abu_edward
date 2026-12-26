@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,10 +19,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class VoiceLanguage(val code: String, val labelAr: String, val labelEn: String) {
-    ARABIC("ar", "العربية", "Arabic"),
-    ARABIC_IQ("ar-IQ", "العربية (العراق)", "Arabic (Iraq)"),
+    ARABIC("ar-IQ", "العربية (العراق)", "Arabic (Iraq)"),
+    ARABIC_GENERAL("ar", "العربية", "Arabic"),
     ARABIC_SA("ar-SA", "العربية (السعودية)", "Arabic (Saudi)"),
     ENGLISH("en-US", "English", "English (US)")
+}
+
+enum class VoiceRecognitionMode(val labelAr: String) {
+    AUTO("تلقائي"),
+    ONLINE("أونلاين"),
+    OFFLINE("بدون نت")
 }
 
 data class VoiceState(
@@ -29,7 +37,10 @@ data class VoiceState(
     val partialText: String = "",
     val rmsDb: Float = 0f,
     val errorMessage: String? = null,
-    val selectedLanguage: VoiceLanguage = VoiceLanguage.ARABIC
+    val statusHint: String? = null,
+    val selectedLanguage: VoiceLanguage = VoiceLanguage.ARABIC,
+    val mode: VoiceRecognitionMode = VoiceRecognitionMode.AUTO,
+    val isUsingOffline: Boolean = false
 )
 
 class VoiceTypingManager(private val context: Context) {
@@ -38,6 +49,18 @@ class VoiceTypingManager(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
+
+    fun isNetworkConnected(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun isAvailable(): Boolean {
         return SpeechRecognizer.isRecognitionAvailable(context) ||
@@ -54,8 +77,21 @@ class VoiceTypingManager(private val context: Context) {
         _state.value = _state.value.copy(selectedLanguage = language)
     }
 
+    fun setMode(mode: VoiceRecognitionMode) {
+        _state.value = _state.value.copy(mode = mode)
+    }
+
+    private fun resolvePreferOffline(): Boolean {
+        return when (_state.value.mode) {
+            VoiceRecognitionMode.AUTO -> !isNetworkConnected()
+            VoiceRecognitionMode.ONLINE -> false
+            VoiceRecognitionMode.OFFLINE -> true
+        }
+    }
+
     fun buildRecognizeActivityIntent(): Intent {
         val langCode = _state.value.selectedLanguage.code
+        val preferOffline = resolvePreferOffline()
         val googlePkg = findGoogleSpeechPackage()
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             if (!googlePkg.isNullOrBlank()) {
@@ -64,28 +100,31 @@ class VoiceTypingManager(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langCode)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(
                 RecognizerIntent.EXTRA_PROMPT,
-                if (langCode.startsWith("ar")) "تكلّم الآن بالعربية..." else "Speak now..."
+                if (langCode.startsWith("ar")) {
+                    if (preferOffline) "تكلّم الآن (وضع بدون إنترنت)..." else "تكلّم الآن بالعربية..."
+                } else {
+                    "Speak now..."
+                }
             )
         }
     }
 
-    private fun buildRecognizerIntent(): Intent {
-        val langCode = _state.value.selectedLanguage.code
+    private fun buildRecognizerIntent(langCode: String, preferOffline: Boolean): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langCode)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
         }
     }
 
@@ -138,9 +177,26 @@ class VoiceTypingManager(private val context: Context) {
         }
     }
 
+    private fun fallbackArabicLanguage(currentCode: String): String? {
+        return when (currentCode) {
+            "ar-IQ" -> "ar-SA"
+            "ar-SA" -> "ar"
+            else -> null
+        }
+    }
+
     fun startListening(onTextRecognized: (String) -> Unit) {
+        val preferOffline = resolvePreferOffline()
+        val langCode = _state.value.selectedLanguage.code
         val runOnMain = Runnable {
-            startListeningOnMain(allowFallbackRetry = true, onTextRecognized = onTextRecognized)
+            startListeningOnMain(
+                langCode = langCode,
+                preferOffline = preferOffline,
+                allowOfflineFallback = !preferOffline,
+                allowLanguageFallback = true,
+                useDefaultService = false,
+                onTextRecognized = onTextRecognized
+            )
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             runOnMain.run()
@@ -150,8 +206,11 @@ class VoiceTypingManager(private val context: Context) {
     }
 
     private fun startListeningOnMain(
-        allowFallbackRetry: Boolean,
-        useDefaultService: Boolean = false,
+        langCode: String,
+        preferOffline: Boolean,
+        allowOfflineFallback: Boolean,
+        allowLanguageFallback: Boolean,
+        useDefaultService: Boolean,
         onTextRecognized: (String) -> Unit
     ) {
         val component = if (useDefaultService) null else findPreferredRecognitionComponent()
@@ -172,14 +231,20 @@ class VoiceTypingManager(private val context: Context) {
                 SpeechRecognizer.createSpeechRecognizer(context)
             }
 
-            val intent = buildRecognizerIntent()
+            val intent = buildRecognizerIntent(langCode, preferOffline)
 
             speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     _state.value = _state.value.copy(
                         isListening = true,
                         errorMessage = null,
-                        partialText = ""
+                        partialText = "",
+                        isUsingOffline = preferOffline,
+                        statusHint = if (preferOffline) {
+                            "وضع بدون إنترنت مفعّل ($langCode)"
+                        } else {
+                            "متصل بالإنترنت — دقة عالية ($langCode)"
+                        }
                     )
                 }
 
@@ -212,13 +277,52 @@ class VoiceTypingManager(private val context: Context) {
                         return
                     }
 
-                    // If explicit Google component failed to bind or reported language unavailable, retry once with default service
-                    if (allowFallbackRetry &&
+                    // 1. If online failed due to network, automatically retry in offline mode
+                    if (allowOfflineFallback &&
+                        (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
+                    ) {
+                        _state.value = _state.value.copy(
+                            statusHint = "تعذّر الاتصال — يتم التحويل للوضع بدون إنترنت..."
+                        )
+                        startListeningOnMain(
+                            langCode = fallbackArabicLanguage(langCode) ?: langCode,
+                            preferOffline = true,
+                            allowOfflineFallback = false,
+                            allowLanguageFallback = allowLanguageFallback,
+                            useDefaultService = useDefaultService,
+                            onTextRecognized = onTextRecognized
+                        )
+                        return
+                    }
+
+                    // 2. If regional Arabic locale isn't installed offline, fall back ar-IQ -> ar-SA -> ar
+                    val nextLang = fallbackArabicLanguage(langCode)
+                    if (allowLanguageFallback &&
+                        nextLang != null &&
+                        (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
+                    ) {
+                        startListeningOnMain(
+                            langCode = nextLang,
+                            preferOffline = preferOffline,
+                            allowOfflineFallback = allowOfflineFallback,
+                            allowLanguageFallback = true,
+                            useDefaultService = useDefaultService,
+                            onTextRecognized = onTextRecognized
+                        )
+                        return
+                    }
+
+                    // 3. If explicit Google component failed to bind, retry once with default service
+                    if (!useDefaultService &&
                         component != null &&
                         (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
                     ) {
                         startListeningOnMain(
-                            allowFallbackRetry = false,
+                            langCode = langCode,
+                            preferOffline = preferOffline,
+                            allowOfflineFallback = allowOfflineFallback,
+                            allowLanguageFallback = allowLanguageFallback,
                             useDefaultService = true,
                             onTextRecognized = onTextRecognized
                         )
@@ -227,15 +331,20 @@ class VoiceTypingManager(private val context: Context) {
 
                     val message = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "تعذر التقاط الصوت من الميكروفون."
-                        SpeechRecognizer.ERROR_CLIENT -> "تعذر ربط خدمة الصوت المباشر، اضغط «التسجيل عبر مسجل Google مباشرة» أدناه."
+                        SpeechRecognizer.ERROR_CLIENT -> "تعذر ربط خدمة الصوت المباشر، اضغط «مسجل Google مباشرة» أدناه."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يرجى منح إذن استخدام الميكروفون."
                         SpeechRecognizer.ERROR_NETWORK,
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تعذر الاتصال بخدمة التعرف الصوتي عبر الإنترنت."
-                        SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم التقاط كلام واضح، تكلّم بصوت واضح أو استخدم زر مسجل Google مباشرة."
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "لا يوجد اتصال بالإنترنت، حمّل حزمة العربية للوضع بدون نت من إعدادات Google أو أعد المحاولة."
+                        SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم التقاط كلام واضح، تكلّم بوضوح قرب الميكروفون."
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة حالياً، أعد المحاولة بعد لحظة."
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم اكتشاف صوت، اضغط الميكروفون وتحدّث مباشرة."
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "استخدم زر «التسجيل عبر مسجل Google مباشرة» للتعرف الفوري على العربية."
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                            if (preferOffline) {
+                                "حزمة اللغة العربية غير منزّلة للعمل بدون نت. فعّل الإنترنت أو نزّلها من إعدادات الصوت في Google."
+                            } else {
+                                "استخدم زر «مسجل Google مباشرة» للتعرف الفوري على العربية."
+                            }
                         else -> "تعذر التعرف على الصوت ($error)، جرّب زر مسجل Google مباشرة أدناه."
                     }
                     _state.value = _state.value.copy(
@@ -271,7 +380,8 @@ class VoiceTypingManager(private val context: Context) {
             _state.value = _state.value.copy(
                 isListening = true,
                 errorMessage = null,
-                partialText = ""
+                partialText = "",
+                isUsingOffline = preferOffline
             )
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {

@@ -104,4 +104,69 @@ class ExampleUnitTest {
         assertTrue(com.example.canvas.ExamCanvasDefaults.hasArabic("س1/ أجب عن الأسئلة"))
         assertFalse(com.example.canvas.ExamCanvasDefaults.hasArabic("Q1/ Answer the following"))
     }
+
+    @Test
+    fun testVoiceCommandParserAndBlankAngles() {
+        // Fractions (spoken words, digits, named)
+        val frac1 = com.example.canvas.VoiceExamCommandParser.parse("أدرج كسر ثلاثة على خمسة", englishDigits = false)
+        assertTrue(frac1 is com.example.canvas.VoiceCanvasCommand.InsertFraction)
+        assertEquals("٣", (frac1 as com.example.canvas.VoiceCanvasCommand.InsertFraction).numerator)
+        assertEquals("٥", frac1.denominator)
+
+        val frac2 = com.example.canvas.VoiceExamCommandParser.parse("كسر 3/4", englishDigits = true)
+        assertEquals("3", (frac2 as com.example.canvas.VoiceCanvasCommand.InsertFraction).numerator)
+        assertEquals("4", frac2.denominator)
+
+        val frac3 = com.example.canvas.VoiceExamCommandParser.parse("ثلاثة أرباع", englishDigits = false)
+        assertEquals("٣", (frac3 as com.example.canvas.VoiceCanvasCommand.InsertFraction).numerator)
+        assertEquals("٤", frac3.denominator)
+
+        // Angles (numbered, blank without number, symbolic)
+        val angle90Blank = com.example.canvas.VoiceExamCommandParser.parse("أدرج زاوية قائمة بدون رقم", englishDigits = false)
+        assertTrue(angle90Blank is com.example.canvas.VoiceCanvasCommand.InsertAngle)
+        angle90Blank as com.example.canvas.VoiceCanvasCommand.InsertAngle
+        assertEquals(90f, angle90Blank.degrees, 0.01f)
+        assertFalse(angle90Blank.showLabel)
+        assertEquals("", angle90Blank.label)
+
+        val angle60 = com.example.canvas.VoiceExamCommandParser.parse("زاوية ستين", englishDigits = false)
+        angle60 as com.example.canvas.VoiceCanvasCommand.InsertAngle
+        assertEquals(60f, angle60.degrees, 0.01f)
+        assertEquals("٦٠°", angle60.label)
+        assertTrue(angle60.showLabel)
+
+        val angleSym = com.example.canvas.VoiceExamCommandParser.parse("زاوية س", englishDigits = false)
+        angleSym as com.example.canvas.VoiceCanvasCommand.InsertAngle
+        assertEquals("س°", angleSym.label)
+
+        // Blank angle label must stay empty (never force fallback digits)
+        val blankItem = com.example.canvas.ExamItem(
+            type = com.example.canvas.ExamItemType.ANGLE,
+            text = "",
+            angleDegrees = 75f,
+            showAngleLabel = true
+        )
+        assertEquals("", com.example.canvas.VectorGeometryMetrics.resolveAngleLabel(blankItem))
+
+        // Shapes with optional labels
+        val tri = com.example.canvas.VoiceExamCommandParser.parse("ارسم مثلث أ ب ج")
+        assertTrue(tri is com.example.canvas.VoiceCanvasCommand.InsertShape)
+        assertEquals(com.example.canvas.ExamShapeKind.TRIANGLE, (tri as com.example.canvas.VoiceCanvasCommand.InsertShape).kind)
+        assertEquals("أ ب ج", tri.label)
+
+        val parallel = com.example.canvas.VoiceExamCommandParser.parse("مستقيمان متوازيان")
+        assertEquals(com.example.canvas.ExamShapeKind.PARALLEL_LINES, (parallel as com.example.canvas.VoiceCanvasCommand.InsertShape).kind)
+
+        // Root & divider & plain text
+        val root = com.example.canvas.VoiceExamCommandParser.parse("أدرج جذر تكعيبي 27", englishDigits = false)
+        assertTrue(root is com.example.canvas.VoiceCanvasCommand.InsertRoot)
+        assertEquals("٢٧", (root as com.example.canvas.VoiceCanvasCommand.InsertRoot).radicand)
+        assertEquals("٣", root.index)
+
+        val div = com.example.canvas.VoiceExamCommandParser.parse("أدرج خط فاصل")
+        assertTrue(div is com.example.canvas.VoiceCanvasCommand.InsertDivider)
+
+        val plain = com.example.canvas.VoiceExamCommandParser.parse("س1: أجب عن جميع الأسئلة الآتية")
+        assertTrue(plain is com.example.canvas.VoiceCanvasCommand.InsertText)
+    }
 }

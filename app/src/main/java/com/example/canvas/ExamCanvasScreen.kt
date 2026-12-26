@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChangeHistory
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Print
@@ -99,6 +101,8 @@ private sealed class ActiveCanvasDialog {
     data class EditShape(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditRoot(val itemId: String?, val radicand: String, val index: String, val arabicRtl: Boolean) : ActiveCanvasDialog()
     data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
+    data class CropImage(val sourcePath: String, val replaceItemId: String?) : ActiveCanvasDialog()
+    data object SmartVoice : ActiveCanvasDialog()
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
     data object About : ActiveCanvasDialog()
@@ -125,6 +129,16 @@ fun ExamCanvasScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.addImageFromUri(uri)
+        }
+    }
+
+    val addCropQuestionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.stageImageForCrop(uri) { stagedPath ->
+                activeDialog = ActiveCanvasDialog.CropImage(sourcePath = stagedPath, replaceItemId = null)
+            }
         }
     }
 
@@ -195,13 +209,42 @@ fun ExamCanvasScreen(
         is ActiveCanvasDialog.EditShape -> {
             ShapeEditorDialog(
                 initialItem = dialog.item,
-                onSave = { kind, lenFrac, rotDeg, strokePt ->
+                onSave = { kind, label, sizeSp, bold, lenFrac, rotDeg, strokePt ->
                     viewModel.addOrUpdateShape(
                         existingId = dialog.item?.id,
                         kind = kind,
+                        label = label,
+                        sizeSp = sizeSp,
+                        bold = bold,
                         lengthFraction = lenFrac,
                         rotationDeg = rotDeg,
                         strokePt = strokePt
+                    )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.SmartVoice -> {
+            SmartVoiceDialog(
+                englishDigits = state.englishDigits,
+                textOnlyMode = false,
+                onExecuteCommand = { cmd -> viewModel.executeVoiceCommand(cmd) },
+                onInsertRawText = { spoken -> viewModel.addTextItem(spoken) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.CropImage -> {
+            ImageCropDialog(
+                sourcePath = dialog.sourcePath,
+                onConfirmCrop = { rect, widthFrac ->
+                    viewModel.commitCroppedQuestion(
+                        sourcePath = dialog.sourcePath,
+                        cropRect = rect,
+                        insertWidthFraction = widthFrac,
+                        replaceItemId = dialog.replaceItemId
                     )
                     activeDialog = null
                 },
@@ -243,6 +286,15 @@ fun ExamCanvasScreen(
                         replaceImageLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
+                    },
+                    onCropImage = {
+                        val path = imgItem.imagePath
+                        if (!path.isNullOrBlank()) {
+                            activeDialog = ActiveCanvasDialog.CropImage(
+                                sourcePath = path,
+                                replaceItemId = imgItem.id
+                            )
+                        }
                     },
                     onApplyStyle = { w, a -> viewModel.updateImageStyle(imgItem.id, w, a) },
                     onSendBehind = { viewModel.sendSelectedToBack() },
@@ -562,6 +614,24 @@ fun ExamCanvasScreen(
                 ) {
                     CanvasToolButton(Icons.Default.TextFields, "نص", "tool_text", openAddText)
                     CanvasToolButton(
+                        Icons.Default.Mic,
+                        "صوت ذكي",
+                        "tool_voice",
+                        {
+                            activeDialog = ActiveCanvasDialog.SmartVoice
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Crop,
+                        "قص سؤال",
+                        "tool_crop_question",
+                        {
+                            addCropQuestionLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                    CanvasToolButton(
                         Icons.Default.Image,
                         "صورة",
                         "tool_image",
@@ -635,7 +705,6 @@ fun ExamCanvasScreen(
                         { viewModel.toggleSelectedBold() },
                         enabled = state.selectedItem != null &&
                             state.selectedItem?.type != ExamItemType.IMAGE &&
-                            state.selectedItem?.type != ExamItemType.SHAPE &&
                             state.selectedItem?.type != ExamItemType.DIVIDER
                     )
                     CanvasToolButton(

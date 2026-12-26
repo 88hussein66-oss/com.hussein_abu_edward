@@ -187,7 +187,7 @@ object ExamCanvasPdfExporter {
                 ExamItemType.IMAGE -> drawImageItem(canvas, item, itemX, itemY)
                 ExamItemType.TEXT -> drawTextItem(canvas, item, itemX, itemY, itemColor, typeface)
                 ExamItemType.ANGLE -> drawPdfAngleItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.SHAPE -> drawPdfShapeItem(canvas, item, itemX, itemY, itemColor)
+                ExamItemType.SHAPE -> drawPdfShapeItem(canvas, item, itemX, itemY, itemColor, typeface)
                 ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
                 ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
                 ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)

@@ -18,23 +18,22 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
-import androidx.compose.ui.platform.LocalContext
 import com.example.R
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private fun degToRad(deg: Float): Double = deg * PI / 180.0
 
 /**
- * Shared bounding box dimensions (in A4 points) for vector angles so Compose
- * layout and PDF export match identically.
+ * Shared bounding box dimensions (in A4 points) for vector angles and shapes
+ * so Compose layout and PDF export match identically.
  */
 object VectorGeometryMetrics {
     fun angleBoxSizePt(item: ExamItem): Pair<Float, Float> {
@@ -46,30 +45,45 @@ object VectorGeometryMetrics {
     fun shapeBoxSizePt(item: ExamItem): Pair<Float, Float> {
         val w = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W)
         val h = when (item.shapeKind) {
-            ExamShapeKind.LINE, ExamShapeKind.RAY -> (w * 0.42f).coerceAtLeast(30f)
-            ExamShapeKind.PARALLEL_LINES -> (w * 0.56f).coerceAtLeast(44f)
-            ExamShapeKind.PERPENDICULAR_LINES, ExamShapeKind.INTERSECTING_LINES -> (w * 0.76f).coerceAtLeast(52f)
-            ExamShapeKind.TRIANGLE -> (w * 0.86f).coerceAtLeast(50f)
-            ExamShapeKind.RECTANGLE -> (w * 0.64f).coerceAtLeast(42f)
-            ExamShapeKind.CIRCLE -> w.coerceAtLeast(44f)
+            ExamShapeKind.LINE, ExamShapeKind.RAY -> (w * 0.42f).coerceAtLeast(36f)
+            ExamShapeKind.PARALLEL_LINES -> (w * 0.56f).coerceAtLeast(48f)
+            ExamShapeKind.PERPENDICULAR_LINES, ExamShapeKind.INTERSECTING_LINES -> (w * 0.76f).coerceAtLeast(56f)
+            ExamShapeKind.TRIANGLE -> (w * 0.86f).coerceAtLeast(56f)
+            ExamShapeKind.RECTANGLE -> (w * 0.64f).coerceAtLeast(46f)
+            ExamShapeKind.CIRCLE -> w.coerceAtLeast(48f)
         }
-        // Keep enough diagonal room for arbitrary rotation without clipping
+        val extraLabelH = if (item.text.isNotBlank() && isOpenShape(item.shapeKind)) 22f else 0f
         val bound = maxOf(w, h) * 1.12f
         return when (item.shapeKind) {
-            ExamShapeKind.CIRCLE -> bound to bound
-            ExamShapeKind.TRIANGLE, ExamShapeKind.PERPENDICULAR_LINES, ExamShapeKind.INTERSECTING_LINES -> bound to bound
+            ExamShapeKind.CIRCLE,
+            ExamShapeKind.TRIANGLE,
+            ExamShapeKind.PERPENDICULAR_LINES,
+            ExamShapeKind.INTERSECTING_LINES -> bound to (bound + extraLabelH)
             else -> if (abs(item.shapeRotationDeg % 180f) < 8f || abs((item.shapeRotationDeg % 180f) - 180f) < 8f) {
-                (w * 1.1f) to (h * 1.15f)
+                (w * 1.1f) to (h * 1.15f + extraLabelH)
             } else {
-                bound to bound
+                bound to (bound + extraLabelH)
             }
         }
     }
 
-    fun resolveAngleLabel(item: ExamItem): String {
-        val trimmed = item.text.trim()
-        return if (trimmed.isNotEmpty()) trimmed else "${item.angleDegrees.roundToInt()}°"
+    fun isOpenShape(kind: ExamShapeKind): Boolean = when (kind) {
+        ExamShapeKind.LINE,
+        ExamShapeKind.RAY,
+        ExamShapeKind.PARALLEL_LINES,
+        ExamShapeKind.PERPENDICULAR_LINES,
+        ExamShapeKind.INTERSECTING_LINES -> true
+        ExamShapeKind.TRIANGLE,
+        ExamShapeKind.RECTANGLE,
+        ExamShapeKind.CIRCLE -> false
     }
+
+    /**
+     * Returns the exact label to display on an angle.
+     * Intentionally returns empty string when blank so teachers can create
+     * angles without any number printed on them.
+     */
+    fun resolveAngleLabel(item: ExamItem): String = item.text.trim()
 }
 
 @Composable
@@ -90,10 +104,7 @@ fun VectorAngleContent(
         }
     }
 
-    val boxWDp = (boxWpt * scale).dp
-    val boxHDp = (boxHpt * scale).dp
-
-    Canvas(modifier = modifier.size(boxWDp, boxHDp)) {
+    Canvas(modifier = modifier.size((boxWpt * scale).dp, (boxHpt * scale).dp)) {
         val pxPerPt = (scale * density.density).coerceAtLeast(0.4f)
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -110,7 +121,6 @@ fun VectorAngleContent(
         val p1 = Offset(cx + (cos(rad1) * rLen).toFloat(), cy + (sin(rad1) * rLen).toFloat())
         val p2 = Offset(cx + (cos(rad2) * rLen).toFloat(), cy + (sin(rad2) * rLen).toFloat())
 
-        // Draw angle arc / right-angle square
         if (item.showAngleArc) {
             val arcRadius = (rLen * 0.30f).coerceIn(10f * pxPerPt, 44f * pxPerPt)
             if (sweepDeg in 88f..92f) {
@@ -127,7 +137,6 @@ fun VectorAngleContent(
                 }
                 drawPath(sqPath, color = color, style = Stroke(width = strokeW * 0.8f, cap = StrokeCap.Round))
             } else {
-                // Subtle filled sector tint for visual clarity
                 val sectorPath = Path().apply {
                     moveTo(cx, cy)
                     arcTo(
@@ -156,18 +165,14 @@ fun VectorAngleContent(
             }
         }
 
-        // Draw rays and arrowheads
         drawLine(color, Offset(cx, cy), p1, strokeWidth = strokeW, cap = StrokeCap.Round)
         drawLine(color, Offset(cx, cy), p2, strokeWidth = strokeW, cap = StrokeCap.Round)
         drawArrowHeadCompose(p1, baseAngleDeg, strokeW, color)
         drawArrowHeadCompose(p2, baseAngleDeg - sweepDeg, strokeW, color)
-
-        // Vertex dot
         drawCircle(color = color, radius = (strokeW * 1.45f).coerceAtLeast(2.2f), center = Offset(cx, cy))
 
-        // Angle label positioned along the bisector outside the arc
-        if (item.showAngleLabel) {
-            val label = VectorGeometryMetrics.resolveAngleLabel(item)
+        val label = VectorGeometryMetrics.resolveAngleLabel(item)
+        if (item.showAngleLabel && label.isNotEmpty()) {
             val bisectorRad = degToRad(baseAngleDeg - sweepDeg / 2f)
             val labelDist = (rLen * 0.56f).coerceIn(22f * pxPerPt, maxRay * 0.78f)
             val lx = cx + (cos(bisectorRad) * labelDist).toFloat()
@@ -193,20 +198,34 @@ fun VectorShapeContent(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
-    val (boxWpt, boxHpt) = remember(item.shapeKind, item.shapeLengthFraction, item.shapeRotationDeg) {
+    val (boxWpt, boxHpt) = remember(item.shapeKind, item.shapeLengthFraction, item.shapeRotationDeg, item.text) {
         VectorGeometryMetrics.shapeBoxSizePt(item)
+    }
+    val typeface = remember(context) {
+        try {
+            ResourcesCompat.getFont(context, R.font.cairo) ?: Typeface.DEFAULT
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
     }
 
     Canvas(modifier = modifier.size((boxWpt * scale).dp, (boxHpt * scale).dp)) {
         val pxPerPt = (scale * density.density).coerceAtLeast(0.4f)
         val strokeW = (item.shapeStrokePt.coerceIn(0.8f, 5.0f) * pxPerPt).coerceAtLeast(1.1f)
         val lenPx = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W) * pxPerPt
-        val maxSpan = min(size.width, size.height) * 0.90f
-        val drawSpan = lenPx.coerceAtMost(if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) size.width * 0.90f else maxSpan)
+        val label = item.text.trim()
+        val extraLabelPx = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f * pxPerPt else 0f
+        val shapeAreaH = (size.height - extraLabelPx).coerceAtLeast(24f)
+        val maxSpan = min(size.width, shapeAreaH) * 0.90f
+        val drawSpan = lenPx.coerceAtMost(
+            if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) size.width * 0.90f else maxSpan
+        )
 
+        val centerY = shapeAreaH / 2f
         drawContext.canvas.nativeCanvas.save()
-        drawContext.canvas.nativeCanvas.translate(size.width / 2f, size.height / 2f)
+        drawContext.canvas.nativeCanvas.translate(size.width / 2f, centerY)
         drawContext.canvas.nativeCanvas.rotate(item.shapeRotationDeg)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color.toArgb()
@@ -217,6 +236,22 @@ fun VectorShapeContent(
         }
         drawShapeOnAndroidCanvas(drawContext.canvas.nativeCanvas, item.shapeKind, drawSpan, paint)
         drawContext.canvas.nativeCanvas.restore()
+
+        if (label.isNotEmpty()) {
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color.toArgb()
+                textSize = (item.sizeSp.coerceIn(10f, 34f) * 0.78f * pxPerPt).coerceAtLeast(8f)
+                textAlign = Paint.Align.CENTER
+                this.typeface = Typeface.create(typeface, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
+            }
+            val fm = textPaint.fontMetrics
+            val ly = when (item.shapeKind) {
+                ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
+                ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
+                else -> shapeAreaH + extraLabelPx * 0.48f
+            }
+            drawContext.canvas.nativeCanvas.drawText(label, size.width / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)
+        }
     }
 }
 
@@ -252,10 +287,6 @@ private fun drawArrowHeadAndroid(canvas: android.graphics.Canvas, tipX: Float, t
     canvas.drawPath(path, paint)
 }
 
-/**
- * Shared Android Canvas renderer for all 8 geometric shapes, centered at (0, 0)
- * in the caller's pre-translated & pre-rotated coordinate frame.
- */
 fun drawShapeOnAndroidCanvas(
     canvas: android.graphics.Canvas,
     kind: ExamShapeKind,
@@ -286,7 +317,6 @@ fun drawShapeOnAndroidCanvas(
             drawArrowHeadAndroid(canvas, half, -gap, 0f, sw, paint)
             drawArrowHeadAndroid(canvas, -half, gap, 180f, sw, paint)
             drawArrowHeadAndroid(canvas, half, gap, 0f, sw, paint)
-            // Parallel chevron markers in middle
             drawArrowHeadAndroid(canvas, 3f, -gap, 0f, sw * 0.85f, paint)
             drawArrowHeadAndroid(canvas, 3f, gap, 0f, sw * 0.85f, paint)
         }
@@ -344,9 +374,6 @@ fun drawShapeOnAndroidCanvas(
     }
 }
 
-/**
- * PDF renderer for ExamItemType.ANGLE matching VectorAngleContent identically.
- */
 fun drawPdfAngleItem(
     canvas: android.graphics.Canvas,
     item: ExamItem,
@@ -419,8 +446,8 @@ fun drawPdfAngleItem(
     }
     canvas.drawCircle(cx, cy, (sw * 1.45f).coerceAtLeast(2.2f), fillPaint)
 
-    if (item.showAngleLabel) {
-        val label = VectorGeometryMetrics.resolveAngleLabel(item)
+    val label = VectorGeometryMetrics.resolveAngleLabel(item)
+    if (item.showAngleLabel && label.isNotEmpty()) {
         val bisectorRad = degToRad(baseAngleDeg - sweepDeg / 2f)
         val labelDist = (rayLen * 0.56f).coerceIn(22f, (min(boxW, boxH) * 0.45f) * 0.78f)
         val lx = cx + (cos(bisectorRad) * labelDist).toFloat()
@@ -436,22 +463,25 @@ fun drawPdfAngleItem(
     }
 }
 
-/**
- * PDF renderer for ExamItemType.SHAPE matching VectorShapeContent identically.
- */
 fun drawPdfShapeItem(
     canvas: android.graphics.Canvas,
     item: ExamItem,
     x: Float,
     y: Float,
-    color: Int
+    color: Int,
+    typeface: Typeface = Typeface.DEFAULT
 ) {
     val (boxW, boxH) = VectorGeometryMetrics.shapeBoxSizePt(item)
     val lenPt = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W)
-    val maxSpan = min(boxW, boxH) * 0.90f
+    val label = item.text.trim()
+    val extraLabelPt = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f else 0f
+    val shapeAreaH = (boxH - extraLabelPt).coerceAtLeast(24f)
+    val maxSpan = min(boxW, shapeAreaH) * 0.90f
     val drawSpan = lenPt.coerceAtMost(
         if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) boxW * 0.90f else maxSpan
     )
+    val centerY = y + shapeAreaH / 2f
+
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         style = Paint.Style.STROKE
@@ -460,15 +490,28 @@ fun drawPdfShapeItem(
         strokeJoin = Paint.Join.ROUND
     }
     canvas.save()
-    canvas.translate(x + boxW / 2f, y + boxH / 2f)
+    canvas.translate(x + boxW / 2f, centerY)
     canvas.rotate(item.shapeRotationDeg)
     drawShapeOnAndroidCanvas(canvas, item.shapeKind, drawSpan, paint)
     canvas.restore()
+
+    if (label.isNotEmpty()) {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            textSize = (item.sizeSp.coerceIn(10f, 34f) * 0.78f).coerceAtLeast(8f)
+            textAlign = Paint.Align.CENTER
+            this.typeface = typeface
+        }
+        val fm = textPaint.fontMetrics
+        val ly = when (item.shapeKind) {
+            ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
+            ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
+            else -> y + shapeAreaH + extraLabelPt * 0.48f
+        }
+        canvas.drawText(label, x + boxW / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)
+    }
 }
 
-/**
- * PDF renderer for ExamItemType.DIVIDER matching the on-canvas horizontal rule.
- */
 fun drawPdfDividerItem(
     canvas: android.graphics.Canvas,
     item: ExamItem,
