@@ -35,9 +35,17 @@ class ExampleRobolectricTest {
         // Initially all social links must be hidden
         assertTrue(manager.state.value.socialLinks.none { it.isVisible })
 
-        // Verify default developer PIN
-        assertTrue(manager.verifyPin("2026"))
+        // Verify default developer PIN (Abu_Edward1986) and rejection of old/wrong PINs
+        assertTrue(manager.verifyPin("Abu_Edward1986"))
+        assertFalse(manager.verifyPin("2026"))
         assertFalse(manager.verifyPin("0000"))
+
+        // Verify legacy saved "2026" PIN migrates automatically to "Abu_Edward1986"
+        val prefs = context.getSharedPreferences("hussein_abu_edward_dev_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("developer_pin", "2026").apply()
+        val migratedManager = DeveloperSettingsManager(context)
+        assertTrue(migratedManager.verifyPin("Abu_Edward1986"))
+        assertFalse(migratedManager.verifyPin("2026"))
 
         // Developer adds and enables Telegram and custom website
         manager.updateSocialLink("tg", "تيليجرام", "https://t.me/hussein_exams", true)
@@ -271,6 +279,17 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val doc = com.example.canvas.ExamDocument(
             title = "اختبار متعدد الصفحات",
+            headerFooter = com.example.canvas.ExamHeaderFooter(
+                borderStyle = com.example.canvas.PageBorderStyle.ORNATE_CORNERS
+            ),
+            watermark = com.example.canvas.WatermarkConfig(
+                mode = com.example.canvas.WatermarkMode.TEXT,
+                text = "نموذج سري",
+                alpha = 0.16f,
+                rotationDeg = -32f,
+                fontSizeSp = 46f,
+                colorHex = "#334155"
+            ),
             pages = listOf(
                 com.example.canvas.ExamPage(
                     wordBody = "الصفحة الأولى: س١/ أجب عن الآتي\n\\frac{٣}{٥} + س2",
@@ -302,6 +321,21 @@ class ExampleRobolectricTest {
                             shapeRotationDeg = 15f,
                             x = 0.2f,
                             y = 0.65f
+                        ),
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.TABLE,
+                            tableRows = 2,
+                            tableCols = 3,
+                            tableCells = listOf(
+                                listOf("ت", "السؤال", "الدرجة"),
+                                listOf("١", "عرّف الفاعل", "٥")
+                            ),
+                            tableHeaderRow = true,
+                            tableWidthFraction = 0.80f,
+                            tableBorderPt = 1.2f,
+                            sizeSp = 13f,
+                            x = 0.1f,
+                            y = 0.75f
                         )
                     )
                 ),
@@ -317,6 +351,10 @@ class ExampleRobolectricTest {
         val encoded = com.example.canvas.ExamCanvasJson.encodeDocument(doc)
         val decoded = com.example.canvas.ExamCanvasJson.decodeDocument(encoded)
         assertEquals(3, decoded?.pages?.size)
+        assertEquals(com.example.canvas.PageBorderStyle.ORNATE_CORNERS, decoded?.headerFooter?.borderStyle)
+        assertEquals(com.example.canvas.WatermarkMode.TEXT, decoded?.watermark?.mode)
+        assertEquals("نموذج سري", decoded?.watermark?.text)
+        assertEquals(0.16f, decoded?.watermark?.alpha ?: 0f, 0.01f)
         val p0 = decoded?.pages?.get(0)!!
         assertEquals(1.6f, p0.wordLineSpacing, 0.01f)
         assertEquals(0.5f, p0.wordLetterSpacingSp, 0.01f)
@@ -327,6 +365,12 @@ class ExampleRobolectricTest {
         assertEquals(72f, p0.items[1].sizeSp, 0.01f)
         assertTrue(p0.items[1].isUnderlined)
         assertEquals(15f, p0.items[1].shapeRotationDeg, 0.01f)
+        val decodedTable = p0.items[2]
+        assertEquals(com.example.canvas.ExamItemType.TABLE, decodedTable.type)
+        assertEquals(2, decodedTable.tableRows)
+        assertEquals(3, decodedTable.tableCols)
+        assertTrue(decodedTable.tableHeaderRow)
+        assertEquals("عرّف الفاعل", decodedTable.tableCells[1][1])
 
         val bitmap = android.graphics.Bitmap.createBitmap(595, 842, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
@@ -336,7 +380,20 @@ class ExampleRobolectricTest {
                 page = p,
                 headerFooter = doc.headerFooter,
                 isFirstPage = idx == 0,
-                isLastPage = idx == doc.pages.lastIndex
+                isLastPage = idx == doc.pages.lastIndex,
+                watermark = doc.watermark
+            )
+        }
+        // Verify all 7 page border styles render cleanly
+        assertEquals(7, com.example.canvas.PageBorderStyle.entries.size)
+        com.example.canvas.PageBorderStyle.entries.forEach { border ->
+            com.example.canvas.ExamCanvasPdfExporter.renderPageForTest(
+                canvas = canvas,
+                page = doc.pages[0],
+                headerFooter = doc.headerFooter.copy(borderStyle = border),
+                isFirstPage = true,
+                isLastPage = true,
+                watermark = doc.watermark
             )
         }
         assertFalse(bitmap.isRecycled)

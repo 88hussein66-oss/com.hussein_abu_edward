@@ -4,11 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,11 +42,9 @@ import com.example.ui.theme.CairoFontFamily
 import com.example.util.MathExpressionEngine
 
 /**
- * Direct Word-like editable paper body inside the A4 sheet.
- * Renders plain rich-formatted text (font sizes 1..72, bold, underline,
- * superscript/subscript, line spacing, letter spacing) with 1:1 cursor/selection
- * mapping, and seamlessly switches lines to live stacked fraction/root slots
- * when inline math tokens (\frac / \arsqrt) are inserted.
+ * Direct Word-like editable paper body inside an A4 sheet.
+ * Works cleanly inside a vertically stacked multi-page Word-style document scroll
+ * without conflicting nested scroll containers.
  */
 @Composable
 fun WordPageDirectBody(
@@ -70,20 +66,19 @@ fun WordPageDirectBody(
 
     val density = LocalDensity.current
     val paperWidthDp = with(density) { paperWidthPx.toDp() }
-    val paperHeightDp = with(density) { paperHeightPx.toDp() }
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
 
     val topPt = if (isFirstPage && headerFooter.showHeader) {
         OfficialHeaderMetrics.HEADER_DIVIDER_Y + 10f
     } else {
-        OfficialHeaderMetrics.BORDER_INSET + 14f
+        OfficialHeaderMetrics.BORDER_INSET + 18f
     }
     val bottomPt = if (isLastPage && headerFooter.showFooter) {
         OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 8f
     } else {
-        OfficialHeaderMetrics.A4_H - OfficialHeaderMetrics.BORDER_INSET - 14f
+        OfficialHeaderMetrics.A4_H - OfficialHeaderMetrics.BORDER_INSET - 18f
     }
-    val sidePt = OfficialHeaderMetrics.BORDER_INSET + 16f
+    val sidePt = OfficialHeaderMetrics.BORDER_INSET + 18f
 
     val topDp = (topPt * scale).dp
     val bottomPadDp = ((OfficialHeaderMetrics.A4_H - bottomPt) * scale).coerceAtLeast(8f).dp
@@ -111,7 +106,7 @@ fun WordPageDirectBody(
 
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequestToken) {
-        if (focusRequestToken > 0) {
+        if (focusRequestToken > 0 && isFocused) {
             try {
                 focusRequester.requestFocus()
             } catch (_: Exception) {
@@ -128,13 +123,10 @@ fun WordPageDirectBody(
                 top = topDp,
                 bottom = bottomPadDp
             )
+            .clipToBounds()
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 if (MathExpressionEngine.containsMathMarkup(page.wordBody)) {
                     WordRichTextEditor(
                         text = page.wordBody,
@@ -152,7 +144,7 @@ fun WordPageDirectBody(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = (paperHeightDp * 0.55f))
+                            .weight(1f)
                             .testTag("word_direct_body_math")
                     )
                 } else {
@@ -174,11 +166,14 @@ fun WordPageDirectBody(
                     }
 
                     val richTransformation = remember(
+                        page.id,
                         page.wordBody,
                         page.wordSpans,
                         page.wordFontSizeSp,
                         page.wordBold,
                         page.wordUnderline,
+                        page.wordLineSpacing,
+                        page.wordLetterSpacingSp,
                         scale
                     ) {
                         VisualTransformation { annotated ->
@@ -210,19 +205,25 @@ fun WordPageDirectBody(
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = (paperHeightDp * 0.58f))
+                            .weight(1f)
                             .focusRequester(focusRequester)
                             .onFocusChanged { focusState ->
-                                onFocusChange(focusState.isFocused)
                                 if (focusState.isFocused) {
+                                    onFocusChange(true)
                                     onSelectionChange(tfv.selection)
+                                } else {
+                                    onFocusChange(false)
                                 }
                             }
                             .testTag("word_direct_body_input"),
                         decorationBox = { inner ->
                             if (tfv.text.isEmpty()) {
                                 Text(
-                                    text = "اكتب مباشرة هنا كما في Word — واضغط على الأدوات لإدراج كسر، جذر، تسطير، أس x²، أو شكل هندسي...",
+                                    text = if (isFirstPage) {
+                                        "اكتب مباشرة هنا كما في Word — واضغط على الأدوات لإدراج كسر، جذر، جدول، علامة مائية، إطار، أو شكل هندسي..."
+                                    } else {
+                                        "تكملة الصفحة ${if (isLastPage) "الأخيرة" else ""} — اكتب مباشرة هنا..."
+                                    },
                                     fontFamily = CairoFontFamily,
                                     fontSize = (12.5f * scale).coerceAtLeast(8f).sp,
                                     lineHeight = (18f * scale).coerceAtLeast(11f).sp,

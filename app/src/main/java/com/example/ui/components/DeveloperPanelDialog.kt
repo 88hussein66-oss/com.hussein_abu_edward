@@ -122,7 +122,7 @@ fun DeveloperPinDialog(
                     },
                     label = { Text("الرمز السري للمطور") },
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     isError = errorText != null,
                     modifier = Modifier
@@ -484,7 +484,7 @@ fun DeveloperSettingsDialog(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("تغيير الرمز السري للمطور (الافتراضي: 2026)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("تغيير الرمز السري للمطور", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -493,8 +493,8 @@ fun DeveloperSettingsDialog(
                                 OutlinedTextField(
                                     value = newPinInput,
                                     onValueChange = { newPinInput = it },
-                                    label = { Text("رمز جديد (4 أرقام+)", fontSize = 11.sp) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    label = { Text("رمز جديد (4 أحرف/أرقام+)", fontSize = 11.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )

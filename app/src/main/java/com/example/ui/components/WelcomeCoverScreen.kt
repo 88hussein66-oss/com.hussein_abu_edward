@@ -260,7 +260,7 @@ fun WelcomeCoverScreen(
                     }
                 }
 
-                // Centerpiece: Academic Emblem, App Title, Designer Credit + Social Row
+                // Centerpiece: Academic Emblem, App Title, and Primary Action Buttons (Enter Questions & Import Word)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -295,7 +295,7 @@ fun WelcomeCoverScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • كسور وجذور • رسم هندسي • إدخال صوتي ذكي",
+                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • جداول • علامة مائية • إطارات • إدخال صوتي ذكي",
                         fontFamily = CairoFontFamily,
                         fontSize = 13.sp,
                         color = Color(0xFFE2E8F0),
@@ -303,107 +303,8 @@ fun WelcomeCoverScreen(
                         lineHeight = 20.sp
                     )
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(28.dp))
 
-                    // Highlighted Developer Credit Card + Social Media Icons below it
-                    Surface(
-                        color = Color(0x22FFFFFF),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.2.dp, Color(0x66FBBF24)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "تصميم وتطوير",
-                                fontFamily = CairoFontFamily,
-                                fontSize = 13.sp,
-                                color = Color(0xFFFDE68A),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "أبو إدوارد",
-                                fontFamily = CairoFontFamily,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                modifier = Modifier.testTag("welcome_developer_name")
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(
-                                text = "تواصل معنا عبر:",
-                                fontFamily = CairoFontFamily,
-                                fontSize = 12.sp,
-                                color = Color(0xFFCBD5E1)
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Requested 4 social platforms: Facebook, WhatsApp, Telegram, Instagram
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                welcomeSocialSpecs.forEach { spec ->
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = spec.accentColor,
-                                        shadowElevation = 4.dp,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { openSocialLink(spec) }
-                                            .testTag("welcome_social_${spec.id}")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = spec.icon,
-                                                contentDescription = spec.labelAr,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = spec.labelAr,
-                                                fontFamily = CairoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Any extra custom developer links that were explicitly enabled
-                            val extraActive = devState.socialLinks.filter { link ->
-                                link.isVisible && link.url.isNotBlank() &&
-                                    link.id !in setOf("fb", "wa", "tg", "ig")
-                            }
-                            if (extraActive.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                HiddenSocialLinksRow(socialLinks = extraActive)
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Action Buttons
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     Button(
                         onClick = onEnterEditor,
                         colors = ButtonDefaults.buttonColors(
@@ -413,11 +314,11 @@ fun WelcomeCoverScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .heightIn(min = 56.dp)
                             .testTag("welcome_enter_editor_button")
                     ) {
                         Text(
-                            text = "فتح محرر الأسئلة والكتابة",
+                            text = "دخول محرر الأسئلة والكتابة",
                             fontFamily = CairoFontFamily,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -430,14 +331,19 @@ fun WelcomeCoverScreen(
                         )
                     }
 
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     OutlinedButton(
                         onClick = onImportWordClick,
-                        border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.65f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.3.dp, Color.White.copy(alpha = 0.78f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0x22FFFFFF),
+                            contentColor = Color.White
+                        ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("welcome_import_word_button")
                     ) {
                         Icon(
@@ -452,6 +358,82 @@ fun WelcomeCoverScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+
+                // Bottom Section: Developer Credit ("تصميم وتطوير أبو إدوارد") + Social Media Buttons
+                Surface(
+                    color = Color(0x24FFFFFF),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.1.dp, Color(0x66FBBF24)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "تصميم وتطوير أبو إدوارد",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFFDE68A),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("welcome_developer_name")
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            welcomeSocialSpecs.forEach { spec ->
+                                Surface(
+                                    shape = RoundedCornerShape(13.dp),
+                                    color = spec.accentColor,
+                                    shadowElevation = 3.dp,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .clickable { openSocialLink(spec) }
+                                        .testTag("welcome_social_${spec.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = spec.icon,
+                                            contentDescription = spec.labelAr,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Text(
+                                            text = spec.labelAr,
+                                            fontFamily = CairoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Any extra custom developer links that were explicitly enabled
+                        val extraActive = devState.socialLinks.filter { link ->
+                            link.isVisible && link.url.isNotBlank() &&
+                                link.id !in setOf("fb", "wa", "tg", "ig")
+                        }
+                        if (extraActive.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HiddenSocialLinksRow(socialLinks = extraActive)
+                        }
                     }
                 }
             }

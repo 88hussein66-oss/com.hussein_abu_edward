@@ -30,10 +30,12 @@ data class SocialLinkItem(
 
 const val DEFAULT_GITHUB_REPO = "88hussein66-oss/com.hussein_abu_edward"
 
+const val DEFAULT_DEVELOPER_PIN = "Abu_Edward1986"
+
 data class DeveloperSettingsState(
     val socialLinks: List<SocialLinkItem> = emptyList(),
     val githubRepo: String = DEFAULT_GITHUB_REPO,
-    val developerPin: String = "2026"
+    val developerPin: String = DEFAULT_DEVELOPER_PIN
 )
 
 class DeveloperSettingsManager(context: Context) {
@@ -63,7 +65,13 @@ class DeveloperSettingsManager(context: Context) {
         }
         val savedRepo = prefs.getString("github_repo", null)
         val githubRepo = if (savedRepo.isNullOrBlank()) DEFAULT_GITHUB_REPO else savedRepo
-        val pin = prefs.getString("developer_pin", "2026") ?: "2026"
+        val savedPin = prefs.getString("developer_pin", null)
+        val pin = if (savedPin.isNullOrBlank() || savedPin == "2026") {
+            prefs.edit().putString("developer_pin", DEFAULT_DEVELOPER_PIN).apply()
+            DEFAULT_DEVELOPER_PIN
+        } else {
+            savedPin
+        }
         return DeveloperSettingsState(
             socialLinks = links,
             githubRepo = githubRepo,

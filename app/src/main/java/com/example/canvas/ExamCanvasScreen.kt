@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -104,6 +105,17 @@ import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Subscript
 import androidx.compose.material.icons.filled.Superscript
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.BorderOuter
+import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.theme.CairoFontFamily
@@ -115,11 +127,14 @@ private sealed class ActiveCanvasDialog {
     data class EditFraction(val itemId: String?, val num: String, val den: String) : ActiveCanvasDialog()
     data class EditAngle(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditShape(val item: ExamItem?) : ActiveCanvasDialog()
+    data class EditTable(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditRoot(val itemId: String?, val radicand: String, val index: String, val arabicRtl: Boolean) : ActiveCanvasDialog()
     data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
     data class CropImage(val sourcePath: String, val replaceItemId: String?) : ActiveCanvasDialog()
     data object FontSizePicker : ActiveCanvasDialog()
     data object TextSpacing : ActiveCanvasDialog()
+    data object PageBorders : ActiveCanvasDialog()
+    data object Watermark : ActiveCanvasDialog()
     data object SmartVoice : ActiveCanvasDialog()
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
@@ -141,7 +156,14 @@ fun ExamCanvasScreen(
     var activeDialog by remember { mutableStateOf<ActiveCanvasDialog?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var replaceImageTargetId by remember { mutableStateOf<String?>(null) }
-    var paperSize by remember { mutableStateOf(IntSize.Zero) }
+    val pagesListState = rememberLazyListState()
+
+    LaunchedEffect(state.scrollToPageToken) {
+        if (state.scrollToPageToken > 0) {
+            val target = state.scrollToPageTarget.coerceIn(0, (state.document.pages.size - 1).coerceAtLeast(0))
+            pagesListState.animateScrollToItem(target)
+        }
+    }
 
     val wordPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -269,6 +291,46 @@ fun ExamCanvasScreen(
                         strokePt = strokePt,
                         showLabel = showLabel
                     )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.EditTable -> {
+            TableEditorDialog(
+                initialItem = dialog.item,
+                onSave = { rows, cols, cells, headerRow, widthFrac, fontSizeSp, borderPt ->
+                    viewModel.addOrUpdateTable(
+                        existingId = dialog.item?.id,
+                        rows = rows,
+                        cols = cols,
+                        cells = cells,
+                        headerRow = headerRow,
+                        widthFraction = widthFrac,
+                        fontSizeSp = fontSizeSp,
+                        borderPt = borderPt
+                    )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.PageBorders -> {
+            PageBorderPickerDialog(
+                currentStyle = state.document.headerFooter.borderStyle,
+                onSelectStyle = { style -> viewModel.setPageBorderStyle(style) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.Watermark -> {
+            WatermarkDialog(
+                initial = state.document.watermark,
+                onStageImage = { uri, onReady -> viewModel.stageWatermarkImage(uri, onReady) },
+                onApply = { wm ->
+                    viewModel.updateWatermark(wm)
                     activeDialog = null
                 },
                 onDismiss = { activeDialog = null }
@@ -405,6 +467,7 @@ fun ExamCanvasScreen(
             ExamItemType.DIVIDER -> null
             ExamItemType.ROOT -> ActiveCanvasDialog.EditRoot(item.id, item.text, item.rootIndex, item.rootArabicRtl)
             ExamItemType.IMAGE -> ActiveCanvasDialog.ImageOptions(item.id)
+            ExamItemType.TABLE -> ActiveCanvasDialog.EditTable(item)
         }
     }
 
@@ -726,14 +789,14 @@ fun ExamCanvasScreen(
                         "غامق",
                         "tool_bold",
                         { viewModel.toggleSelectedBold() },
-                        active = (state.selectedItem?.bold == true) || (state.selectedItem == null && state.wordTypingBold)
+                        active = state.isCurrentBoldActive
                     )
                     CanvasToolButton(
                         Icons.Default.FormatUnderlined,
                         "تسطير",
                         "tool_underline",
                         { viewModel.toggleUnderline() },
-                        active = (state.selectedItem?.isUnderlined == true) || (state.selectedItem == null && state.wordTypingUnderline)
+                        active = state.isCurrentUnderlineActive
                     )
                     CanvasToolButton(
                         Icons.Default.Superscript,
@@ -831,6 +894,24 @@ fun ExamCanvasScreen(
                         { viewModel.addDivider() }
                     )
                     CanvasToolButton(
+                        Icons.Default.TableChart,
+                        "جدول",
+                        "tool_table",
+                        { activeDialog = ActiveCanvasDialog.EditTable(item = null) }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.BorderOuter,
+                        "الإطارات",
+                        "tool_borders",
+                        { activeDialog = ActiveCanvasDialog.PageBorders }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.BrandingWatermark,
+                        "علامة مائية",
+                        "tool_watermark",
+                        { activeDialog = ActiveCanvasDialog.Watermark }
+                    )
+                    CanvasToolButton(
                         Icons.Default.Title,
                         "الهامشة",
                         "tool_header_footer",
@@ -892,6 +973,18 @@ fun ExamCanvasScreen(
                             {
                                 state.selectedItem?.let {
                                     activeDialog = ActiveCanvasDialog.EditText(it, isNew = false)
+                                }
+                            }
+                        )
+                    }
+                    if (state.selectedItem?.type == ExamItemType.TABLE) {
+                        CanvasToolButton(
+                            Icons.Default.Tune,
+                            "تعديل الجدول",
+                            "tool_table_options",
+                            {
+                                state.selectedItem?.let {
+                                    activeDialog = ActiveCanvasDialog.EditTable(it)
                                 }
                             }
                         )
@@ -969,122 +1062,234 @@ fun ExamCanvasScreen(
                 }
             }
 
-            // Multi-page selector strip (shown cleanly when document has 2+ pages)
-            if (state.document.pages.size > 1) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
+            // Continuous Word-like Page Strip + Zoom Controls
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = { viewModel.adjustPaperZoom(-0.12f) },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("paper_zoom_out")
                     ) {
-                        state.document.pages.forEachIndexed { idx, _ ->
-                            FilterChip(
-                                selected = idx == state.currentPageIndex,
-                                onClick = { viewModel.selectPage(idx) },
-                                label = { Text("صفحة ${idx + 1}", fontSize = 12.sp) }
-                            )
-                        }
+                        Icon(Icons.Default.ZoomOut, contentDescription = "تصغير الورقة", modifier = Modifier.size(19.dp))
+                    }
+                    Text(
+                        text = "${(state.paperZoom * 100).roundToInt()}%",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    IconButton(
+                        onClick = { viewModel.adjustPaperZoom(0.12f) },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("paper_zoom_in")
+                    ) {
+                        Icon(Icons.Default.ZoomIn, contentDescription = "تكبير الورقة", modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "الصفحات (${state.document.pages.size}):",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    state.document.pages.forEachIndexed { idx, _ ->
+                        FilterChip(
+                            selected = idx == state.currentPageIndex,
+                            onClick = { viewModel.selectPage(idx, requestScroll = true) },
+                            label = { Text("${idx + 1}", fontSize = 11.5.sp) }
+                        )
                     }
                 }
             }
 
-            // Centered A4 Paper Canvas on #E8EBEF desk
-            Box(
+            // Vertically stacked A4 Word-style pages (Page 2 sits right below Page 1!)
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { viewModel.selectItem(null) })
-                    },
-                contentAlignment = Alignment.Center
+                    }
             ) {
-                // Use LTR coordinate space on the A4 sheet so (x, y) match PDF coordinates 1:1
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Box(
+                val baseSheetWidthDp = (maxWidth - 20.dp).coerceIn(220.dp, 680.dp)
+                val zoomedSheetWidthDp = (baseSheetWidthDp * state.paperZoom).coerceAtLeast(180.dp)
+                val allowHScroll = zoomedSheetWidthDp > maxWidth - 8.dp
+                val hScrollState = rememberScrollState()
+                val containerWidthDp = if (allowHScroll) zoomedSheetWidthDp + 24.dp else maxWidth
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (allowHScroll) Modifier.horizontalScroll(hScrollState) else Modifier)
+                ) {
+                    LazyColumn(
+                        state = pagesListState,
                         modifier = Modifier
-                            .padding(8.dp)
-                            .aspectRatio(210f / 297f, matchHeightConstraintsFirst = true)
-                            .shadow(6.dp, RoundedCornerShape(1.dp))
-                            .background(Color.White)
-                            .border(BorderStroke(1.2.dp, Color(0xFF1E293B)))
-                            .onSizeChanged { paperSize = it }
-                            .pointerInput(Unit) {
-                                detectTapGestures(onTap = { viewModel.focusWordPageInput() })
-                            }
+                            .width(containerWidthDp)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        val isFirstPage = state.currentPageIndex == 0
-                        val isLastPage = state.currentPageIndex == state.document.pages.lastIndex
+                    itemsIndexed(
+                        items = state.document.pages,
+                        key = { _, p -> p.id }
+                    ) { pageIndex, page ->
+                        val isFirstPage = pageIndex == 0
+                        val isLastPage = pageIndex == state.document.pages.lastIndex
+                        val isActivePage = pageIndex == state.currentPageIndex
+                        var localPaperSize by remember(page.id) { mutableStateOf(IntSize.Zero) }
 
-                        // Official editable frame, first-page ribbon banner, and last-page bottom signatures
-                        ExamCanvasOfficialFrameOverlay(
-                            headerFooter = state.document.headerFooter,
-                            paperWidthPx = paperSize.width,
-                            paperHeightPx = paperSize.height,
-                            isFirstPage = isFirstPage,
-                            isLastPage = isLastPage,
-                            onEditHeaderFooter = {
-                                activeDialog = ActiveCanvasDialog.EditHeaderFooter
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(zoomedSheetWidthDp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("صفحة ${pageIndex + 1} من ${state.document.pages.size}")
+                                        if (isFirstPage && isLastPage) append(" • الرأس والتذييل")
+                                        else if (isFirstPage) append(" • الرأس فقط")
+                                        else if (isLastPage) append(" • التذييل فقط")
+                                        else append(" • تكملة")
+                                    },
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isActivePage) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isActivePage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        )
 
-                        val orderedItems = remember(state.currentPage.items) {
-                            state.currentPage.items.sortedBy { it.zIndex }
-                        }
+                            // LTR coordinate space so (x, y) match PDF coordinates 1:1
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(210f / 297f)
+                                        .shadow(if (isActivePage) 8.dp else 4.dp, RoundedCornerShape(1.dp))
+                                        .background(Color.White)
+                                        .border(
+                                            BorderStroke(
+                                                if (isActivePage) 1.8.dp else 1.dp,
+                                                if (isActivePage) MaterialTheme.colorScheme.primary else Color(0xFF64748B)
+                                            )
+                                        )
+                                        .onSizeChanged { localPaperSize = it }
+                                        .pointerInput(page.id, pageIndex) {
+                                            detectTapGestures(onTap = { viewModel.focusWordPageInput(pageIndex) })
+                                        }
+                                        .testTag("a4_page_$pageIndex")
+                                ) {
+                                    // Watermark + Official border + first-page header + last-page footer
+                                    ExamCanvasOfficialFrameOverlay(
+                                        headerFooter = state.document.headerFooter,
+                                        paperWidthPx = localPaperSize.width,
+                                        paperHeightPx = localPaperSize.height,
+                                        isFirstPage = isFirstPage,
+                                        isLastPage = isLastPage,
+                                        watermark = state.document.watermark,
+                                        onEditHeaderFooter = {
+                                            activeDialog = ActiveCanvasDialog.EditHeaderFooter
+                                        }
+                                    )
 
-                        // Background floating items layered behind Word page body (zIndex < 0)
-                        orderedItems.filter { it.zIndex < 0 }.forEach { item ->
-                            ExamCanvasItemView(
-                                item = item,
-                                paperWidthPx = paperSize.width,
-                                paperHeightPx = paperSize.height,
-                                isSelected = item.id == state.selectedItemId,
-                                onSelect = { viewModel.selectItem(item.id) },
-                                onDoubleTap = { openEditorForItem(item) },
-                                onMove = { newX, newY -> viewModel.moveItem(item.id, newX, newY) },
-                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
-                                onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
-                            )
-                        }
+                                    val orderedItems = remember(page.items) {
+                                        page.items.sortedBy { it.zIndex }
+                                    }
 
-                        // Direct Microsoft Word-like editable paper body
-                        WordPageDirectBody(
-                            page = state.currentPage,
-                            headerFooter = state.document.headerFooter,
-                            paperWidthPx = paperSize.width,
-                            paperHeightPx = paperSize.height,
-                            isFirstPage = isFirstPage,
-                            isLastPage = isLastPage,
-                            isFocused = state.wordPageFocused,
-                            focusRequestToken = state.wordFocusRequestToken,
-                            pendingMathFocusOffset = state.pendingWordMathFocusOffset,
-                            onClearPendingMathFocus = { viewModel.clearPendingWordMathFocus() },
-                            onFocusChange = { focused -> viewModel.setWordPageFocused(focused) },
-                            onSelectionChange = { sel -> viewModel.updateWordSelection(sel) },
-                            onBodyTextChange = { text, sel -> viewModel.onWordBodyEdited(text, sel) }
-                        )
+                                    // Background floating items layered behind text (zIndex < 0)
+                                    orderedItems.filter { it.zIndex < 0 }.forEach { item ->
+                                        ExamCanvasItemView(
+                                            item = item,
+                                            paperWidthPx = localPaperSize.width,
+                                            paperHeightPx = localPaperSize.height,
+                                            isSelected = isActivePage && item.id == state.selectedItemId,
+                                            onSelect = { viewModel.selectItemOnPage(pageIndex, item.id) },
+                                            onDoubleTap = {
+                                                viewModel.selectItemOnPage(pageIndex, item.id)
+                                                openEditorForItem(item)
+                                            },
+                                            onMove = { newX, newY -> viewModel.moveItemOnPage(pageIndex, item.id, newX, newY) },
+                                            onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
+                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
+                                        )
+                                    }
 
-                        // Foreground floating items on top of Word body (zIndex >= 0)
-                        orderedItems.filter { it.zIndex >= 0 }.forEach { item ->
-                            ExamCanvasItemView(
-                                item = item,
-                                paperWidthPx = paperSize.width,
-                                paperHeightPx = paperSize.height,
-                                isSelected = item.id == state.selectedItemId,
-                                onSelect = { viewModel.selectItem(item.id) },
-                                onDoubleTap = { openEditorForItem(item) },
-                                onMove = { newX, newY -> viewModel.moveItem(item.id, newX, newY) },
-                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
-                                onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
-                            )
+                                    // Direct Microsoft Word-like editable body on THIS page
+                                    WordPageDirectBody(
+                                        page = page,
+                                        headerFooter = state.document.headerFooter,
+                                        paperWidthPx = localPaperSize.width,
+                                        paperHeightPx = localPaperSize.height,
+                                        isFirstPage = isFirstPage,
+                                        isLastPage = isLastPage,
+                                        isFocused = isActivePage && state.wordPageFocused,
+                                        focusRequestToken = if (isActivePage) state.wordFocusRequestToken else 0,
+                                        pendingMathFocusOffset = if (isActivePage) state.pendingWordMathFocusOffset else null,
+                                        onClearPendingMathFocus = { viewModel.clearPendingWordMathFocus() },
+                                        onFocusChange = { focused ->
+                                            if (focused) {
+                                                viewModel.setWordPageFocusedOnPage(pageIndex, true)
+                                            } else if (isActivePage) {
+                                                viewModel.setWordPageFocusedOnPage(pageIndex, false)
+                                            }
+                                        },
+                                        onSelectionChange = { sel -> viewModel.updateWordSelectionOnPage(pageIndex, sel) },
+                                        onBodyTextChange = { text, sel -> viewModel.onWordBodyEditedOnPage(pageIndex, text, sel) }
+                                    )
+
+                                    // Foreground floating items on top of Word body (zIndex >= 0)
+                                    orderedItems.filter { it.zIndex >= 0 }.forEach { item ->
+                                        ExamCanvasItemView(
+                                            item = item,
+                                            paperWidthPx = localPaperSize.width,
+                                            paperHeightPx = localPaperSize.height,
+                                            isSelected = isActivePage && item.id == state.selectedItemId,
+                                            onSelect = { viewModel.selectItemOnPage(pageIndex, item.id) },
+                                            onDoubleTap = {
+                                                viewModel.selectItemOnPage(pageIndex, item.id)
+                                                openEditorForItem(item)
+                                            },
+                                            onMove = { newX, newY -> viewModel.moveItemOnPage(pageIndex, item.id, newX, newY) },
+                                            onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
+                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    // Convenient Word-style button right beneath the last page to append another sheet
+                    item(key = "append_page_footer_button") {
+                        OutlinedButton(
+                            onClick = { viewModel.addPage() },
+                            modifier = Modifier
+                                .padding(top = 4.dp, bottom = 72.dp)
+                                .testTag("append_page_below_button")
+                        ) {
+                            Icon(Icons.Default.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("إضافة صفحة جديدة أسفل هذه الصفحة", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 }
             }
         }

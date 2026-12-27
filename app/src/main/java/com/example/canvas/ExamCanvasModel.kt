@@ -11,7 +11,8 @@ enum class ExamItemType {
     ANGLE,
     SHAPE,
     DIVIDER,
-    IMAGE
+    IMAGE,
+    TABLE
 }
 
 enum class ExamShapeKind(val labelAr: String) {
@@ -28,9 +29,31 @@ enum class ExamShapeKind(val labelAr: String) {
 
 enum class PageBorderStyle(val labelAr: String) {
     DASH_DOT("إطار منقط-شرطة (رسمي)"),
-    SOLID("إطار متصل"),
+    SOLID("إطار مفرد متصل"),
+    DOUBLE_LINE("إطار مزدوج رسمي"),
+    THICK_INNER_THIN("عريض خارجي ورفيع داخلي"),
+    ORNATE_CORNERS("إطار بزوايا مزخرفة"),
+    ROUNDED_FRAME("إطار بزوايا دائرية"),
     NONE("بدون إطار")
 }
+
+enum class WatermarkMode(val labelAr: String) {
+    NONE("بدون علامة مائية"),
+    TEXT("نص مائي"),
+    IMAGE("صورة مائية")
+}
+
+data class WatermarkConfig(
+    val mode: WatermarkMode = WatermarkMode.NONE,
+    val text: String = "نسخة أصلية",
+    val colorHex: String = "#1E3A8A",
+    val fontSizeSp: Float = 44f,
+    val alpha: Float = 0.14f,
+    val rotationDeg: Float = -35f,
+    val imagePath: String? = null,
+    val imageWidthFraction: Float = 0.52f,
+    val bold: Boolean = true
+)
 
 data class ExamHeaderFooter(
     val showHeader: Boolean = true,
@@ -84,6 +107,13 @@ data class ExamItem(
     val labelBottom: String = "",
     val labelRight: String = "",
     val labelLeft: String = "",
+    // Table properties
+    val tableRows: Int = 3,
+    val tableCols: Int = 3,
+    val tableCells: List<List<String>> = emptyList(),
+    val tableHeaderRow: Boolean = true,
+    val tableWidthFraction: Float = 0.86f,
+    val tableBorderPt: Float = 1.0f,
     val zIndex: Int = 0
 )
 
@@ -103,6 +133,7 @@ data class ExamDocument(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "أسئلة امتحانات نصف السنة",
     val headerFooter: ExamHeaderFooter = ExamHeaderFooter(),
+    val watermark: WatermarkConfig = WatermarkConfig(),
     val pages: List<ExamPage> = defaultStarterPages(),
     val updatedAtMs: Long = System.currentTimeMillis()
 )
@@ -131,6 +162,7 @@ object ExamCanvasJson {
         root.put("title", doc.title)
         root.put("updatedAtMs", doc.updatedAtMs)
         root.put("headerFooter", encodeHeaderFooter(doc.headerFooter))
+        root.put("watermark", encodeWatermark(doc.watermark))
         val pagesArr = JSONArray()
         for (page in doc.pages) {
             val pObj = JSONObject()
@@ -159,6 +191,8 @@ object ExamCanvasJson {
             val root = JSONObject(raw)
             val hfObj = root.optJSONObject("headerFooter")
             val headerFooter = if (hfObj != null) decodeHeaderFooter(hfObj) else ExamHeaderFooter()
+            val wmObj = root.optJSONObject("watermark")
+            val watermark = if (wmObj != null) decodeWatermark(wmObj) else WatermarkConfig()
             val pagesArr = root.optJSONArray("pages") ?: JSONArray()
             val pages = mutableListOf<ExamPage>()
             for (i in 0 until pagesArr.length()) {
@@ -190,6 +224,7 @@ object ExamCanvasJson {
                 id = root.optString("id", UUID.randomUUID().toString()),
                 title = root.optString("title", "أسئلة امتحانات نصف السنة"),
                 headerFooter = headerFooter,
+                watermark = watermark,
                 pages = pages,
                 updatedAtMs = root.optLong("updatedAtMs", System.currentTimeMillis())
             )
@@ -267,6 +302,37 @@ object ExamCanvasJson {
         )
     }
 
+    private fun encodeWatermark(wm: WatermarkConfig): JSONObject = JSONObject().apply {
+        put("mode", wm.mode.name)
+        put("text", wm.text)
+        put("colorHex", wm.colorHex)
+        put("fontSizeSp", wm.fontSizeSp.toDouble())
+        put("alpha", wm.alpha.toDouble())
+        put("rotationDeg", wm.rotationDeg.toDouble())
+        put("imagePath", wm.imagePath ?: "")
+        put("imageWidthFraction", wm.imageWidthFraction.toDouble())
+        put("bold", wm.bold)
+    }
+
+    private fun decodeWatermark(obj: JSONObject): WatermarkConfig {
+        val mode = try {
+            WatermarkMode.valueOf(obj.optString("mode", WatermarkMode.NONE.name))
+        } catch (_: Exception) {
+            WatermarkMode.NONE
+        }
+        return WatermarkConfig(
+            mode = mode,
+            text = obj.optString("text", "نسخة أصلية"),
+            colorHex = obj.optString("colorHex", "#1E3A8A"),
+            fontSizeSp = obj.optDouble("fontSizeSp", 44.0).toFloat().coerceIn(14f, 72f),
+            alpha = obj.optDouble("alpha", 0.14).toFloat().coerceIn(0.04f, 0.60f),
+            rotationDeg = obj.optDouble("rotationDeg", -35.0).toFloat().coerceIn(-90f, 90f),
+            imagePath = obj.optString("imagePath").takeIf { it.isNotBlank() },
+            imageWidthFraction = obj.optDouble("imageWidthFraction", 0.52).toFloat().coerceIn(0.15f, 0.90f),
+            bold = obj.optBoolean("bold", true)
+        )
+    }
+
     private fun encodeItem(item: ExamItem): JSONObject = JSONObject().apply {
         put("id", item.id)
         put("type", item.type.name)
@@ -298,6 +364,18 @@ object ExamCanvasJson {
         put("labelBottom", item.labelBottom)
         put("labelRight", item.labelRight)
         put("labelLeft", item.labelLeft)
+        put("tableRows", item.tableRows)
+        put("tableCols", item.tableCols)
+        val cellsArr = JSONArray()
+        for (row in item.tableCells) {
+            val rowArr = JSONArray()
+            for (cell in row) rowArr.put(cell)
+            cellsArr.put(rowArr)
+        }
+        put("tableCells", cellsArr)
+        put("tableHeaderRow", item.tableHeaderRow)
+        put("tableWidthFraction", item.tableWidthFraction.toDouble())
+        put("tableBorderPt", item.tableBorderPt.toDouble())
         put("zIndex", item.zIndex)
     }
 
@@ -345,7 +423,27 @@ object ExamCanvasJson {
             labelBottom = obj.optString("labelBottom", ""),
             labelRight = obj.optString("labelRight", ""),
             labelLeft = obj.optString("labelLeft", ""),
+            tableRows = obj.optInt("tableRows", 3).coerceIn(1, 12),
+            tableCols = obj.optInt("tableCols", 3).coerceIn(1, 8),
+            tableCells = decodeTableCells(obj.optJSONArray("tableCells")),
+            tableHeaderRow = obj.optBoolean("tableHeaderRow", true),
+            tableWidthFraction = obj.optDouble("tableWidthFraction", 0.86).toFloat().coerceIn(0.20f, 0.95f),
+            tableBorderPt = obj.optDouble("tableBorderPt", 1.0).toFloat().coerceIn(0.4f, 4.0f),
             zIndex = obj.optInt("zIndex", 0)
         )
+    }
+
+    private fun decodeTableCells(arr: JSONArray?): List<List<String>> {
+        if (arr == null) return emptyList()
+        val rows = mutableListOf<List<String>>()
+        for (i in 0 until arr.length()) {
+            val rowArr = arr.optJSONArray(i) ?: continue
+            val row = mutableListOf<String>()
+            for (j in 0 until rowArr.length()) {
+                row.add(rowArr.optString(j, ""))
+            }
+            rows.add(row)
+        }
+        return rows
     }
 }

@@ -58,6 +58,7 @@ fun ExamCanvasOfficialFrameOverlay(
     paperHeightPx: Int,
     isFirstPage: Boolean,
     isLastPage: Boolean,
+    watermark: WatermarkConfig = WatermarkConfig(),
     onEditHeaderFooter: () -> Unit
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
@@ -67,27 +68,19 @@ fun ExamCanvasOfficialFrameOverlay(
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Outer decorative frame (Dash-Dot like official Iraqi exam sheet, Solid, or None)
+        // 0. Optional Watermark behind frame content & body text on every page
+        ExamCanvasWatermarkOverlay(
+            watermark = watermark,
+            scale = scale
+        )
+
+        // 1. Outer decorative frame (7 print-ready official exam styles)
         if (headerFooter.borderStyle != PageBorderStyle.NONE) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val inset = OfficialHeaderMetrics.BORDER_INSET * scale * density.density
-                val strokeW = (if (headerFooter.borderStyle == PageBorderStyle.DASH_DOT) 3.4f else 1.8f) * scale * density.density
-                val dashEffect = if (headerFooter.borderStyle == PageBorderStyle.DASH_DOT) {
-                    val dash = 14f * scale * density.density
-                    val gap = 6f * scale * density.density
-                    val dot = 3f * scale * density.density
-                    PathEffect.dashPathEffect(floatArrayOf(dash, gap, dot, gap), 0f)
-                } else {
-                    null
-                }
-                drawRect(
-                    color = Color.Black,
-                    topLeft = Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(
-                        width = (size.width - inset * 2f).coerceAtLeast(1f),
-                        height = (size.height - inset * 2f).coerceAtLeast(1f)
-                    ),
-                    style = Stroke(width = strokeW, pathEffect = dashEffect)
+                drawPageBorderCompose(
+                    style = headerFooter.borderStyle,
+                    inset = OfficialHeaderMetrics.BORDER_INSET * scale * density.density,
+                    pxPerPt = scale * density.density
                 )
             }
         }

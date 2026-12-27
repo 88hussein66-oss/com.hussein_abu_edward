@@ -109,7 +109,8 @@ fun ExamCanvasItemView(
         item.type == ExamItemType.FRACTION ||
         item.type == ExamItemType.ROOT ||
         item.type == ExamItemType.IMAGE ||
-        item.type == ExamItemType.DIVIDER
+        item.type == ExamItemType.DIVIDER ||
+        item.type == ExamItemType.TABLE
 
     Box(
         modifier = Modifier
@@ -272,6 +273,79 @@ fun ExamCanvasItemView(
                     color = itemColor,
                     scale = scale
                 )
+            }
+
+            ExamItemType.TABLE -> {
+                Box {
+                    CanvasTableContent(
+                        item = item,
+                        paperWidthDpValue = paperWidthDp.value,
+                        scale = scale,
+                        borderColor = itemColor
+                    )
+                    if (isSelected) {
+                        ResizeCornerHandle(
+                            itemId = item.id,
+                            paperWidthDpValue = paperWidthDp.value,
+                            contentDescription = "اسحب لتغيير عرض الجدول",
+                            onResizeDelta = onResizeShapeDelta,
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasTableContent(
+    item: ExamItem,
+    paperWidthDpValue: Float,
+    scale: Float,
+    borderColor: Color
+) {
+    val rows = item.tableRows.coerceIn(1, 12)
+    val cols = item.tableCols.coerceIn(1, 8)
+    val tableWidthDp = (paperWidthDpValue * item.tableWidthFraction.coerceIn(0.25f, 0.94f)).dp
+    val strokeDp = (item.tableBorderPt * scale).coerceAtLeast(0.6f).dp
+    val fontSp = (item.sizeSp.coerceIn(6f, 36f) * scale).coerceAtLeast(5.5f).sp
+    val lineHSp = (item.sizeSp.coerceIn(6f, 36f) * scale * 1.25f).coerceAtLeast(7f).sp
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(
+            modifier = Modifier
+                .width(tableWidthDp)
+                .border(strokeDp, borderColor)
+        ) {
+            for (r in 0 until rows) {
+                val isHeader = r == 0 && item.tableHeaderRow
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (isHeader) Color(0xFFE2E8F0) else Color.White)
+                ) {
+                    for (c in 0 until cols) {
+                        val cellText = item.tableCells.getOrNull(r)?.getOrNull(c).orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(strokeDp * 0.65f, borderColor)
+                                .padding(horizontal = (5f * scale).dp, vertical = (4f * scale).dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = cellText.ifEmpty { " " },
+                                fontFamily = CairoFontFamily,
+                                fontSize = fontSp,
+                                lineHeight = lineHSp,
+                                fontWeight = if (isHeader || item.bold) FontWeight.Bold else FontWeight.Normal,
+                                color = borderColor,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
             }
         }
     }

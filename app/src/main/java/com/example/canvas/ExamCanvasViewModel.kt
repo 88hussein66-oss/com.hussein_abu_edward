@@ -31,6 +31,9 @@ data class ExamCanvasUiState(
     val pendingWordMathFocusOffset: Int? = null,
     val englishDigits: Boolean = false,
     val showBorderOnPdf: Boolean = true,
+    val paperZoom: Float = 1.0f,
+    val scrollToPageToken: Int = 0,
+    val scrollToPageTarget: Int = 0,
     val savedDocuments: List<ExamDocument> = emptyList(),
     val statusMessage: String? = null
 ) {
@@ -44,6 +47,32 @@ data class ExamCanvasUiState(
         get() = selectedItem?.sizeSp
             ?: wordTypingFontSizeSp
             ?: currentPage.wordFontSizeSp
+
+    val isCurrentBoldActive: Boolean
+        get() = when {
+            selectedItem != null -> selectedItem?.bold == true
+            wordSelection.end > wordSelection.start -> {
+                ExamRichTextFormat.hasStyleInRange(
+                    currentPage.wordSpans,
+                    minOf(wordSelection.start, wordSelection.end),
+                    maxOf(wordSelection.start, wordSelection.end)
+                ) { it.bold } || currentPage.wordBold
+            }
+            else -> currentPage.wordBold || wordTypingBold
+        }
+
+    val isCurrentUnderlineActive: Boolean
+        get() = when {
+            selectedItem != null -> selectedItem?.isUnderlined == true
+            wordSelection.end > wordSelection.start -> {
+                ExamRichTextFormat.hasStyleInRange(
+                    currentPage.wordSpans,
+                    minOf(wordSelection.start, wordSelection.end),
+                    maxOf(wordSelection.start, wordSelection.end)
+                ) { it.underline } || currentPage.wordUnderline
+            }
+            else -> currentPage.wordUnderline || wordTypingUnderline
+        }
 }
 
 class ExamCanvasViewModel(application: Application) : AndroidViewModel(application) {
@@ -95,30 +124,52 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     private fun nextMaxZ(items: List<ExamItem>): Int = ((items.maxOfOrNull { it.zIndex } ?: 0) + 1).coerceAtLeast(1)
     private fun nextMinZ(items: List<ExamItem>): Int = ((items.minOfOrNull { it.zIndex } ?: 0) - 1).coerceAtMost(-1)
 
-    fun selectItem(id: String?) {
-        _uiState.update {
-            it.copy(
+    private fun updatePageAt(pageIndex: Int, transform: (ExamPage) -> ExamPage) {
+        val state = _uiState.value
+        val idx = pageIndex.coerceIn(state.document.pages.indices)
+        val newPages = state.document.pages.toMutableList()
+        newPages[idx] = transform(newPages[idx])
+        persistActive(state.document.copy(pages = newPages))
+    }
+
+    fun selectItemOnPage(pageIndex: Int, id: String?) {
+        _uiState.update { state ->
+            val idx = pageIndex.coerceIn(state.document.pages.indices)
+            state.copy(
+                currentPageIndex = idx,
                 selectedItemId = id,
-                wordPageFocused = if (id != null) false else it.wordPageFocused
+                wordPageFocused = if (id != null) false else state.wordPageFocused
+            )
+        }
+    }
+
+    fun selectItem(id: String?) {
+        selectItemOnPage(_uiState.value.currentPageIndex, id)
+    }
+
+    fun setWordPageFocusedOnPage(pageIndex: Int, focused: Boolean) {
+        _uiState.update { state ->
+            val idx = if (focused) pageIndex.coerceIn(state.document.pages.indices) else state.currentPageIndex
+            state.copy(
+                currentPageIndex = idx,
+                wordPageFocused = focused,
+                selectedItemId = if (focused) null else state.selectedItemId
             )
         }
     }
 
     fun setWordPageFocused(focused: Boolean) {
-        _uiState.update {
-            it.copy(
-                wordPageFocused = focused,
-                selectedItemId = if (focused) null else it.selectedItemId
-            )
-        }
+        setWordPageFocusedOnPage(_uiState.value.currentPageIndex, focused)
     }
 
-    fun focusWordPageInput() {
-        _uiState.update {
-            it.copy(
+    fun focusWordPageInput(pageIndex: Int = _uiState.value.currentPageIndex) {
+        _uiState.update { state ->
+            val idx = pageIndex.coerceIn(state.document.pages.indices)
+            state.copy(
+                currentPageIndex = idx,
                 selectedItemId = null,
                 wordPageFocused = true,
-                wordFocusRequestToken = it.wordFocusRequestToken + 1
+                wordFocusRequestToken = state.wordFocusRequestToken + 1
             )
         }
     }
@@ -127,18 +178,25 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(pendingWordMathFocusOffset = null) }
     }
 
-    fun updateWordSelection(selection: TextRange) {
-        val maxLen = _uiState.value.currentPage.wordBody.length
+    fun updateWordSelectionOnPage(pageIndex: Int, selection: TextRange) {
+        val state = _uiState.value
+        val idx = pageIndex.coerceIn(state.document.pages.indices)
+        val maxLen = state.document.pages[idx].wordBody.length
         val safe = TextRange(
             selection.start.coerceIn(0, maxLen),
             selection.end.coerceIn(0, maxLen)
         )
-        _uiState.update { it.copy(wordSelection = safe) }
+        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = safe) }
     }
 
-    fun onWordBodyEdited(newText: String, newSelection: TextRange) {
+    fun updateWordSelection(selection: TextRange) {
+        updateWordSelectionOnPage(_uiState.value.currentPageIndex, selection)
+    }
+
+    fun onWordBodyEditedOnPage(pageIndex: Int, newText: String, newSelection: TextRange) {
         val state = _uiState.value
-        val page = state.currentPage
+        val idx = pageIndex.coerceIn(state.document.pages.indices)
+        val page = state.document.pages[idx]
         val oldText = page.wordBody
         var updatedSpans = ExamRichTextFormat.adjustSpansForTextEdit(page.wordSpans, oldText, newText)
 
@@ -178,8 +236,11 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             newSelection.start.coerceIn(0, newText.length),
             newSelection.end.coerceIn(0, newText.length)
         )
-        updateCurrentPage { it.copy(wordBody = newText, wordSpans = updatedSpans) }
-        _uiState.update { it.copy(wordSelection = safeSel) }
+        updatePageAt(idx) { it.copy(wordBody = newText, wordSpans = updatedSpans) }
+        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = safeSel) }
+    }
+    fun onWordBodyEdited(newText: String, newSelection: TextRange) {
+        onWordBodyEditedOnPage(_uiState.value.currentPageIndex, newText, newSelection)
     }
 
     fun insertTextIntoWordBody(textToInsert: String) {
@@ -231,10 +292,16 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun selectPage(index: Int) {
+    fun selectPage(index: Int, requestScroll: Boolean = false) {
         _uiState.update { state ->
             val clamped = index.coerceIn(state.document.pages.indices)
-            state.copy(currentPageIndex = clamped, selectedItemId = null, wordSelection = TextRange.Zero)
+            state.copy(
+                currentPageIndex = clamped,
+                selectedItemId = null,
+                wordSelection = TextRange.Zero,
+                scrollToPageTarget = if (requestScroll) clamped else state.scrollToPageTarget,
+                scrollToPageToken = if (requestScroll) state.scrollToPageToken + 1 else state.scrollToPageToken
+            )
         }
     }
 
@@ -243,6 +310,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val newPage = ExamPage(
             items = emptyList(),
             wordFontSizeSp = state.currentPage.wordFontSizeSp,
+            wordBold = state.currentPage.wordBold,
+            wordUnderline = state.currentPage.wordUnderline,
             wordLineSpacing = state.currentPage.wordLineSpacing,
             wordLetterSpacingSp = state.currentPage.wordLetterSpacingSp
         )
@@ -254,7 +323,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 currentPageIndex = newIndex,
                 selectedItemId = null,
                 wordSelection = TextRange.Zero,
-                statusMessage = "تمت إضافة صفحة (${newIndex + 1}) وترحيل الفوتر إليها"
+                scrollToPageTarget = newIndex,
+                scrollToPageToken = it.scrollToPageToken + 1,
+                statusMessage = "تمت إضافة صفحة (${newIndex + 1}) أسفل السابقة وترحيل التذييل إليها"
             )
         }
     }
@@ -262,6 +333,100 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     fun updateHeaderFooter(hf: ExamHeaderFooter) {
         persistActive(_uiState.value.document.copy(headerFooter = hf))
         _uiState.update { it.copy(statusMessage = "تم حفظ الهامشة والإطار والتوقيع") }
+    }
+
+    fun setPageBorderStyle(style: PageBorderStyle) {
+        val curr = _uiState.value.document.headerFooter
+        persistActive(_uiState.value.document.copy(headerFooter = curr.copy(borderStyle = style)))
+        _uiState.update { it.copy(statusMessage = "تم تطبيق إطار الصفحة: ${style.labelAr}") }
+    }
+
+    fun updateWatermark(watermark: WatermarkConfig) {
+        persistActive(_uiState.value.document.copy(watermark = watermark))
+        _uiState.update {
+            it.copy(
+                statusMessage = when (watermark.mode) {
+                    WatermarkMode.NONE -> "تمت إزالة العلامة المائية"
+                    WatermarkMode.TEXT -> "تم تطبيق العلامة المائية النصية على كل الصفحات"
+                    WatermarkMode.IMAGE -> "تم تطبيق العلامة المائية الصورية على كل الصفحات"
+                }
+            )
+        }
+    }
+
+    fun stageWatermarkImage(uri: Uri, onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                repository.copyImageToInternalStorage(uri)
+            }
+            if (saved != null) {
+                onReady(saved.first)
+            } else {
+                _uiState.update { it.copy(statusMessage = "تعذّر تحميل صورة العلامة المائية") }
+            }
+        }
+    }
+
+    fun addOrUpdateTable(
+        existingId: String?,
+        rows: Int,
+        cols: Int,
+        cells: List<List<String>>,
+        headerRow: Boolean,
+        widthFraction: Float,
+        fontSizeSp: Float,
+        borderPt: Float
+    ) {
+        val safeRows = rows.coerceIn(1, 12)
+        val safeCols = cols.coerceIn(1, 8)
+        val normalizedCells = List(safeRows) { r ->
+            List(safeCols) { c -> cells.getOrNull(r)?.getOrNull(c).orEmpty() }
+        }
+        val safeW = widthFraction.coerceIn(0.25f, 0.94f)
+        val safeSz = fontSizeSp.coerceIn(6f, 36f)
+        val safeBorder = borderPt.coerceIn(0.4f, 4.0f)
+
+        if (existingId != null) {
+            updateCurrentPageItems { items ->
+                items.map {
+                    if (it.id == existingId) {
+                        it.copy(
+                            tableRows = safeRows,
+                            tableCols = safeCols,
+                            tableCells = normalizedCells,
+                            tableHeaderRow = headerRow,
+                            tableWidthFraction = safeW,
+                            sizeSp = safeSz,
+                            tableBorderPt = safeBorder
+                        )
+                    } else it
+                }
+            }
+            _uiState.update { it.copy(statusMessage = "تم تحديث الجدول") }
+        } else {
+            val items = _uiState.value.currentPage.items
+            val newItem = ExamItem(
+                type = ExamItemType.TABLE,
+                tableRows = safeRows,
+                tableCols = safeCols,
+                tableCells = normalizedCells,
+                tableHeaderRow = headerRow,
+                tableWidthFraction = safeW,
+                sizeSp = safeSz,
+                tableBorderPt = safeBorder,
+                x = ((1f - safeW) / 2f).coerceIn(0.03f, 0.30f),
+                y = (0.28f + (items.size % 4) * 0.08f).coerceAtMost(0.70f),
+                zIndex = nextMaxZ(items)
+            )
+            updateCurrentPageItems { it + newItem }
+            _uiState.update {
+                it.copy(
+                    selectedItemId = newItem.id,
+                    wordPageFocused = false,
+                    statusMessage = "تم إدراج جدول ($safeRows × $safeCols)"
+                )
+            }
+        }
     }
 
     fun deleteCurrentPage() {
@@ -704,12 +869,16 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun moveItem(id: String, x: Float, y: Float) {
+    fun moveItemOnPage(pageIndex: Int, id: String, x: Float, y: Float) {
         val clampedX = x.coerceIn(-0.04f, 0.94f)
         val clampedY = y.coerceIn(0f, 0.95f)
-        updateCurrentPageItems { items ->
-            items.map { if (it.id == id) it.copy(x = clampedX, y = clampedY) else it }
+        updatePageAt(pageIndex) { page ->
+            page.copy(items = page.items.map { if (it.id == id) it.copy(x = clampedX, y = clampedY) else it })
         }
+    }
+
+    fun moveItem(id: String, x: Float, y: Float) {
+        moveItemOnPage(_uiState.value.currentPageIndex, id, x, y)
     }
 
     fun nudgeSelectedItem(dx: Float, dy: Float) {
@@ -755,6 +924,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                         ExamItemType.DIVIDER -> it.copy(
                             shapeLengthFraction = (it.shapeLengthFraction + deltaWidthFraction).coerceIn(0.10f, 0.92f)
                         )
+                        ExamItemType.TABLE -> it.copy(
+                            tableWidthFraction = (it.tableWidthFraction + deltaWidthFraction).coerceIn(0.25f, 0.94f)
+                        )
                         else -> it
                     }
                 } else it
@@ -773,6 +945,17 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 } else it
             }
         }
+    }
+
+    fun adjustPaperZoom(delta: Float) {
+        _uiState.update { state ->
+            val next = (state.paperZoom + delta).coerceIn(0.65f, 1.85f)
+            state.copy(paperZoom = next)
+        }
+    }
+
+    fun setPaperZoom(zoom: Float) {
+        _uiState.update { it.copy(paperZoom = zoom.coerceIn(0.65f, 1.85f)) }
     }
 
     fun adjustSelectedSize(deltaSp: Float) {
@@ -794,6 +977,10 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                                 val step = if (deltaSp > 0) 0.04f else -0.04f
                                 it.copy(shapeLengthFraction = (it.shapeLengthFraction + step).coerceIn(0.08f, 0.92f))
                             }
+                            ExamItemType.TABLE -> {
+                                val step = if (deltaSp > 0) 0.05f else -0.05f
+                                it.copy(tableWidthFraction = (it.tableWidthFraction + step).coerceIn(0.25f, 0.94f))
+                            }
                             else -> it.copy(sizeSp = (it.sizeSp + deltaSp).coerceIn(1f, 72f))
                         }
                     } else it
@@ -812,6 +999,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             updateCurrentPageItems { items ->
                 items.map { if (it.id == selItem.id) it.copy(sizeSp = clamped) else it }
             }
+            _uiState.update { it.copy(statusMessage = "تم تغيير حجم العنصر إلى ${clamped.toInt()}") }
             return
         }
         val page = _uiState.value.currentPage
@@ -828,9 +1016,16 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
         } else {
-            updateCurrentPage { it.copy(wordFontSizeSp = clamped) }
-            _uiState.update { it.copy(wordTypingFontSizeSp = clamped) }
+            // Update page base font size AND clear per-span size overrides so all visible text resizes immediately
+            val clearedSizeSpans = ExamRichTextFormat.normalizeSpans(
+                page.wordSpans.map { sp ->
+                    if (sp.superscript || sp.subscript) sp else sp.copy(fontSizeSp = null)
+                }
+            )
+            updateCurrentPage { it.copy(wordFontSizeSp = clamped, wordSpans = clearedSizeSpans) }
+            _uiState.update { it.copy(wordTypingFontSizeSp = null) }
         }
+        _uiState.update { it.copy(statusMessage = "تم تغيير حجم الخط إلى ${clamped.toInt()}") }
     }
 
     fun toggleSelectedBold() {
@@ -859,8 +1054,25 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setBold = !currentlyBold
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
+        } else if (page.wordBody.isNotEmpty()) {
+            // Toggle whole page body boldness immediately (and clear conflicting bold spans when disabling)
+            val nextBold = !page.wordBold
+            val nextSpans = if (!nextBold) {
+                ExamRichTextFormat.normalizeSpans(page.wordSpans.map { it.copy(bold = false) })
+            } else {
+                page.wordSpans
+            }
+            updateCurrentPage { it.copy(wordBold = nextBold, wordSpans = nextSpans) }
+            _uiState.update {
+                it.copy(
+                    wordTypingBold = nextBold,
+                    statusMessage = if (nextBold) "تم تفعيل الخط الغامق (العمق)" else "تم إيقاف الخط الغامق"
+                )
+            }
         } else {
-            _uiState.update { it.copy(wordTypingBold = !it.wordTypingBold) }
+            val next = !_uiState.value.wordTypingBold
+            updateCurrentPage { it.copy(wordBold = next) }
+            _uiState.update { it.copy(wordTypingBold = next) }
         }
     }
 
@@ -886,8 +1098,24 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setUnderline = !hasU
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
+        } else if (page.wordBody.isNotEmpty()) {
+            val nextU = !page.wordUnderline
+            val nextSpans = if (!nextU) {
+                ExamRichTextFormat.normalizeSpans(page.wordSpans.map { it.copy(underline = false) })
+            } else {
+                page.wordSpans
+            }
+            updateCurrentPage { it.copy(wordUnderline = nextU, wordSpans = nextSpans) }
+            _uiState.update {
+                it.copy(
+                    wordTypingUnderline = nextU,
+                    statusMessage = if (nextU) "تم تفعيل التسطير" else "تم إيقاف التسطير"
+                )
+            }
         } else {
-            _uiState.update { it.copy(wordTypingUnderline = !it.wordTypingUnderline) }
+            val next = !_uiState.value.wordTypingUnderline
+            updateCurrentPage { it.copy(wordUnderline = next) }
+            _uiState.update { it.copy(wordTypingUnderline = next) }
         }
     }
 

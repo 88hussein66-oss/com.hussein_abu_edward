@@ -60,6 +60,7 @@ object ExamCanvasPdfExporter {
                 canvas = pdfPage.canvas,
                 page = page,
                 headerFooter = documentModel.headerFooter,
+                watermark = documentModel.watermark,
                 isFirstPage = pageIndex == 0,
                 isLastPage = pageIndex == documentModel.pages.lastIndex,
                 baseTypeface = baseTypeface,
@@ -163,6 +164,7 @@ object ExamCanvasPdfExporter {
         canvas: Canvas,
         page: ExamPage,
         headerFooter: ExamHeaderFooter,
+        watermark: WatermarkConfig = WatermarkConfig(),
         isFirstPage: Boolean,
         isLastPage: Boolean,
         drawBorder: Boolean = true
@@ -171,6 +173,7 @@ object ExamCanvasPdfExporter {
             canvas = canvas,
             page = page,
             headerFooter = headerFooter,
+            watermark = watermark,
             isFirstPage = isFirstPage,
             isLastPage = isLastPage,
             baseTypeface = Typeface.DEFAULT,
@@ -182,6 +185,7 @@ object ExamCanvasPdfExporter {
         canvas: Canvas,
         page: ExamPage,
         headerFooter: ExamHeaderFooter,
+        watermark: WatermarkConfig,
         isFirstPage: Boolean,
         isLastPage: Boolean,
         baseTypeface: Typeface,
@@ -189,6 +193,9 @@ object ExamCanvasPdfExporter {
     ) {
         // Pure white A4 background
         canvas.drawColor(Color.WHITE)
+
+        // 0. Optional Watermark behind frame, header, body text, and items
+        drawWatermarkPdf(canvas, watermark, baseTypeface)
 
         // Official outer frame, Basmalah, 3-column header with swallow-tail ribbon, and bottom signatures
         drawOfficialFrameOverlayPdf(
@@ -234,7 +241,151 @@ object ExamCanvasPdfExporter {
             ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
             ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
             ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)
+            ExamItemType.TABLE -> drawTableItem(canvas, item, itemX, itemY, itemColor, baseTypeface)
         }
+    }
+
+    private fun drawWatermarkPdf(canvas: Canvas, wm: WatermarkConfig, baseTypeface: Typeface) {
+        if (wm.mode == WatermarkMode.NONE) return
+        val centerX = PAGE_WIDTH / 2f
+        val centerY = PAGE_HEIGHT / 2f
+        val alphaInt = (wm.alpha.coerceIn(0.04f, 0.60f) * 255).toInt()
+
+        canvas.save()
+        canvas.rotate(wm.rotationDeg, centerX, centerY)
+        when (wm.mode) {
+            WatermarkMode.NONE -> Unit
+            WatermarkMode.TEXT -> {
+                val txt = wm.text.trim()
+                if (txt.isNotEmpty()) {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = parseHexColor(wm.colorHex)
+                        alpha = alphaInt
+                        textSize = wm.fontSizeSp.coerceIn(14f, 72f)
+                        typeface = Typeface.create(baseTypeface, if (wm.bold) Typeface.BOLD else Typeface.NORMAL)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val fm = paint.fontMetrics
+                    canvas.drawText(txt, centerX, centerY - (fm.ascent + fm.descent) / 2f, paint)
+                }
+            }
+            WatermarkMode.IMAGE -> {
+                val path = wm.imagePath
+                if (!path.isNullOrBlank()) {
+                    val file = File(path)
+                    if (file.exists()) {
+                        val bmp = try {
+                            BitmapFactory.decodeFile(file.absolutePath)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (bmp != null) {
+                            val drawW = (wm.imageWidthFraction.coerceIn(0.15f, 0.90f) * PAGE_WIDTH)
+                            val aspect = if (bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1f
+                            val drawH = (drawW / aspect.coerceIn(0.2f, 5f)).coerceAtMost(PAGE_HEIGHT * 0.7f)
+                            val dst = RectF(
+                                centerX - drawW / 2f,
+                                centerY - drawH / 2f,
+                                centerX + drawW / 2f,
+                                centerY + drawH / 2f
+                            )
+                            val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaInt }
+                            canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, p)
+                        }
+                    }
+                }
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun drawTableItem(
+        canvas: Canvas,
+        item: ExamItem,
+        x: Float,
+        y: Float,
+        borderColor: Int,
+        baseTypeface: Typeface
+    ) {
+        val rows = item.tableRows.coerceIn(1, 12)
+        val cols = item.tableCols.coerceIn(1, 8)
+        val tableW = (item.tableWidthFraction.coerceIn(0.25f, 0.94f) * PAGE_WIDTH)
+        val colW = tableW / cols
+        val pad = 5f
+        val fontSizePt = item.sizeSp.coerceIn(6f, 36f)
+        val strokeW = item.tableBorderPt.coerceIn(0.4f, 4.0f)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+        }
+        val headerBgPaint = Paint().apply {
+            color = Color.parseColor("#E2E8F0")
+            style = Paint.Style.FILL
+        }
+        val cellBgPaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        val regularPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            textSize = fontSizePt
+            typeface = Typeface.create(baseTypeface, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
+        }
+        val boldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            textSize = fontSizePt
+            typeface = Typeface.create(baseTypeface, Typeface.BOLD)
+        }
+
+        val rowLayouts = Array(rows) { r ->
+            val isHeader = r == 0 && item.tableHeaderRow
+            val p = if (isHeader) boldPaint else regularPaint
+            Array(cols) { c ->
+                // RTL column order: column 0 is on the right side
+                val txt = item.tableCells.getOrNull(r)?.getOrNull(c).orEmpty().ifEmpty { " " }
+                val innerW = (colW - pad * 2f).coerceAtLeast(16f).toInt()
+                StaticLayout.Builder
+                    .obtain(txt, 0, txt.length, p, innerW)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setLineSpacing(0f, 1.2f)
+                    .setIncludePad(false)
+                    .build()
+            }
+        }
+        val rowHeights = FloatArray(rows) { r ->
+            val maxH = rowLayouts[r].maxOfOrNull { it.height.toFloat() } ?: fontSizePt
+            (maxH + pad * 2f).coerceAtLeast(fontSizePt + pad * 2f)
+        }
+        val totalH = rowHeights.sum()
+
+        canvas.save()
+        canvas.translate(x, y)
+        if (item.shapeRotationDeg != 0f) {
+            canvas.rotate(item.shapeRotationDeg, tableW / 2f, totalH / 2f)
+        }
+        var curY = 0f
+        for (r in 0 until rows) {
+            val isHeader = r == 0 && item.tableHeaderRow
+            val rh = rowHeights[r]
+            for (c in 0 until cols) {
+                // RTL visual placement: col 0 rightmost
+                val visualCol = (cols - 1) - c
+                val left = visualCol * colW
+                val rect = RectF(left, curY, left + colW, curY + rh)
+                canvas.drawRect(rect, if (isHeader) headerBgPaint else cellBgPaint)
+                canvas.drawRect(rect, borderPaint)
+                val layout = rowLayouts[r][c]
+                canvas.save()
+                canvas.translate(left + pad, curY + (rh - layout.height) / 2f)
+                layout.draw(canvas)
+                canvas.restore()
+            }
+            curY += rh
+        }
+        canvas.restore()
     }
 
     private fun drawOfficialFrameOverlayPdf(
@@ -249,17 +400,9 @@ object ExamCanvasPdfExporter {
         val boldTf = Typeface.create(baseTypeface, Typeface.BOLD)
         val regularTf = Typeface.create(baseTypeface, Typeface.NORMAL)
 
-        // 1. Outer frame matching ExamCanvasHeaderFooter
+        // 1. Outer decorative frame matching ExamCanvasDecorations (all 7 styles)
         if (allowBorder && hf.borderStyle != PageBorderStyle.NONE) {
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                style = Paint.Style.STROKE
-                strokeWidth = if (hf.borderStyle == PageBorderStyle.DASH_DOT) 3.4f else 1.8f
-                if (hf.borderStyle == PageBorderStyle.DASH_DOT) {
-                    pathEffect = DashPathEffect(floatArrayOf(14f, 6f, 3f, 6f), 0f)
-                }
-            }
-            canvas.drawRect(inset, inset, PAGE_WIDTH - inset, PAGE_HEIGHT - inset, borderPaint)
+            drawPageBorderPdf(canvas, hf.borderStyle, inset)
         }
 
         // 2. Basmalah sitting cleanly across the top border line with white cutout
@@ -380,6 +523,65 @@ object ExamCanvasPdfExporter {
             val rightSigX = PAGE_WIDTH - sidePad - 90f
             canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - 4f, titlePaint)
             canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + 13f, namePaint)
+        }
+    }
+
+    private fun drawPageBorderPdf(canvas: Canvas, style: PageBorderStyle, inset: Float) {
+        val right = PAGE_WIDTH - inset
+        val bottom = PAGE_HEIGHT - inset
+        fun strokePaint(w: Float, dash: FloatArray? = null) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            this.style = Paint.Style.STROKE
+            strokeWidth = w
+            if (dash != null) pathEffect = DashPathEffect(dash, 0f)
+        }
+        when (style) {
+            PageBorderStyle.NONE -> Unit
+            PageBorderStyle.DASH_DOT -> {
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(3.4f, floatArrayOf(14f, 6f, 3f, 6f)))
+            }
+            PageBorderStyle.SOLID -> {
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(1.8f))
+            }
+            PageBorderStyle.DOUBLE_LINE -> {
+                val gap = 4.0f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(1.4f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(1.4f))
+            }
+            PageBorderStyle.THICK_INNER_THIN -> {
+                val gap = 4.8f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(3.6f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(1.0f))
+            }
+            PageBorderStyle.ORNATE_CORNERS -> {
+                val gap = 4.0f
+                val cs = 18f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(2.0f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(0.9f))
+                val whiteFill = Paint().apply { color = Color.WHITE; this.style = Paint.Style.FILL }
+                val blackFill = Paint().apply { color = Color.BLACK; this.style = Paint.Style.FILL }
+                val sqStroke = strokePaint(1.3f)
+                val corners = listOf(
+                    inset to inset,
+                    (right - cs) to inset,
+                    inset to (bottom - cs),
+                    (right - cs) to (bottom - cs)
+                )
+                for ((cx, cy) in corners) {
+                    canvas.drawRect(cx, cy, cx + cs, cy + cs, whiteFill)
+                    canvas.drawRect(cx, cy, cx + cs, cy + cs, sqStroke)
+                    val inner = cs * 0.34f
+                    val ox = cx + (cs - inner) / 2f
+                    val oy = cy + (cs - inner) / 2f
+                    canvas.drawRect(ox, oy, ox + inner, oy + inner, blackFill)
+                }
+            }
+            PageBorderStyle.ROUNDED_FRAME -> {
+                val rad = 14f
+                val gap = 4.0f
+                canvas.drawRoundRect(RectF(inset, inset, right, bottom), rad, rad, strokePaint(2.2f))
+                canvas.drawRoundRect(RectF(inset + gap, inset + gap, right - gap, bottom - gap), rad - 2f, rad - 2f, strokePaint(0.9f))
+            }
         }
     }
 
