@@ -46,9 +46,9 @@ object OfficialHeaderMetrics {
     const val HEADER_TOP = 38f
     const val HEADER_HEIGHT = 82f
     const val HEADER_DIVIDER_Y = 128f
-    const val FOOTER_DIVIDER_Y = 762f
-    const val FOOTER_TOP = 768f
-    const val FOOTER_HEIGHT = 50f
+    const val FOOTER_DIVIDER_Y = 780f
+    const val FOOTER_TOP = 784f
+    const val FOOTER_HEIGHT = 36f
 }
 
 @Composable

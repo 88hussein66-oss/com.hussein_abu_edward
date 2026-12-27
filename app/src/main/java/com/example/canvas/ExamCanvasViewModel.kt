@@ -1545,7 +1545,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             val result = withContext(Dispatchers.IO) {
                 DocxImporter.importFromUri(getApplication(), uri, repository)
             }
-            val importedDoc = result.document
+            val importedDoc = result.document?.let { doc ->
+                doc.copy(headerFooter = doc.headerFooter.copy(showFooter = false))
+            }
             if (importedDoc == null) {
                 _uiState.update {
                     it.copy(statusMessage = result.errorMessage ?: "تعذّر استيراد ملف Word")

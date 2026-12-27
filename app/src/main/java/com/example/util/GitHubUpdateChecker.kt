@@ -53,8 +53,7 @@ object GitHubUpdateChecker {
                 val rawTag = latestResult.optString("tag_name", "")
                 val tagName = rawTag.removePrefix("v").removePrefix("V")
                 val htmlUrl = latestResult.optString("html_url", "https://github.com/$repo/releases")
-                val releaseNotes = latestResult.optString("body", "")
-                    .ifBlank { "إصدار جديد متاح للتنزيل والتثبيت المباشر من داخل التطبيق." }
+                val releaseNotes = ""
 
                 var apkUrl = htmlUrl
                 var hasApkAsset = false
@@ -93,7 +92,7 @@ object GitHubUpdateChecker {
                     UpdateCheckResult.UpdateAvailable(
                         latestVersion = cleanTag,
                         currentVersion = currentVer,
-                        releaseNotes = "تحديث جديد متاح للتنزيل والتثبيت المباشر من داخل التطبيق.",
+                        releaseNotes = "",
                         downloadUrl = "https://github.com/$repo/releases/download/v$cleanTag/$DEFAULT_APK_ASSET_NAME",
                         hasDirectApkAsset = true
                     )

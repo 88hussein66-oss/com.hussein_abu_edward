@@ -111,11 +111,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
-          name: "تحديث طباعة الأسئلة الامتحانية (v${{ steps.version.outputs.name }})"
-          body: ${{ env.HAS_GS_MISSING == 'true' && '⚠️ تم بناء هذا الإصدار بدون سر GOOGLE_SERVICES_JSON في GitHub لذلك لن يتصل بـ Firebase أو لوحة الإدارة. أضف محتوى app/google-services.json إلى GitHub Secrets باسم GOOGLE_SERVICES_JSON ثم أعد تشغيل البناء.' || 'تحديث تلقائي للبرنامج بصيغة APK مباشرة مع ربط Firebase مفعّل — يتم تنزيله وتثبيته من داخل التطبيق تلقائياً مع الحفاظ على جميع المستندات السابقة.' }}
+          name: "تحديث"
+          body: ""
           files: |
             release-apk/ExamPrinter-hussein_abu1_edward.apk
-          generate_release_notes: true
+          generate_release_notes: false
 
       - name: Direct APK Download Link
         run: |

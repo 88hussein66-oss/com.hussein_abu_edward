@@ -90,14 +90,14 @@ fun WordPageDirectBody(
         OfficialHeaderMetrics.BORDER_INSET + 18f
     }
     val bottomPt = if (isLastPage && headerFooter.showFooter) {
-        OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 8f
+        OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f
     } else {
-        OfficialHeaderMetrics.A4_H - OfficialHeaderMetrics.BORDER_INSET - 18f
+        OfficialHeaderMetrics.A4_H - OfficialHeaderMetrics.BORDER_INSET - 6f
     }
-    val sidePt = OfficialHeaderMetrics.BORDER_INSET + 18f
+    val sidePt = OfficialHeaderMetrics.BORDER_INSET + 14f
 
     val topDp = (topPt * scale).dp
-    val bottomPadDp = ((OfficialHeaderMetrics.A4_H - bottomPt) * scale).coerceAtLeast(8f).dp
+    val bottomPadDp = ((OfficialHeaderMetrics.A4_H - bottomPt) * scale).coerceAtLeast(4f).dp
     val sideDp = (sidePt * scale).dp
 
     val availableBodyHeightPx = with(density) {

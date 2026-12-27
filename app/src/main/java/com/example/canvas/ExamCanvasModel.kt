@@ -57,7 +57,7 @@ data class WatermarkConfig(
 
 data class ExamHeaderFooter(
     val showHeader: Boolean = true,
-    val showFooter: Boolean = true,
+    val showFooter: Boolean = false,
     val borderStyle: PageBorderStyle = PageBorderStyle.DASH_DOT,
     val basmalah: String = "بسم الله الرحمن الرحيم",
     val rightLine1: String = "إدارة",
@@ -288,7 +288,7 @@ object ExamCanvasJson {
         }
         return ExamHeaderFooter(
             showHeader = obj.optBoolean("showHeader", true),
-            showFooter = obj.optBoolean("showFooter", true),
+            showFooter = obj.optBoolean("showFooter", false),
             borderStyle = border,
             basmalah = obj.optString("basmalah", "بسم الله الرحمن الرحيم"),
             rightLine1 = obj.optString("rightLine1", "إدارة"),
