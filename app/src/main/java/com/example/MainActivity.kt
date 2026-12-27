@@ -31,8 +31,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.canvas.ExamCanvasScreen
 import com.example.canvas.ExamCanvasViewModel
 import com.example.data.repository.DeveloperSettingsManager
-import com.example.ui.components.DeveloperPinDialog
-import com.example.ui.components.DeveloperSettingsDialog
 import com.example.ui.components.InAppUpdateDialog
 import com.example.ui.components.WelcomeCoverScreen
 import com.example.ui.theme.MyApplicationTheme
@@ -77,8 +75,6 @@ fun ExamWriterRootApp(
     val devState by devManager.state.collectAsStateWithLifecycle()
 
     var showWelcomeCover by remember { mutableStateOf(true) }
-    var showDevPinDialog by remember { mutableStateOf(false) }
-    var showDevPanelDialog by remember { mutableStateOf(false) }
 
     var latestAvailableUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -145,42 +141,6 @@ fun ExamWriterRootApp(
         }
     }
 
-    if (showDevPinDialog) {
-        DeveloperPinDialog(
-            onVerifyRemote = { pin -> devManager.verifyRemotePin(pin) },
-            onUnlocked = {
-                showDevPinDialog = false
-                showDevPanelDialog = true
-            },
-            onDismiss = { showDevPinDialog = false }
-        )
-    }
-
-    if (showDevPanelDialog) {
-        DeveloperSettingsDialog(
-            state = devState,
-            onUpdateLink = { id, title, url, isVisible ->
-                devManager.updateSocialLink(id, title, url, isVisible)
-            },
-            onAddCustomLink = { platform, title, url ->
-                devManager.addCustomLink(platform, title, url, isVisible = true)
-            },
-            onRemoveLink = { id ->
-                devManager.removeCustomLink(id)
-            },
-            onSaveGithubRepo = { repo ->
-                devManager.updateGithubRepo(repo)
-            },
-            onSelectAppIcon = { iconId ->
-                devManager.publishAppIconUpdate(iconId)
-            },
-            onChangePin = { newPin ->
-                devManager.updateRemotePin(newPin)
-            },
-            onDismiss = { showDevPanelDialog = false }
-        )
-    }
-
     Surface(modifier = Modifier.fillMaxSize()) {
         if (showWelcomeCover) {
             WelcomeCoverScreen(
@@ -196,8 +156,7 @@ fun ExamWriterRootApp(
                             "text/plain"
                         )
                     )
-                },
-                onOpenDeveloperPanel = { showDevPinDialog = true }
+                }
             )
         } else {
             ExamCanvasScreen(

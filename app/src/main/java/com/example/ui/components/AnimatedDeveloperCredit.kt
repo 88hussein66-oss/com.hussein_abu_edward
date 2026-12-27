@@ -7,31 +7,35 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CairoFontFamily
@@ -70,15 +74,31 @@ val BubbleRimPalette = listOf(
     Color(0xFF6366F1)
 )
 
+/**
+ * Broadcast TV-style seamless scrolling ticker banner for the developer credit phrase.
+ * Text flows smoothly left-to-right (natural for Arabic RTL reading) across the ribbon
+ * with shifting multi-color jewel gradients and glossy rising bubbles.
+ */
 @Composable
 fun AnimatedDeveloperCreditBadge(
     text: String = "تصميم وتطوير أستاذ حسين أبو إدوارد",
     onBurstClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "developer_credit_anim")
+    val transition = rememberInfiniteTransition(label = "developer_ticker_anim")
 
-    // Smooth color sweep across the connected Arabic text & pill border
+    // Continuous seamless marquee scroll fraction (0 -> 1 per segment width)
+    val scrollFraction by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ticker_scroll"
+    )
+
+    // Smooth color sweep flowing across the ticker text & ribbon border
     val colorOffset by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -86,110 +106,120 @@ fun AnimatedDeveloperCreditBadge(
             animation = tween(durationMillis = 4200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "credit_color_offset"
+        label = "ticker_color_offset"
     )
 
-    // Gentle buoyant float (bobbing vertically like resting on a breeze)
-    val floatY by transition.animateFloat(
-        initialValue = -3.5f,
-        targetValue = 3.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "credit_float_y"
-    )
-
-    // Soft breathing scale pulse
-    val breatheScale by transition.animateFloat(
-        initialValue = 0.985f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "credit_scale"
-    )
-
-    // Slight rocking tilt for lively visual motion
-    val tiltDeg by transition.animateFloat(
-        initialValue = -1.1f,
-        targetValue = 1.1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "credit_tilt"
-    )
-
-    // Compute rotated palette so both text & border flow seamlessly through all colors
     val shiftedColors = remember(colorOffset) {
         val count = CreditPalette.size - 1
         val shift = (colorOffset * count).toInt() % count
+        val frac = (colorOffset * count) - (colorOffset * count).toInt()
         List(count + 1) { idx ->
             val a = CreditPalette[(shift + idx) % count]
             val b = CreditPalette[(shift + idx + 1) % count]
-            val frac = (colorOffset * count) - (colorOffset * count).toInt()
             lerpColor(a, b, frac)
         }
     }
 
-    val textBrush = Brush.linearGradient(
-        colors = shiftedColors,
-        start = Offset(0f, 0f),
-        end = Offset(720f, 120f)
-    )
     val borderBrush = Brush.horizontalGradient(
-        colors = shiftedColors.map { it.copy(alpha = 0.85f) }
+        colors = shiftedColors.map { it.copy(alpha = 0.88f) }
     )
-    val bgTint = shiftedColors.first().copy(alpha = 0.11f)
-    val secondaryBgTint = shiftedColors[2].copy(alpha = 0.09f)
+    val bgTintLeft = shiftedColors.first().copy(alpha = 0.12f)
+    val bgTintRight = shiftedColors[2].copy(alpha = 0.10f)
 
-    Box(
+    val textMeasurer = rememberTextMeasurer()
+    val segmentText = remember(text) { "$text    ★    " }
+    val baseMeasureStyle = remember {
+        TextStyle(
+            fontFamily = CairoFontFamily,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textDirection = TextDirection.Rtl
+        )
+    }
+    val measuredSegment = remember(segmentText, baseMeasureStyle) {
+        textMeasurer.measure(
+            text = segmentText,
+            style = baseMeasureStyle,
+            softWrap = false,
+            maxLines = 1
+        )
+    }
+
+    Surface(
+        color = Color.White.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.8.dp, borderBrush),
+        shadowElevation = 5.dp,
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                translationY = floatY.dp.toPx()
-                scaleX = breatheScale
-                scaleY = breatheScale
-                rotationZ = tiltDeg
-            },
-        contentAlignment = Alignment.Center
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onBurstClick)
+            .semantics { contentDescription = text }
+            .testTag("welcome_developer_name")
     ) {
-        Surface(
-            color = Color.White.copy(alpha = 0.90f),
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.8.dp, borderBrush),
-            shadowElevation = 5.dp,
+        Box(
             modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clickable(onClick = onBurstClick)
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(bgTint, Color.White.copy(alpha = 0.55f), secondaryBgTint)
-                        )
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(bgTintLeft, Color.White.copy(alpha = 0.65f), bgTintRight)
                     )
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                )
+                .clipToBounds(),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                Text(
-                    text = text,
-                    style = TextStyle(
+                val segW = measuredSegment.size.width.toFloat().coerceAtLeast(1f)
+                val topY = (size.height - measuredSegment.size.height) / 2f
+                val shiftPx = scrollFraction * segW
+
+                val textBrush = Brush.linearGradient(
+                    colors = shiftedColors,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width.coerceAtLeast(320f), size.height)
+                )
+                val textShadow = Shadow(
+                    color = shiftedColors[1].copy(alpha = 0.22f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 6f
+                )
+
+                // Tile seamless copies moving left-to-right like a TV news ticker
+                var startX = -segW + shiftPx
+                while (startX < size.width + segW) {
+                    drawText(
+                        textLayoutResult = measuredSegment,
                         brush = textBrush,
-                        fontFamily = CairoFontFamily,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center,
-                        shadow = Shadow(
-                            color = shiftedColors[1].copy(alpha = 0.22f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 6f
-                        )
+                        topLeft = Offset(startX, topY),
+                        shadow = textShadow
+                    )
+                    startX += segW
+                }
+
+                // Soft broadcast-style edge fade masks on left and right edges
+                val edgeFadeW = 26.dp.toPx().coerceAtMost(size.width * 0.14f)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.92f), Color.Transparent),
+                        startX = 0f,
+                        endX = edgeFadeW
                     ),
-                    modifier = Modifier.testTag("welcome_developer_name")
+                    topLeft = Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(edgeFadeW, size.height)
+                )
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.92f)),
+                        startX = size.width - edgeFadeW,
+                        endX = size.width
+                    ),
+                    topLeft = Offset(size.width - edgeFadeW, 0f),
+                    size = androidx.compose.ui.geometry.Size(edgeFadeW, size.height)
                 )
             }
         }
@@ -207,8 +237,8 @@ private fun lerpColor(start: Color, end: Color, fraction: Float): Color {
 }
 
 /**
- * Draws a continuous stream of translucent iridescent bubbles rising upward from the credit badge,
- * plus any interactive burst bubbles created when the user taps the badge.
+ * Draws a continuous stream of translucent iridescent bubbles rising upward from the ticker banner,
+ * plus any interactive burst bubbles created when the user taps the banner.
  */
 fun DrawScope.drawDeveloperCreditBubbles(
     originLeft: Float,
@@ -221,7 +251,7 @@ fun DrawScope.drawDeveloperCreditBubbles(
     val span = (originRight - originLeft).coerceAtLeast(120f)
     val maxRise = (originY * 0.68f).coerceIn(180.dp.toPx(), 480.dp.toPx())
 
-    // 1. Continuous ambient bubbles emerging along the full width of the credit phrase
+    // 1. Continuous ambient bubbles emerging along the full width of the ticker banner
     val ambientCount = 14
     for (i in 0 until ambientCount) {
         val stagger = i.toFloat() / ambientCount.toFloat()
@@ -245,7 +275,7 @@ fun DrawScope.drawDeveloperCreditBubbles(
         drawGlossyBubble(center = Offset(x, y), radius = radius, rimColor = rimColor, alpha = alpha)
     }
 
-    // 2. Interactive burst bubbles triggered when tapping the developer credit badge
+    // 2. Interactive burst bubbles triggered when tapping the ticker banner
     burstBubbles.forEach { bubble ->
         val ageMs = (frameNowMs - bubble.startMs).coerceAtLeast(0L)
         val life = (ageMs.toFloat() / bubble.durationMs.toFloat()).coerceIn(0f, 1f)

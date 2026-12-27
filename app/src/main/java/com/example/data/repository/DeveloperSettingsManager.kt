@@ -92,22 +92,31 @@ class DeveloperSettingsManager(
     }
 
     fun defaultPresetLinks(): List<SocialLinkItem> = listOf(
-        SocialLinkItem(id = "fb", platform = SocialPlatform.FACEBOOK, title = "فيس بوك", url = "", isVisible = false),
-        SocialLinkItem(id = "tg", platform = SocialPlatform.TELEGRAM, title = "تيليجرام", url = "", isVisible = false),
-        SocialLinkItem(id = "wa", platform = SocialPlatform.WHATSAPP, title = "واتساب", url = "", isVisible = false),
-        SocialLinkItem(id = "sc", platform = SocialPlatform.SNAPCHAT, title = "سناب شات", url = "", isVisible = false),
-        SocialLinkItem(id = "yt", platform = SocialPlatform.YOUTUBE, title = "يوتيوب", url = "", isVisible = false),
-        SocialLinkItem(id = "ig", platform = SocialPlatform.INSTAGRAM, title = "إنستغرام", url = "", isVisible = false),
-        SocialLinkItem(id = "web", platform = SocialPlatform.WEBSITE, title = "الموقع الرسمي", url = "", isVisible = false)
+        SocialLinkItem(
+            id = "tg",
+            platform = SocialPlatform.TELEGRAM,
+            title = "تيليجرام",
+            url = "https://t.me/R19861",
+            isVisible = true
+        ),
+        SocialLinkItem(
+            id = "fb",
+            platform = SocialPlatform.FACEBOOK,
+            title = "فيس بوك",
+            url = "https://www.facebook.com/share/1cUa78WS3V/",
+            isVisible = true
+        ),
+        SocialLinkItem(
+            id = "wa",
+            platform = SocialPlatform.WHATSAPP,
+            title = "واتساب",
+            url = "https://wa.me/8hah6?s=t",
+            isVisible = true
+        )
     )
 
     private fun loadInitialState(): DeveloperSettingsState {
-        val rawJson = prefs.getString("social_links_json", null)
-        val links = if (rawJson.isNullOrBlank()) {
-            defaultPresetLinks()
-        } else {
-            parseLinks(rawJson)
-        }
+        val links = defaultPresetLinks()
         val savedRepo = prefs.getString("github_repo", null)
         val githubRepo = if (savedRepo.isNullOrBlank()) DEFAULT_GITHUB_REPO else savedRepo
         val savedIconId = AppIconPreset.fromId(prefs.getString("app_icon_id", AppIconPreset.DEFAULT.id)).id
@@ -160,7 +169,7 @@ class DeveloperSettingsManager(
             )
         }
 
-        val finalLinks = parsedRemote ?: _state.value.socialLinks
+        val finalLinks = defaultPresetLinks()
         val remoteIconRaw = snapshot.getString("appIconId")
         val finalIconId = if (!remoteIconRaw.isNullOrBlank()) {
             AppIconPreset.fromId(remoteIconRaw).id

@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -112,8 +111,7 @@ fun WelcomeCoverScreen(
     availableUpdate: UpdateCheckResult.UpdateAvailable?,
     onOpenUpdateDialog: () -> Unit,
     onEnterEditor: () -> Unit,
-    onImportWordClick: () -> Unit,
-    onOpenDeveloperPanel: () -> Unit
+    onImportWordClick: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val previewPainter = if (LocalInspectionMode.current) {
@@ -360,31 +358,12 @@ fun WelcomeCoverScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Row: Developer settings shortcut + optional update badge
+                // Top Row: Version / optional update badge (admin panel removed)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.72f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, Color(0xFF7DD3FC)),
-                        shadowElevation = 2.dp
-                    ) {
-                        IconButton(
-                            onClick = onOpenDeveloperPanel,
-                            modifier = Modifier.testTag("welcome_dev_panel_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = "لوحة تحكم المطور",
-                                tint = Color(0xFF0369A1),
-                                modifier = Modifier.size(23.dp)
-                            )
-                        }
-                    }
-
                     if (availableUpdate != null) {
                         Surface(
                             color = Color(0xFF0284C7),
