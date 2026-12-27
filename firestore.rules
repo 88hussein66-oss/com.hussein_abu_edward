@@ -32,6 +32,10 @@ service cloud.firestore {
         get(/databases/$(database)/documents/admin_secrets/master).data.passcodeSha256;
     }
 
+    function isAdminAuthorized() {
+      return isBootstrappedOwner() || isVerifiedAdminSession();
+    }
+
     function isValidSha256Hex(value) {
       return value is string && value.matches('^[0-9a-f]{64}$');
     }
@@ -84,20 +88,11 @@ service cloud.firestore {
         (docId == 'admin_meta' && isEmailVerified());
       allow list: if false;
 
-      allow create: if (docId == 'social_settings' &&
-          (isVerifiedAdminSession() ||
-            (isBootstrappedOwner() && !exists(/databases/$(database)/documents/admin_secrets/master))) &&
+      allow create, update: if (docId == 'social_settings' &&
+          isAdminAuthorized() &&
           isValidSocialSettings(request.resource.data)) ||
         (docId == 'admin_meta' &&
-          (isVerifiedAdminSession() ||
-            (isBootstrappedOwner() && !exists(/databases/$(database)/documents/admin_secrets/master))) &&
-          isValidAdminMeta(request.resource.data));
-
-      allow update: if (docId == 'social_settings' &&
-          isVerifiedAdminSession() &&
-          isValidSocialSettings(request.resource.data)) ||
-        (docId == 'admin_meta' &&
-          isVerifiedAdminSession() &&
+          isAdminAuthorized() &&
           isValidAdminMeta(request.resource.data));
 
       allow delete: if false;
@@ -111,7 +106,7 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/admin_secrets/master) &&
         isValidSecret(request.resource.data);
       allow update: if docId == 'master' &&
-        isVerifiedAdminSession() &&
+        isAdminAuthorized() &&
         isValidSecret(request.resource.data);
       allow delete: if false;
     }

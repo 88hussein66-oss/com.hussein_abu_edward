@@ -104,6 +104,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.repository.APPROVED_ADMIN_EMAIL
+import com.example.data.repository.DeveloperSettingsManager
 import com.example.data.repository.DeveloperSettingsState
 import com.example.data.repository.SocialLinkItem
 import com.example.data.repository.SocialPlatform
@@ -310,8 +312,19 @@ fun DeveloperPinDialog(
         }
     }
 
-    // Load remote admin_meta once signed in
-    LaunchedEffect(currentUser?.uid) {
+    val isApprovedOwner = remember(currentUser?.email, currentUser?.isEmailVerified) {
+        DeveloperSettingsManager.isApprovedAdminEmail(
+            currentUser?.email,
+            currentUser?.isEmailVerified == true
+        )
+    }
+
+    // Automatically unlock when verified approved admin email (88hussein66@gmail.com) is signed in
+    LaunchedEffect(currentUser?.uid, isApprovedOwner) {
+        if (currentUser != null && isApprovedOwner) {
+            onUnlocked()
+            return@LaunchedEffect
+        }
         if (currentUser != null) {
             isCheckingConfig = true
             errorText = null
@@ -330,7 +343,9 @@ fun DeveloperPinDialog(
     }
 
     val submitAction = {
-        if (currentUser != null && !isSubmitting && !isCheckingConfig) {
+        if (currentUser != null && isApprovedOwner) {
+            onUnlocked()
+        } else if (currentUser != null && !isSubmitting && !isCheckingConfig) {
             val modeSetup = isPasswordConfigured == false
             if (modeSetup) {
                 when {
@@ -353,7 +368,7 @@ fun DeveloperPinDialog(
                                     isSubmitting = false
                                     val msg = err.localizedMessage ?: ""
                                     errorText = if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
-                                        "الإعداد الأولي مسموح فقط لحساب المطور المعتمد."
+                                        "الإعداد الأولي مسموح فقط لحساب المطور المعتمد ($APPROVED_ADMIN_EMAIL)."
                                     } else {
                                         "تعذر حفظ كلمة السر سحابياً: $msg"
                                     }
@@ -408,7 +423,7 @@ fun DeveloperPinDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "هذا القسم مخصص لإدارة الروابط والتحديثات، ويتم التحقق من كلمة السر عن بُعد عبر خوادم Firebase ولا تُحفظ أي كلمة سر داخل ملفات التطبيق.",
+                    text = "سجّل الدخول بحساب Google المعتمد للإدارة ($APPROVED_ADMIN_EMAIL) للدخول المباشر وإدارة الروابط والأيقونة والتحديثات عن بُعد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -427,7 +442,7 @@ fun DeveloperPinDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "الخطوة 1: سجّل الدخول بحساب Google المعتمد للمصادقة عن بُعد",
+                                text = "سجّل الدخول بحساب الإدارة المعتمد ($APPROVED_ADMIN_EMAIL):",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold
                             )

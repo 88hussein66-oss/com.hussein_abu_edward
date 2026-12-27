@@ -49,6 +49,7 @@ data class SocialLinkItem(
 )
 
 const val DEFAULT_GITHUB_REPO = "88hussein66-oss/com.hussein_abu_edward"
+const val APPROVED_ADMIN_EMAIL = "88hussein66@gmail.com"
 
 data class DeveloperSettingsState(
     val socialLinks: List<SocialLinkItem> = emptyList(),
@@ -478,11 +479,19 @@ class DeveloperSettingsManager(
         val sessionPath = "admin_sessions/$uid"
 
         return try {
-            // Update master hash (requires existing verified admin session)
-            db.document(secretPath).update(
+            // Set/rotate master hash (works whether first-time creation or rotation by authorized admin)
+            db.document(secretPath).set(
                 mapOf(
                     "passcodeSha256" to newHash,
                     "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            // Mark remote password configured
+            db.document("public_config/admin_meta").set(
+                mapOf(
+                    "hasPasswordConfigured" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -512,6 +521,11 @@ class DeveloperSettingsManager(
     }
 
     companion object {
+        fun isApprovedAdminEmail(email: String?, isEmailVerified: Boolean): Boolean {
+            return isEmailVerified &&
+                email?.trim()?.equals(APPROVED_ADMIN_EMAIL, ignoreCase = true) == true
+        }
+
         fun normalizePinInput(input: String): String {
             val sb = StringBuilder(input.length)
             for (ch in input) {

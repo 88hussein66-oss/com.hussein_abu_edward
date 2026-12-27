@@ -133,18 +133,18 @@ test("Bootstrapped owner initializes remote password; non-owner cannot claim ini
     })
   );
 
-  // Re-create / overwrite attempt fails for any user without verified session (delete session first)
+  // Non-owner cannot overwrite admin_secrets/master without a verified session
   await assertSucceeds(ownerDb.collection("admin_sessions").doc(OWNER_UID).delete());
   await assertFails(
-    ownerDb.collection("admin_secrets").doc("master").set({
+    otherDb.collection("admin_secrets").doc("master").set({
       passcodeSha256: sha256Hex("OverwriteAttempt"),
-      updatedBy: OWNER_UID,
+      updatedBy: OTHER_UID,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 });
 
-test("Server-side SHA-256 verification gates admin_sessions and public_config writes", async () => {
+test("Verified owner email has direct admin access; non-owner requires SHA-256 session invalidated on rotation", async () => {
   const initialHash = sha256Hex("PassCode2026");
   const rotatedHash = sha256Hex("NewPassCode2027");
 
@@ -161,39 +161,12 @@ test("Server-side SHA-256 verification gates admin_sessions and public_config wr
     email_verified: true,
   }).firestore();
 
-  // Wrong password hash must fail
-  await assertFails(
-    ownerDb.collection("admin_sessions").doc(OWNER_UID).set({
-      uid: OWNER_UID,
-      email: OWNER_EMAIL,
-      attemptSha256: sha256Hex("WrongPassword"),
-      verifiedAt: new Date(Date.now() - 1000),
-    })
-  );
+  const otherDb = testEnv.authenticatedContext(OTHER_UID, {
+    email: OTHER_EMAIL,
+    email_verified: true,
+  }).firestore();
 
-  // Cannot update social_settings without verified session
-  await assertFails(
-    ownerDb.collection("public_config").doc("social_settings").set({
-      socialLinks: [
-        { id: "tg", platform: "TELEGRAM", title: "تيليجرام", url: "https://t.me/test", isVisible: true },
-      ],
-      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      updatedAt: new Date(Date.now() - 1000),
-      updatedBy: OWNER_UID,
-    })
-  );
-
-  // Correct password hash unlocks admin_sessions/{uid}
-  await assertSucceeds(
-    ownerDb.collection("admin_sessions").doc(OWNER_UID).set({
-      uid: OWNER_UID,
-      email: OWNER_EMAIL,
-      attemptSha256: initialHash,
-      verifiedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Verified admin can now publish social_settings including valid appIconId
+  // Approved verified owner can directly update social_settings and admin_meta even without an admin_sessions doc
   await assertSucceeds(
     ownerDb.collection("public_config").doc("social_settings").set({
       socialLinks: [
@@ -205,8 +178,14 @@ test("Server-side SHA-256 verification gates admin_sessions and public_config wr
       updatedBy: OWNER_UID,
     })
   );
+  await assertSucceeds(
+    ownerDb.collection("public_config").doc("admin_meta").set({
+      hasPasswordConfigured: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 
-  // Invalid appIconId outside allowlist must be rejected
+  // Invalid appIconId outside allowlist must still be rejected even for owner
   await assertFails(
     ownerDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
@@ -217,22 +196,77 @@ test("Server-side SHA-256 verification gates admin_sessions and public_config wr
     })
   );
 
-  // Verified admin rotates password in admin_secrets/master
+  // Non-owner with wrong password hash must fail
+  await assertFails(
+    otherDb.collection("admin_sessions").doc(OTHER_UID).set({
+      uid: OTHER_UID,
+      email: OTHER_EMAIL,
+      attemptSha256: sha256Hex("WrongPassword"),
+      verifiedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Non-owner cannot update social_settings without verified session
+  await assertFails(
+    otherDb.collection("public_config").doc("social_settings").update({
+      socialLinks: [],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "default",
+      updatedAt: new Date(Date.now() - 1000),
+      updatedBy: OTHER_UID,
+    })
+  );
+
+  // Correct password hash unlocks admin_sessions/{otherUid}
+  await assertSucceeds(
+    otherDb.collection("admin_sessions").doc(OTHER_UID).set({
+      uid: OTHER_UID,
+      email: OTHER_EMAIL,
+      attemptSha256: initialHash,
+      verifiedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Non-owner with verified session can update social_settings
+  await assertSucceeds(
+    otherDb.collection("public_config").doc("social_settings").update({
+      socialLinks: [
+        { id: "tg", platform: "TELEGRAM", title: "تيليجرام", url: "https://t.me/test", isVisible: true },
+      ],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "emerald_book",
+      updatedAt: new Date(Date.now() - 900),
+      updatedBy: OTHER_UID,
+    })
+  );
+
+  // Approved owner rotates password in admin_secrets/master directly
   await assertSucceeds(
     ownerDb.collection("admin_secrets").doc("master").update({
       passcodeSha256: rotatedHash,
       updatedBy: OWNER_UID,
-      updatedAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 800),
     })
   );
 
-  // Old session automatically becomes invalid after rotation!
+  // Non-owner's old session automatically becomes invalid after rotation!
   await assertFails(
+    otherDb.collection("public_config").doc("social_settings").update({
+      socialLinks: [],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "crimson_crest",
+      updatedAt: new Date(Date.now() - 500),
+      updatedBy: OTHER_UID,
+    })
+  );
+
+  // Approved owner retains direct access even after password rotation
+  await assertSucceeds(
     ownerDb.collection("public_config").doc("social_settings").update({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      appIconId: "emerald_book",
-      updatedAt: new Date(Date.now() - 500),
+      appIconId: "royal_indigo",
+      updatedAt: new Date(Date.now() - 400),
       updatedBy: OWNER_UID,
     })
   );
@@ -255,6 +289,14 @@ test("Cross-user session hijack and unverified email are rejected", async () => 
     unverifiedOwnerDb.collection("admin_sessions").doc(OWNER_UID).set({
       uid: OWNER_UID,
       attemptSha256: secretHash,
+    })
+  );
+  await assertFails(
+    unverifiedOwnerDb.collection("public_config").doc("social_settings").set({
+      socialLinks: [],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "default",
+      updatedBy: OWNER_UID,
     })
   );
 

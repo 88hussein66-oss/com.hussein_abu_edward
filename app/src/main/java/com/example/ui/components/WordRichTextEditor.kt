@@ -245,17 +245,24 @@ fun WordRichTextEditor(
                             }
                         },
                     decorationBox = { inner ->
-                        if (lineTfv.text.isEmpty()) {
-                            Text(
-                                text = "اكتب سطراً جديداً...",
-                                style = textStyle.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Normal
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            if (lineTfv.text.isEmpty()) {
+                                Text(
+                                    text = "اكتب سطراً جديداً...",
+                                    style = textStyle.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Normal
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                            )
+                            }
+                            inner()
                         }
-                        inner()
                     }
                 )
             } else {
@@ -301,7 +308,7 @@ fun WordRichTextEditor(
                                         modifier = Modifier
                                             .align(Alignment.CenterVertically)
                                             .focusRequester(textFocusRequesters[slotIdx])
-                                            .widthIn(min = if (isEmptyTail) 28.dp else 10.dp)
+                                            .widthIn(min = if (isEmptyTail) 12.dp else 4.dp)
                                             .onFocusChanged {
                                                 if (it.isFocused) {
                                                     selectedMathTarget = null
@@ -311,17 +318,10 @@ fun WordRichTextEditor(
                                             },
                                         decorationBox = { inner ->
                                             Box(
-                                                modifier = if (isEmptyTail) {
-                                                    Modifier
-                                                        .border(
-                                                            0.6.dp,
-                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                                            RoundedCornerShape(4.dp)
-                                                        )
-                                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                                } else {
-                                                    Modifier.padding(vertical = 2.dp)
-                                                }
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (isEmptyTail) 2.dp else 0.dp,
+                                                    vertical = 2.dp
+                                                )
                                             ) {
                                                 inner()
                                             }
@@ -560,8 +560,9 @@ private fun EditableFractionInline(
         }
     }
 
-    val numSize = (fontSizeSp - 2).coerceAtLeast(12).sp
-    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(2)) * 11 + 14).dp
+    val numSize = (fontSizeSp - 2).coerceAtLeast(11).sp
+    val tightLineHeight = ((fontSizeSp - 2).coerceAtLeast(11) * 0.92f).sp
+    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(1)) * 11 + 14).dp
 
     Column(
         modifier = modifier
@@ -570,7 +571,8 @@ private fun EditableFractionInline(
                 RoundedCornerShape(6.dp)
             )
             .padding(horizontal = 3.dp, vertical = 0.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy((-3).dp)
     ) {
         // Numerator
         BasicTextField(
@@ -580,7 +582,7 @@ private fun EditableFractionInline(
             textStyle = TextStyle(
                 fontFamily = CairoFontFamily,
                 fontSize = numSize,
-                lineHeight = numSize,
+                lineHeight = tightLineHeight,
                 fontWeight = FontWeight.Bold,
                 color = color,
                 textAlign = TextAlign.Center,
@@ -590,7 +592,7 @@ private fun EditableFractionInline(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { denRequester.requestFocus() }),
             modifier = Modifier
-                .widthIn(min = 26.dp, max = 140.dp)
+                .widthIn(min = 24.dp, max = 140.dp)
                 .focusRequester(numRequester)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             decorationBox = { inner ->
@@ -632,7 +634,7 @@ private fun EditableFractionInline(
             textStyle = TextStyle(
                 fontFamily = CairoFontFamily,
                 fontSize = numSize,
-                lineHeight = numSize,
+                lineHeight = tightLineHeight,
                 fontWeight = FontWeight.Bold,
                 color = color,
                 textAlign = TextAlign.Center,
@@ -642,7 +644,7 @@ private fun EditableFractionInline(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { nextFieldFocus?.requestFocus() }),
             modifier = Modifier
-                .widthIn(min = 26.dp, max = 140.dp)
+                .widthIn(min = 24.dp, max = 140.dp)
                 .focusRequester(denRequester)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             decorationBox = { inner ->
