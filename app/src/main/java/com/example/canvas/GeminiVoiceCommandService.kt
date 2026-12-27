@@ -144,7 +144,7 @@ object GeminiVoiceCommandService {
                - ROOT: e.g. "جذر ١٤٤", "جذر تكعيبي ٢٧". Fill radicand, optional rootIndex, isArabicRtl.
                - DIVIDER: e.g. "خط فاصل", "سطر فاصل".
                - TEXT: For normal exam questions/sentences OR standalone spoken diacritics/punctuation. Put the clean corrected text in formattedText.
-            4. Respect the requested digit style specified in the user prompt (Arabic-Indic ٠-٩ or Western 0-9).
+            4. Match digits automatically to the writing language: use Arabic-Indic digits (٠-٩) when writing in Arabic and Western English digits (0-9) when writing in English. Convert spoken number words (e.g. "رقم واحد" -> "رقم ١", "number one" -> "number 1") accurately.
             5. Keep Arabic wording natural and accurate for primary/secondary Iraqi exam papers; do not invent extra sentences.
             """.trimIndent()
         )
@@ -235,7 +235,11 @@ object GeminiVoiceCommandService {
             return GeminiVoiceResult.Error("لا يوجد نص لتحليله.")
         }
 
-        val digitHint = if (englishDigits) "Western English digits (0-9)" else "Arabic-Indic digits (٠-٩)"
+        val effectiveEnglishDigits = VoiceExamCommandParser.isEnglishWritingContext(
+            cleanInput,
+            fallbackEnglish = englishDigits
+        )
+        val digitHint = if (effectiveEnglishDigits) "Western English digits (0-9)" else "Arabic-Indic digits (٠-٩)"
         val modeHint = if (textOnlyMode) {
             "MODE: TEXT_ONLY. Always return action=TEXT and format punctuation and diacritics accurately in formattedText."
         } else {
@@ -246,12 +250,12 @@ object GeminiVoiceCommandService {
         return try {
             val (jsonString, usedModel) = runStreamingWithFallback(prompt)
             if (jsonString.isBlank()) {
-                return GeminiVoiceResult.Error("أعاد Gemini استجابة فارغة، حاول مرة أخرى.")
+                return GeminiVoiceResult.Error("لم يتم استلام استجابة، حاول مرة أخرى.")
             }
             val parsed = parseStructuredJson(
                 rawJson = jsonString,
                 fallbackRawTranscript = cleanInput,
-                englishDigits = englishDigits,
+                englishDigits = effectiveEnglishDigits,
                 forceTextOnly = textOnlyMode
             )
             val displayFormatted = when (parsed) {
@@ -265,13 +269,13 @@ object GeminiVoiceCommandService {
                 usedModel = usedModel
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Gemini voice analysis timed out", e)
-            GeminiVoiceResult.Error("انتهت مهلة الاتصال بـ Gemini. تحقّق من الإنترنت وأعد المحاولة.")
+            Log.e(TAG, "Voice analysis timed out", e)
+            GeminiVoiceResult.Error("انتهت مهلة الاتصال. تحقّق من الإنترنت وأعد المحاولة.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Gemini voice analysis failed", e)
-            GeminiVoiceResult.Error(e.localizedMessage ?: "تعذّر تحليل الصوت عبر Gemini.")
+            Log.e(TAG, "Voice analysis failed", e)
+            GeminiVoiceResult.Error(e.localizedMessage ?: "تعذّر تحليل الصوت.")
         }
     }
 
@@ -285,8 +289,8 @@ object GeminiVoiceCommandService {
     )
 
     /**
-     * Lightweight Gemini assistant called after Google Keyboard (Gboard) dictation commits
-     * a spoken phrase. Safely returns null if offline or unchanged so it never blocks typing.
+     * Silent background assistant refining dictated phrases and matching digit script to writing language.
+     * Safely returns null if offline or unchanged so it never blocks typing.
      */
     suspend fun polishKeyboardDictationChunk(
         phrase: String,
@@ -294,11 +298,12 @@ object GeminiVoiceCommandService {
     ): String? {
         val clean = phrase.trim()
         if (clean.length < 4) return null
-        return when (val result = polishArabicText(clean, englishDigits)) {
+        val autoEnglish = VoiceExamCommandParser.isEnglishWritingContext(clean, fallbackEnglish = englishDigits)
+        return when (val result = polishArabicText(clean, autoEnglish)) {
             is GeminiVoiceResult.Success -> {
                 val polished = result.formattedText.trim()
                 if (polished.isNotEmpty() && polished != clean) {
-                    formatDigits(polished, englishDigits)
+                    formatDigits(polished, autoEnglish)
                 } else {
                     null
                 }

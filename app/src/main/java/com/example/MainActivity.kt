@@ -140,7 +140,9 @@ fun ExamWriterRootApp(
 
     if (showDevPinDialog) {
         DeveloperPinDialog(
-            onVerify = { pin -> devManager.verifyPin(pin) },
+            onCheckConfigured = { devManager.isRemotePasswordConfigured() },
+            onVerifyRemote = { pin -> devManager.verifyRemotePin(pin) },
+            onInitializeRemote = { newPin -> devManager.initializeRemotePin(newPin) },
             onUnlocked = {
                 showDevPinDialog = false
                 showDevPanelDialog = true
@@ -165,7 +167,7 @@ fun ExamWriterRootApp(
                 devManager.updateGithubRepo(repo)
             },
             onChangePin = { newPin ->
-                devManager.updateDeveloperPin(newPin)
+                devManager.updateRemotePin(newPin)
             },
             onDismiss = { showDevPanelDialog = false }
         )

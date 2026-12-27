@@ -271,18 +271,9 @@ class ExampleUnitTest {
 
     @Test
     fun testGoogleKeyboardDirectDictationNumberAndMathConversion() {
-        // User's exact example: "رقم واحد" -> "رقم 1" (English digits) and "رقم ١" (Arabic digits)
-        val resEn = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
-            oldText = "",
-            newText = "رقم واحد",
-            newCursorPos = 8,
-            englishDigits = true
-        )
-        assertEquals("رقم 1", resEn.text)
-        assertEquals(5, resEn.cursorPos)
-
+        // Auto-language digits: Arabic writing yields Arabic-Indic digits, English yields Western digits
         val resAr = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
-            oldText = "رقم ",
+            oldText = "",
             newText = "رقم واحد",
             newCursorPos = 8,
             englishDigits = false
@@ -290,16 +281,41 @@ class ExampleUnitTest {
         assertEquals("رقم ١", resAr.text)
         assertEquals(5, resAr.cursorPos)
 
-        // Standalone Gboard multi-char dictation commit of a spoken number
-        val standaloneNum = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+        val resEn = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "number one",
+            newCursorPos = 10,
+            englishDigits = false
+        )
+        assertEquals("number 1", resEn.text)
+        assertEquals(8, resEn.cursorPos)
+
+        val resEnCompound = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "question twenty five",
+            newCursorPos = 20,
+            englishDigits = false
+        )
+        assertEquals("question 25", resEnCompound.text)
+
+        // Standalone dictation commits match the spoken word language automatically
+        val standaloneAr = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
             oldText = "",
             newText = "واحد",
             newCursorPos = 4,
-            englishDigits = true
+            englishDigits = false
         )
-        assertEquals("1", standaloneNum.text)
+        assertEquals("١", standaloneAr.text)
 
-        // Compound numbers + spoken punctuation + diacritics in one Gboard commit
+        val standaloneEn = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "five",
+            newCursorPos = 4,
+            englishDigits = false
+        )
+        assertEquals("5", standaloneEn.text)
+
+        // Compound numbers + spoken punctuation + diacritics in one commit
         val compound = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
             oldText = "",
             newText = "سؤال ثلاثة وعشرون فاصلة العلم ضمة نور علامة استفهام",
@@ -308,7 +324,7 @@ class ExampleUnitTest {
         )
         assertEquals("سؤال ٢٣، العلم\u064F نور؟", compound.text)
 
-        // Spoken fraction and root in Gboard dictation
+        // Spoken fraction in Arabic voice commit
         val mathFrac = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
             oldText = "",
             newText = "احسب كسر ثلاثة على خمسة",

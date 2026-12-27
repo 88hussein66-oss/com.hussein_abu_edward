@@ -113,7 +113,14 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         _screenState.value = ScreenState.HOME
     }
 
-    fun verifyDeveloperPin(pin: String): Boolean = developerSettingsManager.verifyPin(pin)
+    suspend fun isRemotePasswordConfigured(): Result<Boolean> =
+        developerSettingsManager.isRemotePasswordConfigured()
+
+    suspend fun verifyDeveloperPin(pin: String): Result<Boolean> =
+        developerSettingsManager.verifyRemotePin(pin)
+
+    suspend fun initializeDeveloperPin(pin: String): Result<Unit> =
+        developerSettingsManager.initializeRemotePin(pin)
 
     fun updateSocialLink(id: String, title: String, url: String, isVisible: Boolean) {
         developerSettingsManager.updateSocialLink(id, title, url, isVisible)
@@ -135,9 +142,8 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         _statusMessage.value = "تم حفظ مستودع GitHub للتحديثات"
     }
 
-    fun updateDeveloperPin(pin: String) {
-        developerSettingsManager.updateDeveloperPin(pin)
-    }
+    suspend fun updateDeveloperPin(pin: String): Result<Unit> =
+        developerSettingsManager.updateRemotePin(pin)
 
     fun openTemplate(templateId: String) {
         val fresh = TemplateProvider.createFreshContentFromTemplate(templateId)

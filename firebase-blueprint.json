@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "PublicSocialSettings": {
+      "title": "PublicSocialSettings",
+      "description": "Published social media links and repository metadata controlled remotely by the verified app administrator.",
+      "type": "object",
+      "properties": {
+        "socialLinks": {
+          "type": "array",
+          "description": "Ordered list of social platform links; only items with isVisible=true and non-empty url are displayed on the welcome cover.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "platform": { "type": "string" },
+              "title": { "type": "string" },
+              "url": { "type": "string" },
+              "isVisible": { "type": "boolean" }
+            },
+            "required": ["id", "platform", "title", "url", "isVisible"]
+          }
+        },
+        "githubRepo": {
+          "type": "string",
+          "description": "GitHub owner/repo identifier for update checks."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
+      },
+      "required": ["socialLinks", "githubRepo"]
+    },
+    "AdminMeta": {
+      "title": "AdminMeta",
+      "description": "Non-secret status document indicating whether the remote admin password hash has been initialized in Firestore.",
+      "type": "object",
+      "properties": {
+        "hasPasswordConfigured": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hasPasswordConfigured"]
+    },
+    "AdminSecret": {
+      "title": "AdminSecret",
+      "description": "Server-only unreadable document holding the SHA-256 hash of the remote admin password; never readable by clients.",
+      "type": "object",
+      "properties": {
+        "passcodeSha256": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["passcodeSha256", "updatedBy"]
+    },
+    "AdminSession": {
+      "title": "AdminSession",
+      "description": "Verified administrator session proof whose attemptSha256 matches admin_secrets/master server-side in security rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "attemptSha256": { "type": "string" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "attemptSha256"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/public_config/{docId}": {
+      "schema": { "$ref": "#/entities/PublicSocialSettings" },
+      "description": "Publicly readable (get-only) social settings document ('social_settings') and auth-gated 'admin_meta'."
+    },
+    "/admin_secrets/{docId}": {
+      "schema": { "$ref": "#/entities/AdminSecret" },
+      "description": "Unreadable remote SHA-256 admin secret verified strictly inside Firestore security rules."
+    },
+    "/admin_sessions/{userId}": {
+      "schema": { "$ref": "#/entities/AdminSession" },
+      "description": "Per-user session documents written only when attemptSha256 matches admin_secrets/master."
+    }
+  }
+}

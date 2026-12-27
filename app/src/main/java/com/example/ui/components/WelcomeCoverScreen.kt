@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,8 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,13 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,7 +55,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -74,12 +66,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -92,22 +82,11 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.repository.DeveloperSettingsState
-import com.example.data.repository.SocialLinkItem
-import com.example.data.repository.SocialPlatform
 import com.example.ui.theme.CairoFontFamily
 import com.example.util.UpdateCheckResult
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-
-private data class WelcomeSocialButtonSpec(
-    val id: String,
-    val platform: SocialPlatform,
-    val labelAr: String,
-    val icon: ImageVector,
-    val accentColor: Color
-)
 
 private data class SkyTouchRipple(
     val center: Offset,
@@ -123,38 +102,6 @@ private data class SkyAmbientOrb(
     val isTriangle: Boolean
 )
 
-private val welcomeSocialSpecs = listOf(
-    WelcomeSocialButtonSpec(
-        id = "fb",
-        platform = SocialPlatform.FACEBOOK,
-        labelAr = "فيسبوك",
-        icon = Icons.Default.ThumbUp,
-        accentColor = Color(0xFF1877F2)
-    ),
-    WelcomeSocialButtonSpec(
-        id = "wa",
-        platform = SocialPlatform.WHATSAPP,
-        labelAr = "واتساب",
-        icon = Icons.Default.Chat,
-        accentColor = Color(0xFF16A34A)
-    ),
-    WelcomeSocialButtonSpec(
-        id = "tg",
-        platform = SocialPlatform.TELEGRAM,
-        labelAr = "تيليجرام",
-        icon = Icons.Default.Send,
-        accentColor = Color(0xFF0284C7)
-    ),
-    WelcomeSocialButtonSpec(
-        id = "ig",
-        platform = SocialPlatform.INSTAGRAM,
-        labelAr = "إنستغرام",
-        icon = Icons.Default.CameraAlt,
-        accentColor = Color(0xFFE11D48)
-    )
-)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeCoverScreen(
     devState: DeveloperSettingsState,
@@ -164,8 +111,6 @@ fun WelcomeCoverScreen(
     onImportWordClick: () -> Unit,
     onOpenDeveloperPanel: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.sky_exam_bg_1798369275050)
@@ -221,31 +166,6 @@ fun WelcomeCoverScreen(
             SkyAmbientOrb(0.12f, 0.76f, 22f, 4.7f, false),
             SkyAmbientOrb(0.76f, 0.80f, 30f, 5.4f, true)
         )
-    }
-
-    fun openSocialLink(spec: WelcomeSocialButtonSpec) {
-        val matched: SocialLinkItem? = devState.socialLinks.firstOrNull {
-            it.id == spec.id || it.platform == spec.platform
-        }
-        val rawUrl = matched?.url?.trim().orEmpty()
-        if (rawUrl.isNotBlank()) {
-            val normalized = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                rawUrl
-            } else {
-                "https://$rawUrl"
-            }
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
-            } catch (_: Exception) {
-                scope.launch {
-                    snackbarHostState.showSnackbar("تعذّر فتح رابط ${spec.labelAr}")
-                }
-            }
-        } else {
-            scope.launch {
-                snackbarHostState.showSnackbar("أضف رابط ${spec.labelAr} من لوحة تحكم المطور (أعلى الشاشة)")
-            }
-        }
     }
 
     Box(
@@ -504,7 +424,7 @@ fun WelcomeCoverScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • جداول • علامة مائية • إطارات • كيبورد صوتي ذكي",
+                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • جداول • علامة مائية • إطارات",
                         fontFamily = CairoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -605,55 +525,12 @@ fun WelcomeCoverScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            welcomeSocialSpecs.forEach { spec ->
-                                Surface(
-                                    shape = RoundedCornerShape(13.dp),
-                                    color = spec.accentColor,
-                                    shadowElevation = 3.dp,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .clickable { openSocialLink(spec) }
-                                        .testTag("welcome_social_${spec.id}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = spec.icon,
-                                            contentDescription = spec.labelAr,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Text(
-                                            text = spec.labelAr,
-                                            fontFamily = CairoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
+                        val visibleSocials = devState.socialLinks.filter { link ->
+                            link.isVisible && link.url.isNotBlank()
                         }
-
-                        // Any extra custom developer links that were explicitly enabled
-                        val extraActive = devState.socialLinks.filter { link ->
-                            link.isVisible && link.url.isNotBlank() &&
-                                link.id !in setOf("fb", "wa", "tg", "ig")
-                        }
-                        if (extraActive.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HiddenSocialLinksRow(socialLinks = extraActive)
+                        if (visibleSocials.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HiddenSocialLinksRow(socialLinks = visibleSocials)
                         }
                     }
                 }

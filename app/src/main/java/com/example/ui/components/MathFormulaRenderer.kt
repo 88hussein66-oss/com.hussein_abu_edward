@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -152,33 +154,34 @@ private fun PrintedFractionView(
     modifier: Modifier = Modifier
 ) {
     val numSize = (fontSizeSp - 2).coerceAtLeast(11).sp
-    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(2)) * 11 + 10).dp
+    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(2)) * 11 + 8).dp
+    val compactStyle = LocalTextStyle.current.copy(
+        fontFamily = CairoFontFamily,
+        fontSize = numSize,
+        lineHeight = numSize,
+        fontWeight = FontWeight.Bold,
+        color = color,
+        textAlign = TextAlign.Center,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
     Column(
         modifier = modifier.padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = numerator.ifBlank { " " },
-            fontFamily = CairoFontFamily,
-            fontSize = numSize,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            textAlign = TextAlign.Center
+            style = compactStyle
         )
         HorizontalDivider(
             modifier = Modifier
                 .width(barWidth)
-                .padding(vertical = 2.dp),
-            thickness = 1.5.dp,
+                .padding(vertical = 0.5.dp),
+            thickness = 1.4.dp,
             color = color
         )
         Text(
             text = denominator.ifBlank { " " },
-            fontFamily = CairoFontFamily,
-            fontSize = numSize,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            textAlign = TextAlign.Center
+            style = compactStyle
         )
     }
 }

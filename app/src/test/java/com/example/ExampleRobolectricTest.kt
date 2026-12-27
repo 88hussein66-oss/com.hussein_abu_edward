@@ -28,26 +28,23 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `test DeveloperSettingsManager hidden social links default and developer edits`() {
+    fun `test DeveloperSettingsManager hidden social links default no local pin and developer edits`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = DeveloperSettingsManager(context)
+        val prefs = context.getSharedPreferences("hussein_abu_edward_dev_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("developer_pin", "legacy_local_value").apply()
+
+        val manager = DeveloperSettingsManager(context, enableCloudSync = false)
 
         // Initially all social links must be hidden
         assertTrue(manager.state.value.socialLinks.none { it.isVisible })
 
-        // Verify default developer PIN (Abu_Edward1986) and rejection of old/wrong PINs
-        assertTrue(manager.verifyPin("Abu_Edward1986"))
-        assertFalse(manager.verifyPin("2026"))
-        assertFalse(manager.verifyPin("0000"))
+        // Legacy local PIN cache must be erased on initialization (remote Firestore holds the secret only)
+        assertFalse(prefs.contains("developer_pin"))
 
-        // Verify legacy saved "2026" PIN migrates automatically to "Abu_Edward1986"
-        val prefs = context.getSharedPreferences("hussein_abu_edward_dev_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putString("developer_pin", "2026").apply()
-        val migratedManager = DeveloperSettingsManager(context)
-        assertTrue(migratedManager.verifyPin("Abu_Edward1986"))
-        assertTrue(migratedManager.verifyPin("abu_edward1986"))
-        assertTrue(migratedManager.verifyPin(" Abu_Edward١٩٨٦\u200F "))
-        assertFalse(migratedManager.verifyPin("2026"))
+        // PIN normalization & SHA-256 hashing helpers work consistently
+        val normalized = DeveloperSettingsManager.normalizePinInput(" pass١٩٨٦\u200F ")
+        assertEquals("pass1986", normalized)
+        assertEquals(64, com.example.util.sha256Hex(normalized).length)
 
         // Developer adds and enables Telegram and custom website
         manager.updateSocialLink("tg", "تيليجرام", "https://t.me/hussein_exams", true)
@@ -57,6 +54,35 @@ class ExampleRobolectricTest {
         assertEquals(2, visibleLinks.size)
         assertEquals("https://t.me/hussein_exams", visibleLinks[0].url)
         assertEquals("https://alhashimiya.edu.iq", visibleLinks[1].url)
+    }
+
+    @Test
+    fun `test ExamCanvasViewModel allows moving shapes and images all the way to all 4 margins`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.canvas.ExamCanvasViewModel(app)
+        vm.addOrUpdateShape(
+            existingId = null,
+            kind = com.example.canvas.ExamShapeKind.SQUARE,
+            label = "",
+            sizeSp = 16f,
+            bold = false,
+            lengthFraction = 0.25f,
+            rotationDeg = 0f,
+            strokePt = 1.8f,
+            showLabel = false
+        )
+        val itemId = vm.uiState.value.selectedItemId!!
+
+        // Push to far top-left and far bottom-right margins
+        vm.moveItem(itemId, -0.35f, -0.25f)
+        var moved = vm.uiState.value.selectedItem!!
+        assertEquals(-0.35f, moved.x, 0.001f)
+        assertEquals(-0.25f, moved.y, 0.001f)
+
+        vm.moveItem(itemId, 0.98f, 0.98f)
+        moved = vm.uiState.value.selectedItem!!
+        assertEquals(0.98f, moved.x, 0.001f)
+        assertEquals(0.98f, moved.y, 0.001f)
     }
 
     @Test

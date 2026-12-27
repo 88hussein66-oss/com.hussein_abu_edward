@@ -1,7 +1,11 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,18 +27,19 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -47,8 +52,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +65,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,29 +89,262 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.repository.DeveloperSettingsState
 import com.example.data.repository.SocialLinkItem
 import com.example.data.repository.SocialPlatform
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+
+private tailrec fun Context?.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun attemptAutoSignIn(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onDone: () -> Unit
+) {
+    if (Firebase.auth.currentUser != null) {
+        onDone()
+        return
+    }
+    val activity = context.findActivity() ?: run {
+        onDone()
+        return
+    }
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        onDone()
+        return
+    }
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(true)
+        .setServerClientId(clientId)
+        .setAutoSelectEnabled(true)
+        .build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+    scope.launch {
+        try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Silent check fallback to interactive Sign-In button
+        } finally {
+            onDone()
+        }
+    }
+}
+
+private fun onGoogleSignInClicked(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    onAuthCancelled: () -> Unit
+) {
+    val activity = context.findActivity() ?: run {
+        onAuthError("تعذر تشغيل تسجيل الدخول من هذه النافذة")
+        return
+    }
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        onAuthError("تعذر قراءة إعدادات تسجيل الدخول Google")
+        return
+    }
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+
+    scope.launch {
+        try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                onAuthSuccess()
+            } else {
+                onAuthError("نوع بيانات الاعتماد غير متوافق")
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            onAuthCancelled()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Google Sign-In failed", e)
+            onAuthError(e.localizedMessage ?: "فشل تسجيل الدخول بحساب Google")
+        }
+    }
+}
+
+private fun signOutAdmin(
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onComplete: () -> Unit
+) {
+    scope.launch {
+        withContext(NonCancellable) {
+            try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            } catch (e: Exception) {
+                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+            } finally {
+                Firebase.auth.signOut()
+                onComplete()
+            }
+        }
+    }
+}
 
 @Composable
 fun DeveloperPinDialog(
-    onVerify: (String) -> Boolean,
+    onCheckConfigured: suspend () -> Result<Boolean>,
+    onVerifyRemote: suspend (String) -> Result<Boolean>,
+    onInitializeRemote: suspend (String) -> Result<Unit>,
     onUnlocked: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    var isSigningIn by remember { mutableStateOf(false) }
+    var isCheckingConfig by remember { mutableStateOf(false) }
+    var isPasswordConfigured by remember { mutableStateOf<Boolean?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
     var pinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val submitPin = {
-        if (onVerify(pinInput)) {
-            onUnlocked()
+    // Silent sign-in probe when dialog opens
+    LaunchedEffect(Unit) {
+        if (currentUser == null) {
+            attemptAutoSignIn(context, credentialManager, scope) {
+                currentUser = Firebase.auth.currentUser
+            }
+        }
+    }
+
+    // Load remote admin_meta once signed in
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            isCheckingConfig = true
+            errorText = null
+            onCheckConfigured()
+                .onSuccess { configured ->
+                    isPasswordConfigured = configured
+                }
+                .onFailure { err ->
+                    isPasswordConfigured = true // safe default to verification prompt
+                    errorText = "تعذر التحقق من إعدادات الخادم: ${err.localizedMessage ?: "تأكد من الإنترنت"}"
+                }
+            isCheckingConfig = false
         } else {
-            errorText = "الرمز السري غير صحيح"
+            isPasswordConfigured = null
+        }
+    }
+
+    val submitAction = {
+        if (currentUser != null && !isSubmitting && !isCheckingConfig) {
+            val modeSetup = isPasswordConfigured == false
+            if (modeSetup) {
+                when {
+                    pinInput.trim().length < 4 -> {
+                        errorText = "كلمة السر يجب أن تكون 4 أحرف أو أرقام على الأقل"
+                    }
+                    pinInput != confirmPinInput -> {
+                        errorText = "كلمتا السر غير متطابقتين"
+                    }
+                    else -> {
+                        isSubmitting = true
+                        errorText = null
+                        scope.launch {
+                            onInitializeRemote(pinInput)
+                                .onSuccess {
+                                    isSubmitting = false
+                                    onUnlocked()
+                                }
+                                .onFailure { err ->
+                                    isSubmitting = false
+                                    val msg = err.localizedMessage ?: ""
+                                    errorText = if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+                                        "الإعداد الأولي مسموح فقط لحساب المطور المعتمد."
+                                    } else {
+                                        "تعذر حفظ كلمة السر سحابياً: $msg"
+                                    }
+                                }
+                        }
+                    }
+                }
+            } else {
+                if (pinInput.trim().isEmpty()) {
+                    errorText = "يرجى إدخال كلمة السر"
+                } else {
+                    isSubmitting = true
+                    errorText = null
+                    scope.launch {
+                        onVerifyRemote(pinInput)
+                            .onSuccess { valid ->
+                                isSubmitting = false
+                                if (valid) {
+                                    onUnlocked()
+                                } else {
+                                    errorText = "كلمة السر غير صحيحة"
+                                }
+                            }
+                            .onFailure { err ->
+                                isSubmitting = false
+                                errorText = "تعذر التحقق عبر الخادم: ${err.localizedMessage ?: "تأكد من الاتصال بالإنترنت"}"
+                            }
+                    }
+                }
+            }
         }
     }
 
@@ -119,64 +359,254 @@ fun DeveloperPinDialog(
         },
         title = {
             Text(
-                text = "دخول مطور البرنامج",
+                text = "دخول إدارة التطبيق",
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    text = "هذا القسم مخصص لمطور التطبيق (حسين أبو إدوارد) لإضافة روابط التواصل والمواقع المخفية وإدارة تحديثات GitHub.",
+                    text = "هذا القسم مخصص لإدارة الروابط والتحديثات، ويتم التحقق من كلمة السر عن بُعد عبر خوادم Firebase ولا تُحفظ أي كلمة سر داخل ملفات التطبيق.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            pinInput = it
-                            errorText = null
-                        },
-                        label = { Text("الرمز السري للمطور") },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showPassword) "إخفاء الرمز" else "إظهار الرمز"
+
+                if (currentUser == null) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "الخطوة 1: سجّل الدخول بحساب Google المعتمد للمصادقة عن بُعد",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Button(
+                                onClick = {
+                                    isSigningIn = true
+                                    errorText = null
+                                    onGoogleSignInClicked(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        scope = scope,
+                                        onAuthSuccess = {
+                                            isSigningIn = false
+                                            currentUser = Firebase.auth.currentUser
+                                        },
+                                        onAuthError = { msg ->
+                                            isSigningIn = false
+                                            errorText = msg
+                                        },
+                                        onAuthCancelled = {
+                                            isSigningIn = false
+                                        }
+                                    )
+                                },
+                                enabled = !isSigningIn,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("google_sign_in_button")
+                            ) {
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text("تسجيل الدخول بحساب Google")
+                            }
+                        }
+                    }
+                } else {
+                    // Signed-in badge + sign out option
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "الحساب المتصل:",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = currentUser?.email ?: "حساب Google",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                            autoCorrectEnabled = false
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { submitPin() }),
-                        singleLine = true,
-                        isError = errorText != null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dev_pin_input")
-                    )
+                            IconButton(
+                                onClick = {
+                                    signOutAdmin(credentialManager, scope) {
+                                        currentUser = null
+                                        pinInput = ""
+                                        confirmPinInput = ""
+                                        errorText = null
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = "تبديل الحساب",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+
+                    if (isCheckingConfig) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("جارٍ الاتصال بقاعدة البيانات السحابية...", fontSize = 12.sp)
+                        }
+                    } else if (isPasswordConfigured == false) {
+                        Text(
+                            text = "لم يتم تعيين كلمة سر للإدارة في السحابة بعد. أنشئ كلمة سر الآن وسيتم حفظها مشفّرة (SHA-256) على الخادم فقط:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = pinInput,
+                                onValueChange = {
+                                    pinInput = it
+                                    errorText = null
+                                },
+                                label = { Text("كلمة السر السحابية الجديدة") },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showPassword) "إخفاء الرمز" else "إظهار الرمز"
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Next,
+                                    autoCorrectEnabled = false
+                                ),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dev_pin_input")
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = confirmPinInput,
+                                onValueChange = {
+                                    confirmPinInput = it
+                                    errorText = null
+                                },
+                                label = { Text("تأكيد كلمة السر") },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitAction() }),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = pinInput,
+                                onValueChange = {
+                                    pinInput = it
+                                    errorText = null
+                                },
+                                label = { Text("كلمة سر الإدارة (سحابي)") },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showPassword) "إخفاء الرمز" else "إظهار الرمز"
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitAction() }),
+                                singleLine = true,
+                                isError = errorText != null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dev_pin_input")
+                            )
+                        }
+                    }
                 }
+
                 errorText?.let {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = submitPin,
-                modifier = Modifier.testTag("dev_pin_confirm_button")
-            ) {
-                Text("دخول")
+            if (currentUser != null) {
+                Button(
+                    onClick = submitAction,
+                    enabled = !isSubmitting && !isCheckingConfig,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("dev_pin_confirm_button")
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(if (isPasswordConfigured == false) "حفظ ودخول" else "دخول")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("إلغاء")
             }
         }
@@ -190,10 +620,9 @@ fun DeveloperSettingsDialog(
     onAddCustomLink: (platform: SocialPlatform, title: String, url: String) -> Unit,
     onRemoveLink: (id: String) -> Unit,
     onSaveGithubRepo: (String) -> Unit,
-    onChangePin: (String) -> Unit,
+    onChangePin: suspend (String) -> Result<Unit>,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var githubRepoInput by remember(state.githubRepo) { mutableStateOf(state.githubRepo) }
@@ -206,7 +635,9 @@ fun DeveloperSettingsDialog(
     var customUrl by remember { mutableStateOf("") }
 
     var newPinInput by remember { mutableStateOf("") }
+    var isUpdatingPin by remember { mutableStateOf(false) }
     var pinSavedMessage by remember { mutableStateOf<String?>(null) }
+    var pinErrorMessage by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -236,19 +667,37 @@ fun DeveloperSettingsDialog(
                             modifier = Modifier.size(26.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "لوحة تحكم المطور",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column {
+                            Text(
+                                text = "لوحة تحكم الإدارة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (state.isCloudSynced) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudDone,
+                                        contentDescription = null,
+                                        tint = Color(0xFF059669),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "متصل بقاعدة البيانات السحابية",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF059669)
+                                    )
+                                }
+                            }
+                        }
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "إغلاق")
                     }
                 }
 
-                Divider(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 Column(
                     modifier = Modifier
@@ -306,7 +755,9 @@ fun DeveloperSettingsDialog(
                             ) {
                                 OutlinedButton(
                                     onClick = { onSaveGithubRepo(githubRepoInput) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
                                 ) {
                                     Text("حفظ المستودع", fontSize = 12.sp)
                                 }
@@ -322,7 +773,9 @@ fun DeveloperSettingsDialog(
                                         }
                                     },
                                     enabled = !isCheckingUpdate && githubRepoInput.isNotBlank(),
-                                    modifier = Modifier.weight(1.2f)
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .heightIn(min = 48.dp)
                                 ) {
                                     if (isCheckingUpdate) {
                                         CircularProgressIndicator(
@@ -342,7 +795,7 @@ fun DeveloperSettingsDialog(
                                 when (status) {
                                     is UpdateCheckResult.UpToDate -> {
                                         Text(
-                                            text = "✅ التطبيق محدث لآخر إصدار (${status.currentVersion})",
+                                            text = "التطبيق محدث لآخر إصدار (${status.currentVersion})",
                                             color = Color(0xFF059669),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
@@ -356,7 +809,7 @@ fun DeveloperSettingsDialog(
                                                 .padding(8.dp)
                                         ) {
                                             Text(
-                                                text = "🎉 يتوفر إصدار جديد: ${status.latestVersion}",
+                                                text = "يتوفر إصدار جديد: ${status.latestVersion}",
                                                 color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp
@@ -376,7 +829,9 @@ fun DeveloperSettingsDialog(
                                             }
                                             Button(
                                                 onClick = { showInternalUpdater = true },
-                                                modifier = Modifier.fillMaxWidth()
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
                                             ) {
                                                 Text("تنزيل وتثبيت التحديث داخلياً", fontSize = 12.sp)
                                             }
@@ -394,9 +849,9 @@ fun DeveloperSettingsDialog(
                         }
                     }
 
-                    // Section 2: Hidden Social & Website Buttons
+                    // Section 2: Social & Website Buttons (Hidden by default unless switched on by admin)
                     Text(
-                        text = "أزرار التواصل والمواقع (مخفية عن المستخدمين حتى تقوم بتفعيلها):",
+                        text = "أزرار التواصل والمواقع (يظهر في الشاشة الرئيسية فقط ما تفعّله وتضع له رابطاً):",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.primary
@@ -433,7 +888,7 @@ fun DeveloperSettingsDialog(
                                         .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    SocialPlatform.values().forEach { plt ->
+                                    SocialPlatform.entries.forEach { plt ->
                                         FilterChip(
                                             selected = customPlatform == plt,
                                             onClick = {
@@ -465,7 +920,9 @@ fun DeveloperSettingsDialog(
                                 ) {
                                     OutlinedButton(
                                         onClick = { showAddCustomForm = false },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Text("إلغاء")
                                     }
@@ -479,7 +936,9 @@ fun DeveloperSettingsDialog(
                                             }
                                         },
                                         enabled = customUrl.isNotBlank(),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Text("إضافة وتفعيل")
                                     }
@@ -489,7 +948,9 @@ fun DeveloperSettingsDialog(
                     } else {
                         OutlinedButton(
                             onClick = { showAddCustomForm = true },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -497,7 +958,7 @@ fun DeveloperSettingsDialog(
                         }
                     }
 
-                    // Section 3: Developer PIN Change
+                    // Section 3: Remote Cloud Password Change
                     Card(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -510,7 +971,7 @@ fun DeveloperSettingsDialog(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("تغيير الرمز السري للمطور", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("تغيير كلمة السر السحابية للإدارة", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -518,27 +979,55 @@ fun DeveloperSettingsDialog(
                             ) {
                                 OutlinedTextField(
                                     value = newPinInput,
-                                    onValueChange = { newPinInput = it },
-                                    label = { Text("رمز جديد (4 أحرف/أرقام+)", fontSize = 11.sp) },
+                                    onValueChange = {
+                                        newPinInput = it
+                                        pinSavedMessage = null
+                                        pinErrorMessage = null
+                                    },
+                                    label = { Text("كلمة سر جديدة (4 أحرف+)", fontSize = 11.sp) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Button(
                                     onClick = {
-                                        if (newPinInput.trim().length >= 4) {
-                                            onChangePin(newPinInput)
-                                            newPinInput = ""
-                                            pinSavedMessage = "تم تحديث الرمز السري بنجاح"
+                                        if (newPinInput.trim().length >= 4 && !isUpdatingPin) {
+                                            isUpdatingPin = true
+                                            pinSavedMessage = null
+                                            pinErrorMessage = null
+                                            scope.launch {
+                                                onChangePin(newPinInput)
+                                                    .onSuccess {
+                                                        isUpdatingPin = false
+                                                        newPinInput = ""
+                                                        pinSavedMessage = "تم تحديث كلمة السر سحابياً بنجاح"
+                                                    }
+                                                    .onFailure { err ->
+                                                        isUpdatingPin = false
+                                                        pinErrorMessage = "تعذر التحديث: ${err.localizedMessage ?: "خطأ"}"
+                                                    }
+                                            }
                                         }
                                     },
-                                    enabled = newPinInput.trim().length >= 4
+                                    enabled = newPinInput.trim().length >= 4 && !isUpdatingPin,
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("تغيير", fontSize = 12.sp)
+                                    if (isUpdatingPin) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text("تغيير", fontSize = 12.sp)
+                                    }
                                 }
                             }
                             pinSavedMessage?.let {
                                 Text(it, fontSize = 11.sp, color = Color(0xFF059669))
+                            }
+                            pinErrorMessage?.let {
+                                Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -653,7 +1142,8 @@ private fun DeveloperSocialLinkEditorRow(
                         isVisible = effectiveVisible
                         onSave(title, url, effectiveVisible)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text("حفظ", fontSize = 12.sp)
                 }
@@ -663,8 +1153,8 @@ private fun DeveloperSocialLinkEditorRow(
 }
 
 /**
- * Renders ONLY links that the developer has configured and enabled (isVisible && url.isNotBlank).
- * When none are enabled (default), this composable renders nothing at all so buttons stay hidden.
+ * Renders ONLY links that the admin has configured and explicitly set to visible (isVisible && url.isNotBlank).
+ * When none are enabled, nothing is shown.
  */
 @Composable
 fun HiddenSocialLinksRow(

@@ -128,7 +128,7 @@ fun SmartVoiceDialog(
         val clean = transcript.trim()
         if (clean.isEmpty()) return
         if (!voiceManager.isNetworkConnected()) {
-            aiErrorMessage = "لا يوجد اتصال بالإنترنت لتحليل Gemini — يعمل الوضع المحلي الآن."
+            aiErrorMessage = "لا يوجد اتصال بالإنترنت للتحليل الذكي — يعمل الوضع المحلي الآن."
             return
         }
         cancelAiJob()
@@ -317,7 +317,7 @@ fun SmartVoiceDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("ذكاء Gemini", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("تحسين ذكي", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
                         modifier = Modifier.testTag("voice_gemini_toggle_chip")
                     )
                     VoiceRecognitionMode.entries.forEach { mode ->
@@ -399,7 +399,7 @@ fun SmartVoiceDialog(
                     text = when {
                         !hasPermission -> "يرجى منح إذن الميكروفون للبدء"
                         voiceState.isListening -> "جارٍ الاستماع... تكلّم الآن"
-                        isAnalyzingWithAi -> "جارٍ تحليل الأمر وتشكيل النص عبر Gemini..."
+                        isAnalyzingWithAi -> "جارٍ تحليل الأمر وتشكيل النص..."
                         formattedDisplayText.isNotBlank() -> "تم التقاط الصوت — يمكنك المتابعة أو التنفيذ"
                         else -> "اضغط الميكروفون وتحدّث بالعربية"
                     },
@@ -501,7 +501,7 @@ fun SmartVoiceDialog(
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("تحليل وتدقيق بـ Gemini", fontSize = 12.sp)
+                            Text("تحليل وتدقيق النص", fontSize = 12.sp)
                         }
                     }
                 }
@@ -528,11 +528,7 @@ fun SmartVoiceDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (aiResultCommand != null) {
-                                    "Gemini: ${effectiveCommand.summaryAr()}"
-                                } else {
-                                    "أمر مكتشف: ${effectiveCommand.summaryAr()}"
-                                },
+                                text = "أمر مكتشف: ${effectiveCommand.summaryAr()}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -568,7 +569,7 @@ private fun EditableFractionInline(
                 if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent,
                 RoundedCornerShape(6.dp)
             )
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 3.dp, vertical = 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Numerator
@@ -579,9 +580,11 @@ private fun EditableFractionInline(
             textStyle = TextStyle(
                 fontFamily = CairoFontFamily,
                 fontSize = numSize,
+                lineHeight = numSize,
                 fontWeight = FontWeight.Bold,
                 color = color,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -602,7 +605,7 @@ private fun EditableFractionInline(
                                 )
                             } else Modifier
                         )
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .padding(horizontal = 3.dp, vertical = 0.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (numerator.isEmpty()) {
@@ -616,8 +619,8 @@ private fun EditableFractionInline(
         HorizontalDivider(
             modifier = Modifier
                 .width(barWidth)
-                .padding(vertical = 2.dp),
-            thickness = 1.6.dp,
+                .padding(vertical = 0.dp),
+            thickness = 1.4.dp,
             color = color
         )
 
@@ -629,9 +632,11 @@ private fun EditableFractionInline(
             textStyle = TextStyle(
                 fontFamily = CairoFontFamily,
                 fontSize = numSize,
+                lineHeight = numSize,
                 fontWeight = FontWeight.Bold,
                 color = color,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -652,7 +657,7 @@ private fun EditableFractionInline(
                                 )
                             } else Modifier
                         )
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .padding(horizontal = 3.dp, vertical = 0.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (denominator.isEmpty()) {

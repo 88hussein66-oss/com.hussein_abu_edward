@@ -670,5 +670,5 @@ fun drawPdfDividerItem(
         strokeCap = Paint.Cap.ROUND
     }
     val cy = y + 8f
-    canvas.drawLine(x, cy, (x + width).coerceAtMost(OfficialHeaderMetrics.A4_W - 12f), cy, paint)
+    canvas.drawLine(x, cy, (x + width).coerceAtMost(OfficialHeaderMetrics.A4_W), cy, paint)
 }

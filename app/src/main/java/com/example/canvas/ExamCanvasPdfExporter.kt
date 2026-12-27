@@ -225,8 +225,8 @@ object ExamCanvasPdfExporter {
     }
 
     private fun drawSinglePdfItem(canvas: Canvas, item: ExamItem, baseTypeface: Typeface) {
-        val itemX = (item.x.coerceIn(-0.04f, 0.96f)) * PAGE_WIDTH
-        val itemY = (item.y.coerceIn(0f, 0.96f)) * PAGE_HEIGHT
+        val itemX = (item.x.coerceIn(-0.45f, 0.99f)) * PAGE_WIDTH
+        val itemY = (item.y.coerceIn(-0.35f, 0.99f)) * PAGE_HEIGHT
         val itemColor = parseHexColor(item.colorHex)
         val typeface = Typeface.create(
             baseTypeface,
@@ -688,7 +688,7 @@ object ExamCanvasPdfExporter {
 
         val width = (item.imageWidthFraction.coerceIn(0.08f, 0.98f) * PAGE_WIDTH)
         val aspect = if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height.toFloat() else item.imageAspectRatio
-        val height = (width / aspect.coerceIn(0.2f, 5f)).coerceAtMost(PAGE_HEIGHT - 16f)
+        val height = (width / aspect.coerceIn(0.2f, 5f)).coerceAtMost(PAGE_HEIGHT.toFloat())
 
         val src = Rect(0, 0, bitmap.width, bitmap.height)
         val dst = RectF(x, y, x + width, y + height)
@@ -812,18 +812,21 @@ object ExamCanvasPdfExporter {
                 }
                 is MathToken.Fraction -> {
                     val fPaint = Paint(textPaint).apply { textSize = (textPaint.textSize * 0.85f).coerceAtLeast(8f) }
+                    val fm = fPaint.fontMetrics
                     val numW = fPaint.measureText(tok.numerator)
                     val denW = fPaint.measureText(tok.denominator)
-                    val barW = maxOf(numW, denW, fPaint.textSize * 1.3f) + 8f
+                    val barW = maxOf(numW, denW, fPaint.textSize * 1.3f) + 6f
                     val drawX = if (isRtl) curX - barW else curX
                     val barY = baseY
-                    canvas.drawText(tok.numerator, drawX + (barW - numW) / 2f, barY - 4f, fPaint)
+                    val numBaseline = barY - (fm.descent * 0.35f) - 1.0f
+                    val denBaseline = barY + (-fm.ascent * 0.82f) + 1.0f
+                    canvas.drawText(tok.numerator, drawX + (barW - numW) / 2f, numBaseline, fPaint)
                     val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = textPaint.color
                         strokeWidth = 1.2f
                     }
                     canvas.drawLine(drawX, barY, drawX + barW, barY, strokeP)
-                    canvas.drawText(tok.denominator, drawX + (barW - denW) / 2f, barY + fPaint.textSize + 2f, fPaint)
+                    canvas.drawText(tok.denominator, drawX + (barW - denW) / 2f, denBaseline, fPaint)
                     curX = if (isRtl) curX - barW - 4f else curX + barW + 4f
                 }
                 is MathToken.Root -> {
@@ -917,10 +920,13 @@ object ExamCanvasPdfExporter {
             textSize = item.sizeSp.coerceIn(10f, 56f) * 0.92f
             this.typeface = typeface
         }
+        val fm = paint.fontMetrics
         val numW = paint.measureText(num)
         val denW = paint.measureText(den)
-        val barW = maxOf(numW, denW, paint.textSize * 1.4f) + 12f
-        val barY = y + paint.textSize + 5f
+        val barW = maxOf(numW, denW, paint.textSize * 1.35f) + 10f
+        val numBaseline = y + (-fm.ascent * 0.88f)
+        val barY = numBaseline + (fm.descent * 0.35f) + 1.5f
+        val denBaseline = barY + (-fm.ascent * 0.82f) + 1.5f
 
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
@@ -929,9 +935,9 @@ object ExamCanvasPdfExporter {
             strokeCap = Paint.Cap.ROUND
         }
 
-        canvas.drawText(num, x + (barW - numW) / 2f, y + paint.textSize * 0.92f, paint)
+        canvas.drawText(num, x + (barW - numW) / 2f, numBaseline, paint)
         canvas.drawLine(x, barY, x + barW, barY, strokePaint)
-        canvas.drawText(den, x + (barW - denW) / 2f, barY + paint.textSize + 2f, paint)
+        canvas.drawText(den, x + (barW - denW) / 2f, denBaseline, paint)
     }
 
     private fun drawRootItem(

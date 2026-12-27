@@ -422,9 +422,9 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             st.copy(
                 geminiKeyboardAssistEnabled = next,
                 statusMessage = if (next) {
-                    "تم تفعيل دعم Gemini مع الإدخال الصوتي لكيبورد Google"
+                    "تم تفعيل التحسين الذكي للإدخال الصوتي"
                 } else {
-                    "تم إيقاف التحسين التلقائي بـ Gemini (يعمل التحويل الفوري دون إنترنت)"
+                    "تم إيقاف التحسين الذكي التلقائي (يعمل التحويل الفوري دون إنترنت)"
                 }
             )
         }
@@ -1057,8 +1057,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun moveItemOnPage(pageIndex: Int, id: String, x: Float, y: Float) {
-        val clampedX = x.coerceIn(-0.04f, 0.94f)
-        val clampedY = y.coerceIn(0f, 0.95f)
+        val clampedX = x.coerceIn(-0.45f, 0.99f)
+        val clampedY = y.coerceIn(-0.35f, 0.99f)
         updatePageAt(pageIndex) { page ->
             page.copy(items = page.items.map { if (it.id == id) it.copy(x = clampedX, y = clampedY) else it })
         }

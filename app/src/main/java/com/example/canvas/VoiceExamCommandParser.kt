@@ -603,6 +603,46 @@ object VoiceExamCommandParser {
         "عشرة" to 10, "عشره" to 10
     )
 
+    private val enNumericContextPrefixes = setOf(
+        "number", "no", "question", "q", "page", "part", "section", "example",
+        "mark", "marks", "point", "points", "degree", "degrees", "angle",
+        "length", "width", "height", "area", "perimeter", "side", "row",
+        "column", "col", "line", "equals", "plus", "minus", "times", "from", "to"
+    )
+
+    private val enNumericTrailingUnits = setOf(
+        "cm", "mm", "m", "km", "kg", "g", "deg", "degree", "degrees",
+        "percent", "mark", "marks", "point", "points", "hours", "minutes", "seconds", "days"
+    )
+
+    private val enUnitWords = mapOf(
+        "zero" to 0, "one" to 1, "two" to 2, "three" to 3, "four" to 4,
+        "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
+        "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14,
+        "fifteen" to 15, "sixteen" to 16, "seventeen" to 17, "eighteen" to 18, "nineteen" to 19
+    )
+
+    private val enTensWords = mapOf(
+        "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50,
+        "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90
+    )
+
+    fun isEnglishWritingContext(text: String, fallbackEnglish: Boolean = false): Boolean {
+        val hasArabic = text.any { it in '\u0600'..'\u06FF' }
+        val hasLatin = text.any { it in 'A'..'Z' || it in 'a'..'z' }
+        return when {
+            hasLatin && !hasArabic -> true
+            hasArabic && !hasLatin -> false
+            hasLatin && hasArabic -> {
+                val lastStrong = text.lastOrNull {
+                    it in 'A'..'Z' || it in 'a'..'z' || it in '\u0600'..'\u06FF'
+                }
+                lastStrong != null && (lastStrong in 'A'..'Z' || lastStrong in 'a'..'z')
+            }
+            else -> fallbackEnglish
+        }
+    }
+
     /**
      * Seamlessly transforms Google Keyboard (Gboard) voice dictation & typed numeric/punctuation
      * triggers right inside the Word editor or dialog fields (works both offline & alongside Gemini).
@@ -643,9 +683,13 @@ object VoiceExamCommandParser {
         val finishedDelimiter = inserted.isNotEmpty() &&
             (inserted.last().isWhitespace() || inserted.last() in listOf('،', '؛', '؟', '.', ':', '!'))
 
-        // Expand slightly backward inside the current line so e.g. "رقم " + "واحد" or typed "رقم واحد" is evaluated cleanly
         val lineStart = newText.lastIndexOf('\n', startIndex = (prefix - 1).coerceAtLeast(0))
             .let { if (it < 0) 0 else it + 1 }
+        val lineSlice = newText.substring(lineStart, newEnd)
+        val autoEnglishDigits = isEnglishWritingContext(
+            inserted,
+            fallbackEnglish = isEnglishWritingContext(lineSlice, fallbackEnglish = false)
+        )
         val contextStart = computeContextWindowStart(newText, lineStart, prefix, maxWordsBack = 5)
         val windowRaw = newText.substring(contextStart, newEnd)
 
@@ -653,7 +697,7 @@ object VoiceExamCommandParser {
             window = windowRaw,
             isMultiCharCommit = isMultiCharCommit,
             finishedDelimiter = finishedDelimiter,
-            englishDigits = englishDigits
+            englishDigits = autoEnglishDigits
         )
 
         if (convertedWindow == windowRaw) {
@@ -831,20 +875,23 @@ object VoiceExamCommandParser {
         val out = StringBuilder()
         var i = 0
         while (i < words.size) {
-            val prevNorm = if (i > 0) normalizeArabic(words[i - 1].trimEnd('،', '؛', '؟', '.', ':', '!')) else ""
-            val hasNumericContextBefore = prevNorm in numericContextPrefixes
+            val prevCleanRaw = if (i > 0) words[i - 1].trimEnd('،', '؛', '؟', '.', ':', '!', ',') else ""
+            val prevNorm = normalizeArabic(prevCleanRaw)
+            val prevLower = prevCleanRaw.lowercase()
+            val hasArContextBefore = prevNorm in numericContextPrefixes
+            val hasEnContextBefore = prevLower in enNumericContextPrefixes
 
             // Try parsing a multi-word or single-word Arabic number starting at i
-            val match = parseSpokenNumberSpanAt(words, i)
-            if (match != null) {
-                val (spanLen, numericValue, hasDirectCardinalSingle) = match
+            val arMatch = parseSpokenNumberSpanAt(words, i)
+            if (arMatch != null) {
+                val (spanLen, numericValue, hasDirectCardinalSingle) = arMatch
                 val nextNorm = if (i + spanLen < words.size) {
-                    normalizeArabic(words[i + spanLen].trimEnd('،', '؛', '؟', '.', ':', '!'))
+                    normalizeArabic(words[i + spanLen].trimEnd('،', '؛', '؟', '.', ':', '!', ','))
                 } else ""
                 val hasNumericUnitAfter = nextNorm in numericTrailingUnits
 
                 val shouldReplace = when {
-                    hasNumericContextBefore || hasNumericUnitAfter -> true
+                    hasArContextBefore || hasNumericUnitAfter -> true
                     spanLen >= 2 && (allowCompoundEverywhere || allowStandaloneCardinals) -> true
                     hasDirectCardinalSingle && allowStandaloneCardinals -> true
                     else -> false
@@ -852,10 +899,36 @@ object VoiceExamCommandParser {
 
                 if (shouldReplace) {
                     if (i > 0) out.append(seps[i])
-                    // Preserve any trailing punctuation attached to the last token in the span
                     val lastTok = words[i + spanLen - 1]
                     val punctSuffix = lastTok.takeLastWhile { it in listOf('،', '؛', '؟', '.', ':', '!', ')') }
-                    out.append(formatDigits(numericValue.toString(), englishDigits))
+                    out.append(formatDigits(numericValue.toString(), englishDigits = false))
+                    out.append(punctSuffix)
+                    i += spanLen
+                    continue
+                }
+            }
+
+            // Try parsing English spoken numbers (e.g., "number one" -> "number 1", "twenty five" -> "25")
+            val enMatch = parseEnglishSpokenNumberSpanAt(words, i)
+            if (enMatch != null) {
+                val (spanLen, numericValue, hasDirectCardinalSingle) = enMatch
+                val nextLower = if (i + spanLen < words.size) {
+                    words[i + spanLen].trimEnd('.', ':', '!', ',', ')', '?').lowercase()
+                } else ""
+                val hasEnUnitAfter = nextLower in enNumericTrailingUnits
+
+                val shouldReplace = when {
+                    hasEnContextBefore || hasEnUnitAfter -> true
+                    spanLen >= 2 && (allowCompoundEverywhere || allowStandaloneCardinals) -> true
+                    hasDirectCardinalSingle && allowStandaloneCardinals -> true
+                    else -> false
+                }
+
+                if (shouldReplace) {
+                    if (i > 0) out.append(seps[i])
+                    val lastTok = words[i + spanLen - 1]
+                    val punctSuffix = lastTok.takeLastWhile { it in listOf('.', ':', '!', ',', ')', '?') }
+                    out.append(formatDigits(numericValue.toString(), englishDigits = true))
                     out.append(punctSuffix)
                     i += spanLen
                     continue
@@ -868,6 +941,69 @@ object VoiceExamCommandParser {
         }
         out.append(trailingSep)
         return out.toString()
+    }
+
+    private fun parseEnglishSpokenNumberSpanAt(words: List<String>, start: Int): SpokenNumSpan? {
+        fun cleanEn(raw: String): String =
+            raw.trimEnd('.', ':', '!', ',', ')', '?').lowercase()
+
+        var idx = start
+        var total = 0
+        var consumed = 0
+
+        // Handle optional "<unit> hundred [and]" or "<unit> thousand [and]"
+        val first = cleanEn(words[idx])
+        if (idx + 1 < words.size) {
+            val second = cleanEn(words[idx + 1])
+            val u0 = enUnitWords[first]
+            if (u0 != null && u0 in 1..9 && second == "thousand") {
+                total += u0 * 1000
+                consumed += 2
+                idx += 2
+                if (idx < words.size && cleanEn(words[idx]) == "and") {
+                    consumed++
+                    idx++
+                }
+            } else if (u0 != null && u0 in 1..9 && second == "hundred") {
+                total += u0 * 100
+                consumed += 2
+                idx += 2
+                if (idx < words.size && cleanEn(words[idx]) == "and") {
+                    consumed++
+                    idx++
+                }
+            }
+        }
+
+        if (idx < words.size) {
+            val cur = cleanEn(words[idx])
+            val tensVal = enTensWords[cur]
+            val unitVal = enUnitWords[cur]
+            if (tensVal != null) {
+                total += tensVal
+                consumed++
+                idx++
+                if (idx < words.size) {
+                    val unitAfterTens = enUnitWords[cleanEn(words[idx])]
+                    if (unitAfterTens != null && unitAfterTens in 1..9) {
+                        total += unitAfterTens
+                        consumed++
+                        idx++
+                    }
+                }
+            } else if (unitVal != null) {
+                total += unitVal
+                consumed++
+                idx++
+            }
+        }
+
+        if (consumed == 0) return null
+        return SpokenNumSpan(
+            tokenCount = consumed,
+            value = total,
+            isCleanStandaloneCardinal = consumed >= 2 || cleanEn(words[start]) in enUnitWords || cleanEn(words[start]) in enTensWords
+        )
     }
 
     private data class SpokenNumSpan(

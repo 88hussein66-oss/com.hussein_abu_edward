@@ -50,6 +50,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -137,8 +139,8 @@ fun ExamCanvasItemView(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        dragX = (dragX + dragAmount.x / paperWidthPx).coerceIn(-0.04f, 0.94f)
-                        dragY = (dragY + dragAmount.y / paperHeightPx).coerceIn(0f, 0.95f)
+                        dragX = (dragX + dragAmount.x / paperWidthPx).coerceIn(-0.45f, 0.99f)
+                        dragY = (dragY + dragAmount.y / paperHeightPx).coerceIn(-0.35f, 0.99f)
                         onMove(dragX, dragY)
                     },
                     onDragEnd = { isDragging = false },
@@ -154,7 +156,6 @@ fun ExamCanvasItemView(
                     Modifier
                 }
             )
-            .padding(if (item.type == ExamItemType.IMAGE) 1.dp else 3.dp)
     ) {
         when (item.type) {
             ExamItemType.IMAGE -> {
@@ -449,35 +450,34 @@ private fun CanvasFractionContent(
     scale: Float
 ) {
     val maxChars = maxOf(numerator.length, denominator.length, 2)
-    val barWidthDp = ((maxChars * scaledSizeSp * 0.72f) + (12f * scale)).dp
+    val barWidthDp = ((maxChars * scaledSizeSp * 0.72f) + (10f * scale)).dp
+    val compactStyle = TextStyle(
+        fontFamily = CairoFontFamily,
+        fontSize = scaledSizeSp.sp,
+        lineHeight = (scaledSizeSp * 0.90f).sp,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+        color = color,
+        textAlign = TextAlign.Center,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = (2f * scale).dp)
     ) {
         Text(
             text = numerator.ifBlank { " " },
-            fontFamily = CairoFontFamily,
-            fontSize = scaledSizeSp.sp,
-            lineHeight = (scaledSizeSp * 1.15f).sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = color,
-            textAlign = TextAlign.Center
+            style = compactStyle
         )
         HorizontalDivider(
             modifier = Modifier
                 .width(barWidthDp)
-                .padding(vertical = (2f * scale).dp),
-            thickness = (1.6f * scale).coerceAtLeast(1f).dp,
+                .padding(vertical = (0.5f * scale).dp),
+            thickness = (1.4f * scale).coerceAtLeast(1f).dp,
             color = color
         )
         Text(
             text = denominator.ifBlank { " " },
-            fontFamily = CairoFontFamily,
-            fontSize = scaledSizeSp.sp,
-            lineHeight = (scaledSizeSp * 1.15f).sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = color,
-            textAlign = TextAlign.Center
+            style = compactStyle
         )
     }
 }

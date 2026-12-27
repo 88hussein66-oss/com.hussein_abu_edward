@@ -123,7 +123,7 @@ fun TextEditorDialog(
                         .testTag("text_editor_input"),
                     minLines = 3,
                     maxLines = 7,
-                    label = { Text("اكتب أو أملِ بصوتك من كيبورد Google") },
+                    label = { Text("اكتب النص أو استخدم الإملاء الصوتي هنا") },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = CairoFontFamily,
                         textDirection = if (ExamCanvasDefaults.hasArabic(text)) TextDirection.Rtl else TextDirection.Ltr
