@@ -92,16 +92,34 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FormatLineSpacing
+import androidx.compose.material.icons.filled.FormatUnderlined
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Subscript
+import androidx.compose.material.icons.filled.Superscript
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.theme.CairoFontFamily
 import com.example.util.UpdateCheckResult
+import kotlin.math.roundToInt
 
 private sealed class ActiveCanvasDialog {
-    data class EditText(val itemId: String, val text: String, val isNew: Boolean) : ActiveCanvasDialog()
+    data class EditText(val item: ExamItem, val isNew: Boolean) : ActiveCanvasDialog()
     data class EditFraction(val itemId: String?, val num: String, val den: String) : ActiveCanvasDialog()
     data class EditAngle(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditShape(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditRoot(val itemId: String?, val radicand: String, val index: String, val arabicRtl: Boolean) : ActiveCanvasDialog()
     data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
     data class CropImage(val sourcePath: String, val replaceItemId: String?) : ActiveCanvasDialog()
+    data object FontSizePicker : ActiveCanvasDialog()
+    data object TextSpacing : ActiveCanvasDialog()
     data object SmartVoice : ActiveCanvasDialog()
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
@@ -113,7 +131,8 @@ private sealed class ActiveCanvasDialog {
 fun ExamCanvasScreen(
     viewModel: ExamCanvasViewModel,
     availableUpdate: UpdateCheckResult.UpdateAvailable? = null,
-    onOpenUpdateDialog: () -> Unit = {}
+    onOpenUpdateDialog: () -> Unit = {},
+    onOpenWelcomeCover: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -123,6 +142,14 @@ fun ExamCanvasScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var replaceImageTargetId by remember { mutableStateOf<String?>(null) }
     var paperSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val wordPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importWordUri(uri)
+        }
+    }
 
     val addImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -162,12 +189,23 @@ fun ExamCanvasScreen(
     // Active Modal Dialogs
     when (val dialog = activeDialog) {
         is ActiveCanvasDialog.EditText -> {
+            val item = dialog.item
             TextEditorDialog(
-                initialText = dialog.text,
+                initialText = item.text,
                 isNew = dialog.isNew,
                 englishDigits = state.englishDigits,
+                initialSizeSp = item.sizeSp,
+                initialBold = item.bold,
+                initialUnderlined = item.isUnderlined,
+                initialLineSpacing = item.lineSpacingMultiplier,
+                initialLetterSpacing = item.letterSpacingSp,
+                initialRotationDeg = item.shapeRotationDeg,
                 onSave = { updated ->
-                    viewModel.updateTextItem(dialog.itemId, updated)
+                    viewModel.updateTextItem(item.id, updated)
+                    activeDialog = null
+                },
+                onSaveStyled = { updated, sz, bold, underlined, lineSp, letterSp, rot ->
+                    viewModel.updateStyledTextItem(item.id, updated, sz, bold, underlined, lineSp, letterSp, rot)
                     activeDialog = null
                 },
                 onDismiss = { activeDialog = null }
@@ -179,7 +217,11 @@ fun ExamCanvasScreen(
                 initialNumerator = dialog.num,
                 initialDenominator = dialog.den,
                 onInsert = { n, d ->
-                    viewModel.addOrUpdateFraction(dialog.itemId, n, d)
+                    if (dialog.itemId == null && state.wordPageFocused) {
+                        viewModel.insertMathTokenIntoWordBody("\\frac{$n}{$d}")
+                    } else {
+                        viewModel.addOrUpdateFraction(dialog.itemId, n, d)
+                    }
                     activeDialog = null
                 },
                 onDismiss = { activeDialog = null }
@@ -211,11 +253,15 @@ fun ExamCanvasScreen(
             ShapeEditorDialog(
                 initialItem = dialog.item,
                 englishDigits = state.englishDigits,
-                onSave = { kind, label, showLabel, sizeSp, bold, lenFrac, rotDeg, strokePt ->
+                onSave = { kind, label, labelTop, labelBottom, labelRight, labelLeft, showLabel, sizeSp, bold, lenFrac, rotDeg, strokePt ->
                     viewModel.addOrUpdateShape(
                         existingId = dialog.item?.id,
                         kind = kind,
                         label = label,
+                        labelTop = labelTop,
+                        labelBottom = labelBottom,
+                        labelRight = labelRight,
+                        labelLeft = labelLeft,
                         sizeSp = sizeSp,
                         bold = bold,
                         lengthFraction = lenFrac,
@@ -229,12 +275,30 @@ fun ExamCanvasScreen(
             )
         }
 
+        ActiveCanvasDialog.FontSizePicker -> {
+            FontSizePickerDialog(
+                initialSizeSp = state.activeFontSizeDisplaySp,
+                onSelectSize = { sz -> viewModel.setWordFontSize(sz) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.TextSpacing -> {
+            val selText = state.selectedItem?.takeIf { it.type == ExamItemType.TEXT }
+            TextSpacingDialog(
+                initialLineSpacing = selText?.lineSpacingMultiplier ?: state.currentPage.wordLineSpacing,
+                initialLetterSpacing = selText?.letterSpacingSp ?: state.currentPage.wordLetterSpacingSp,
+                onApply = { lSp, cSp -> viewModel.updateSpacing(lSp, cSp) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
         ActiveCanvasDialog.SmartVoice -> {
             SmartVoiceDialog(
                 englishDigits = state.englishDigits,
                 textOnlyMode = false,
                 onExecuteCommand = { cmd -> viewModel.executeVoiceCommand(cmd) },
-                onInsertRawText = { spoken -> viewModel.addTextItem(spoken) },
+                onInsertRawText = { spoken -> viewModel.insertTextIntoWordBody(spoken) },
                 onDismiss = { activeDialog = null }
             )
         }
@@ -334,7 +398,7 @@ fun ExamCanvasScreen(
 
     val openEditorForItem: (ExamItem) -> Unit = { item ->
         activeDialog = when (item.type) {
-            ExamItemType.TEXT -> ActiveCanvasDialog.EditText(item.id, item.text, isNew = false)
+            ExamItemType.TEXT -> ActiveCanvasDialog.EditText(item, isNew = false)
             ExamItemType.FRACTION -> ActiveCanvasDialog.EditFraction(item.id, item.numerator, item.denominator)
             ExamItemType.ANGLE -> ActiveCanvasDialog.EditAngle(item)
             ExamItemType.SHAPE -> ActiveCanvasDialog.EditShape(item)
@@ -346,7 +410,7 @@ fun ExamCanvasScreen(
 
     val openAddText: () -> Unit = {
         val created = viewModel.addTextItem("اكتب السؤال هنا...")
-        activeDialog = ActiveCanvasDialog.EditText(created.id, created.text, isNew = true)
+        activeDialog = ActiveCanvasDialog.EditText(created, isNew = true)
     }
 
     Scaffold(
@@ -423,6 +487,28 @@ fun ExamCanvasScreen(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("الواجهة الرئيسية والتواصل") },
+                                leadingIcon = { Icon(Icons.Default.Home, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenWelcomeCover()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("استيراد ملف Word (.docx)") },
+                                leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    wordPickerLauncher.launch(
+                                        arrayOf(
+                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                            "application/msword",
+                                            "text/plain"
+                                        )
+                                    )
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("مشاركة PDF") },
                                 leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
@@ -601,7 +687,7 @@ fun ExamCanvasScreen(
                 }
             }
 
-            // Horizontal Toolbar (matching main.dart tools + size/layering polish)
+            // Word + Drawing Horizontal Toolbar
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 tonalElevation = 2.dp,
@@ -615,14 +701,107 @@ fun ExamCanvasScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CanvasToolButton(Icons.Default.TextFields, "نص", "tool_text", openAddText)
+                    CanvasToolButton(
+                        Icons.Default.Description,
+                        "استيراد Word",
+                        "tool_import_word",
+                        {
+                            wordPickerLauncher.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "application/msword",
+                                    "text/plain"
+                                )
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FormatSize,
+                        "الحجم ${state.activeFontSizeDisplaySp.roundToInt()}",
+                        "tool_font_size_picker",
+                        { activeDialog = ActiveCanvasDialog.FontSizePicker }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FormatBold,
+                        "غامق",
+                        "tool_bold",
+                        { viewModel.toggleSelectedBold() },
+                        active = (state.selectedItem?.bold == true) || (state.selectedItem == null && state.wordTypingBold)
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FormatUnderlined,
+                        "تسطير",
+                        "tool_underline",
+                        { viewModel.toggleUnderline() },
+                        active = (state.selectedItem?.isUnderlined == true) || (state.selectedItem == null && state.wordTypingUnderline)
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Superscript,
+                        "أس x²",
+                        "tool_superscript",
+                        { viewModel.toggleWordSuperscript() },
+                        active = state.selectedItem == null && state.wordTypingSuperscript
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Subscript,
+                        "دليل x₂",
+                        "tool_subscript",
+                        { viewModel.toggleWordSubscript() },
+                        active = state.selectedItem == null && state.wordTypingSubscript
+                    )
+                    CanvasToolButton(
+                        Icons.Default.FormatLineSpacing,
+                        "تباعد الأسطر",
+                        "tool_spacing",
+                        { activeDialog = ActiveCanvasDialog.TextSpacing }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Functions,
+                        "كسر",
+                        "tool_fraction",
+                        {
+                            activeDialog = ActiveCanvasDialog.EditFraction(
+                                itemId = null,
+                                num = if (state.englishDigits) "3" else "٣",
+                                den = if (state.englishDigits) "4" else "٤"
+                            )
+                        }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.Functions,
+                        "جذر",
+                        "tool_root",
+                        {
+                            if (state.wordPageFocused) {
+                                val sample = if (state.englishDigits) "144" else "١٤٤"
+                                viewModel.insertMathTokenIntoWordBody("\\arsqrt{$sample}")
+                            } else {
+                                activeDialog = ActiveCanvasDialog.EditRoot(
+                                    itemId = null,
+                                    radicand = if (state.englishDigits) "144" else "١٤٤",
+                                    index = "",
+                                    arabicRtl = !state.englishDigits
+                                )
+                            }
+                        }
+                    )
                     CanvasToolButton(
                         Icons.Default.Mic,
                         "صوت ذكي",
                         "tool_voice",
-                        {
-                            activeDialog = ActiveCanvasDialog.SmartVoice
-                        }
+                        { activeDialog = ActiveCanvasDialog.SmartVoice }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.ChangeHistory,
+                        "زاوية",
+                        "tool_angle",
+                        { activeDialog = ActiveCanvasDialog.EditAngle(item = null) }
+                    )
+                    CanvasToolButton(
+                        Icons.Outlined.Hexagon,
+                        "رسم هندسي",
+                        "tool_shape",
+                        { activeDialog = ActiveCanvasDialog.EditShape(item = null) }
                     )
                     CanvasToolButton(
                         Icons.Default.Crop,
@@ -644,85 +823,30 @@ fun ExamCanvasScreen(
                             )
                         }
                     )
-                    CanvasToolButton(
-                        Icons.Default.Functions,
-                        "كسر",
-                        "tool_fraction",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditFraction(
-                                itemId = null,
-                                num = if (state.englishDigits) "3" else "٣",
-                                den = if (state.englishDigits) "4" else "٤"
-                            )
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.ChangeHistory,
-                        "زاوية",
-                        "tool_angle",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditAngle(item = null)
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Outlined.Hexagon,
-                        "رسم هندسي",
-                        "tool_shape",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditShape(item = null)
-                        }
-                    )
+                    CanvasToolButton(Icons.Default.TextFields, "نص حر", "tool_text", openAddText)
                     CanvasToolButton(
                         Icons.Default.HorizontalRule,
                         "خط فاصل",
                         "tool_divider",
-                        {
-                            viewModel.addDivider()
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Functions,
-                        "جذر",
-                        "tool_root",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditRoot(
-                                itemId = null,
-                                radicand = if (state.englishDigits) "144" else "١٤٤",
-                                index = "",
-                                arabicRtl = !state.englishDigits
-                            )
-                        }
+                        { viewModel.addDivider() }
                     )
                     CanvasToolButton(
                         Icons.Default.Title,
-                        "الهامشة والإطار",
+                        "الهامشة",
                         "tool_header_footer",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditHeaderFooter
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FormatBold,
-                        "غامق",
-                        "tool_bold",
-                        { viewModel.toggleSelectedBold() },
-                        enabled = state.selectedItem != null &&
-                            state.selectedItem?.type != ExamItemType.IMAGE &&
-                            state.selectedItem?.type != ExamItemType.DIVIDER
+                        { activeDialog = ActiveCanvasDialog.EditHeaderFooter }
                     )
                     CanvasToolButton(
                         Icons.Default.TextIncrease,
                         "تكبير",
                         "tool_size_up",
-                        { viewModel.adjustSelectedSize(2f) },
-                        enabled = state.selectedItem != null
+                        { viewModel.adjustSelectedSize(2f) }
                     )
                     CanvasToolButton(
                         Icons.Default.TextDecrease,
                         "تصغير",
                         "tool_size_down",
-                        { viewModel.adjustSelectedSize(-2f) },
-                        enabled = state.selectedItem != null
+                        { viewModel.adjustSelectedSize(-2f) }
                     )
                     if (state.selectedItem?.type == ExamItemType.IMAGE) {
                         CanvasToolButton(
@@ -760,6 +884,18 @@ fun ExamCanvasScreen(
                             }
                         )
                     }
+                    if (state.selectedItem?.type == ExamItemType.TEXT) {
+                        CanvasToolButton(
+                            Icons.Default.Tune,
+                            "تعديل النص",
+                            "tool_text_options",
+                            {
+                                state.selectedItem?.let {
+                                    activeDialog = ActiveCanvasDialog.EditText(it, isNew = false)
+                                }
+                            }
+                        )
+                    }
                     CanvasToolButton(
                         Icons.Default.FlipToBack,
                         "خلف النص",
@@ -781,6 +917,55 @@ fun ExamCanvasScreen(
                         { viewModel.deleteSelectedItem() },
                         enabled = state.selectedItem != null
                     )
+                }
+            }
+
+            // Quick 4-direction Move + Rotate bar when an item (shape, text, angle, image, fraction) is selected
+            if (state.selectedItem != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "تحريك وتدوير:",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        IconButton(
+                            onClick = { viewModel.nudgeSelectedItem(0f, -0.018f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("nudge_up")
+                        ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "تحريك للأعلى") }
+                        IconButton(
+                            onClick = { viewModel.nudgeSelectedItem(0f, 0.018f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("nudge_down")
+                        ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "تحريك للأسفل") }
+                        IconButton(
+                            onClick = { viewModel.nudgeSelectedItem(0.02f, 0f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("nudge_right")
+                        ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "تحريك لليمين") }
+                        IconButton(
+                            onClick = { viewModel.nudgeSelectedItem(-0.02f, 0f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("nudge_left")
+                        ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "تحريك لليسار") }
+                        IconButton(
+                            onClick = { viewModel.rotateSelectedItem(-15f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("rotate_ccw")
+                        ) { Icon(Icons.Default.RotateLeft, contentDescription = "تدوير عكس العقارب") }
+                        IconButton(
+                            onClick = { viewModel.rotateSelectedItem(15f) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("rotate_cw")
+                        ) { Icon(Icons.Default.RotateRight, contentDescription = "تدوير مع العقارب") }
+                    }
                 }
             }
 
@@ -809,7 +994,7 @@ fun ExamCanvasScreen(
                 }
             }
 
-            // Centered A4 Paper Canvas on #E8EBEF desk (exact match to main.dart)
+            // Centered A4 Paper Canvas on #E8EBEF desk
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -831,15 +1016,19 @@ fun ExamCanvasScreen(
                             .border(BorderStroke(1.2.dp, Color(0xFF1E293B)))
                             .onSizeChanged { paperSize = it }
                             .pointerInput(Unit) {
-                                detectTapGestures(onTap = { viewModel.selectItem(null) })
+                                detectTapGestures(onTap = { viewModel.focusWordPageInput() })
                             }
                     ) {
-                        // Official editable frame, ribbon banner, and bottom signatures
+                        val isFirstPage = state.currentPageIndex == 0
+                        val isLastPage = state.currentPageIndex == state.document.pages.lastIndex
+
+                        // Official editable frame, first-page ribbon banner, and last-page bottom signatures
                         ExamCanvasOfficialFrameOverlay(
                             headerFooter = state.document.headerFooter,
                             paperWidthPx = paperSize.width,
                             paperHeightPx = paperSize.height,
-                            isFirstPage = state.currentPageIndex == 0,
+                            isFirstPage = isFirstPage,
+                            isLastPage = isLastPage,
                             onEditHeaderFooter = {
                                 activeDialog = ActiveCanvasDialog.EditHeaderFooter
                             }
@@ -848,7 +1037,41 @@ fun ExamCanvasScreen(
                         val orderedItems = remember(state.currentPage.items) {
                             state.currentPage.items.sortedBy { it.zIndex }
                         }
-                        orderedItems.forEach { item ->
+
+                        // Background floating items layered behind Word page body (zIndex < 0)
+                        orderedItems.filter { it.zIndex < 0 }.forEach { item ->
+                            ExamCanvasItemView(
+                                item = item,
+                                paperWidthPx = paperSize.width,
+                                paperHeightPx = paperSize.height,
+                                isSelected = item.id == state.selectedItemId,
+                                onSelect = { viewModel.selectItem(item.id) },
+                                onDoubleTap = { openEditorForItem(item) },
+                                onMove = { newX, newY -> viewModel.moveItem(item.id, newX, newY) },
+                                onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
+                                onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
+                            )
+                        }
+
+                        // Direct Microsoft Word-like editable paper body
+                        WordPageDirectBody(
+                            page = state.currentPage,
+                            headerFooter = state.document.headerFooter,
+                            paperWidthPx = paperSize.width,
+                            paperHeightPx = paperSize.height,
+                            isFirstPage = isFirstPage,
+                            isLastPage = isLastPage,
+                            isFocused = state.wordPageFocused,
+                            focusRequestToken = state.wordFocusRequestToken,
+                            pendingMathFocusOffset = state.pendingWordMathFocusOffset,
+                            onClearPendingMathFocus = { viewModel.clearPendingWordMathFocus() },
+                            onFocusChange = { focused -> viewModel.setWordPageFocused(focused) },
+                            onSelectionChange = { sel -> viewModel.updateWordSelection(sel) },
+                            onBodyTextChange = { text, sel -> viewModel.onWordBodyEdited(text, sel) }
+                        )
+
+                        // Foreground floating items on top of Word body (zIndex >= 0)
+                        orderedItems.filter { it.zIndex >= 0 }.forEach { item ->
                             ExamCanvasItemView(
                                 item = item,
                                 paperWidthPx = paperSize.width,
@@ -874,11 +1097,25 @@ private fun CanvasToolButton(
     label: String,
     testTag: String,
     onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    active: Boolean = false
 ) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        colors = if (active) {
+            ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        } else {
+            ButtonDefaults.outlinedButtonColors()
+        },
+        border = if (active) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        },
         modifier = Modifier.testTag(testTag)
     ) {
         Icon(

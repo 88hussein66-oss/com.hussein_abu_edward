@@ -197,4 +197,75 @@ class ExampleUnitTest {
         val standaloneComma = com.example.canvas.VoiceExamCommandParser.applySpokenPunctuationAndDiacritics("فاصلة")
         assertEquals("،", standaloneComma)
     }
+
+    @Test
+    fun testWordRichTextSpansAndDirectionalShapeBox() {
+        val text = "س1: احسب س2 + 5"
+        var spans = com.example.canvas.ExamRichTextFormat.applyStyleToRange(
+            spans = emptyList(),
+            textLength = text.length,
+            rangeStart = 0,
+            rangeEnd = 3,
+            setBold = true,
+            setUnderline = true,
+            setFontSizeSp = 72f
+        )
+        spans = com.example.canvas.ExamRichTextFormat.applyStyleToRange(
+            spans = spans,
+            textLength = text.length,
+            rangeStart = 10,
+            rangeEnd = 11,
+            setSuperscript = true
+        )
+        assertEquals(2, spans.size)
+        assertEquals(72f, spans[0].fontSizeSp ?: 0f, 0.01f)
+        assertTrue(spans[0].bold)
+        assertTrue(spans[0].underline)
+        assertTrue(spans[1].superscript)
+        assertFalse(spans[1].subscript)
+
+        // Switching same superscript range to subscript clears superscript
+        spans = com.example.canvas.ExamRichTextFormat.applyStyleToRange(
+            spans = spans,
+            textLength = text.length,
+            rangeStart = 10,
+            rangeEnd = 11,
+            setSubscript = true
+        )
+        assertTrue(spans[1].subscript)
+        assertFalse(spans[1].superscript)
+
+        // Inserting prefix shifts span offsets accordingly
+        val adjusted = com.example.canvas.ExamRichTextFormat.adjustSpansForTextEdit(
+            spans = spans,
+            oldText = text,
+            newText = "فرع أ) $text"
+        )
+        assertEquals(7, adjusted[0].start)
+        assertEquals(10, adjusted[0].end)
+        assertEquals(17, adjusted[1].start)
+
+        // Directional labels expand box size asymmetrically
+        val plainShape = com.example.canvas.ExamItem(
+            type = com.example.canvas.ExamItemType.SHAPE,
+            shapeKind = com.example.canvas.ExamShapeKind.RECTANGLE,
+            shapeLengthFraction = 0.25f
+        )
+        val labeledShape = plainShape.copy(
+            labelTop = "١٠ سم",
+            labelBottom = "القاعدة",
+            labelRight = "٥ سم",
+            labelLeft = "٥ سم"
+        )
+        val plainPad = com.example.canvas.VectorGeometryMetrics.shapePaddingPt(plainShape)
+        val labeledPad = com.example.canvas.VectorGeometryMetrics.shapePaddingPt(labeledShape)
+        assertTrue(labeledPad.topPt > plainPad.topPt)
+        assertTrue(labeledPad.bottomPt > plainPad.bottomPt)
+        assertTrue(labeledPad.rightPt > plainPad.rightPt)
+        assertTrue(labeledPad.leftPt > plainPad.leftPt)
+        val (wLabeled, hLabeled) = com.example.canvas.VectorGeometryMetrics.shapeBoxSizePt(labeledShape)
+        val (wPlain, hPlain) = com.example.canvas.VectorGeometryMetrics.shapeBoxSizePt(plainShape)
+        assertTrue(wLabeled > wPlain)
+        assertTrue(hLabeled > hPlain)
+    }
 }

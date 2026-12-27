@@ -57,6 +57,7 @@ fun ExamCanvasOfficialFrameOverlay(
     paperWidthPx: Int,
     paperHeightPx: Int,
     isFirstPage: Boolean,
+    isLastPage: Boolean,
     onEditHeaderFooter: () -> Unit
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
@@ -216,8 +217,8 @@ fun ExamCanvasOfficialFrameOverlay(
             }
         }
 
-        // 4. Bottom editable signature footer (Right: المعلم العضو, Left: معلم المادة)
-        if (headerFooter.showFooter) {
+        // 4. Bottom editable signature footer — shown ONLY on the last page (carried over when adding pages)
+        if (isLastPage && headerFooter.showFooter) {
             val footerDivY = OfficialHeaderMetrics.FOOTER_DIVIDER_Y * scale * density.density
             val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * scale * density.density
             Canvas(modifier = Modifier.fillMaxSize()) {

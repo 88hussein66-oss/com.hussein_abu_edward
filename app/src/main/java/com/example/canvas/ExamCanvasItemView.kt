@@ -28,8 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -79,8 +83,16 @@ fun ExamCanvasItemView(
     val scale = (paperWidthDp.value / A4_PT_WIDTH).coerceIn(0.35f, 3.0f)
 
     val latestItem by rememberUpdatedState(item)
-    var dragX by remember(item.id, item.x) { mutableFloatStateOf(item.x) }
-    var dragY by remember(item.id, item.y) { mutableFloatStateOf(item.y) }
+    var dragX by remember(item.id) { mutableFloatStateOf(item.x) }
+    var dragY by remember(item.id) { mutableFloatStateOf(item.y) }
+    var isDragging by remember(item.id) { mutableStateOf(false) }
+
+    LaunchedEffect(item.x, item.y) {
+        if (!isDragging) {
+            dragX = item.x
+            dragY = item.y
+        }
+    }
 
     val xPx = (dragX * paperWidthPx).roundToInt()
     val yPx = (dragY * paperHeightPx).roundToInt()
@@ -93,9 +105,20 @@ fun ExamCanvasItemView(
         }
     }
 
+    val supportsBoxRotation = item.type == ExamItemType.TEXT ||
+        item.type == ExamItemType.FRACTION ||
+        item.type == ExamItemType.ROOT ||
+        item.type == ExamItemType.IMAGE ||
+        item.type == ExamItemType.DIVIDER
+
     Box(
         modifier = Modifier
             .offset { IntOffset(xPx, yPx) }
+            .then(
+                if (supportsBoxRotation && item.shapeRotationDeg != 0f) {
+                    Modifier.graphicsLayer { rotationZ = item.shapeRotationDeg }
+                } else Modifier
+            )
             .testTag("canvas_item_${item.type.name.lowercase()}")
             .pointerInput(item.id) {
                 detectTapGestures(
@@ -107,15 +130,18 @@ fun ExamCanvasItemView(
                 detectDragGestures(
                     onDragStart = {
                         onSelect()
+                        isDragging = true
                         dragX = latestItem.x
                         dragY = latestItem.y
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        dragX = (dragX + dragAmount.x / paperWidthPx).coerceIn(0f, 0.90f)
-                        dragY = (dragY + dragAmount.y / paperHeightPx).coerceIn(0f, 0.94f)
+                        dragX = (dragX + dragAmount.x / paperWidthPx).coerceIn(-0.04f, 0.94f)
+                        dragY = (dragY + dragAmount.y / paperHeightPx).coerceIn(0f, 0.95f)
                         onMove(dragX, dragY)
-                    }
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false }
                 )
             }
             .then(
@@ -142,15 +168,19 @@ fun ExamCanvasItemView(
             ExamItemType.TEXT -> {
                 val isArabic = ExamCanvasDefaults.hasArabic(item.text)
                 val maxWidthDp = (paperWidthDp.value * 0.88f).dp
+                val scaledSp = (item.sizeSp.coerceIn(1f, 72f) * scale).coerceAtLeast(1f)
+                val lineHeightSp = (scaledSp * item.lineSpacingMultiplier.coerceIn(0.85f, 3.0f)).coerceAtLeast(scaledSp + 1f)
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
                     Text(
                         text = item.text,
                         fontFamily = CairoFontFamily,
-                        fontSize = (item.sizeSp * scale).coerceAtLeast(7f).sp,
-                        lineHeight = (item.sizeSp * scale * 1.25f).coerceAtLeast(9f).sp,
+                        fontSize = scaledSp.sp,
+                        lineHeight = lineHeightSp.sp,
+                        letterSpacing = (item.letterSpacingSp * scale).sp,
                         fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal,
+                        textDecoration = if (item.isUnderlined) TextDecoration.Underline else TextDecoration.None,
                         color = itemColor,
                         textAlign = TextAlign.Start,
                         modifier = Modifier.widthIn(max = maxWidthDp)

@@ -105,6 +105,25 @@ class ExamCanvasRepository(private val context: Context) {
         }
     }
 
+    fun saveImageBytes(bytes: ByteArray, extension: String = "png"): Pair<String, Float>? {
+        if (bytes.size < 16) return null
+        return try {
+            val cleanExt = extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "png"
+            val destFile = File(imagesDir(), "docx_${UUID.randomUUID()}.$cleanExt")
+            FileOutputStream(destFile).use { out -> out.write(bytes) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(destFile.absolutePath, bounds)
+            val aspect = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).coerceIn(0.25f, 4.0f)
+            } else {
+                1.16f
+            }
+            destFile.absolutePath to aspect
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
      * Loads a memory-safe EXIF-oriented Bitmap for interactive cropping.
      */

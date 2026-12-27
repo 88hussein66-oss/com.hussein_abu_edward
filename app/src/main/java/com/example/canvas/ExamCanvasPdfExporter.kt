@@ -22,8 +22,13 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.UnderlineSpan
+import com.example.util.MathExpressionEngine
+import com.example.util.MathToken
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
@@ -56,6 +61,7 @@ object ExamCanvasPdfExporter {
                 page = page,
                 headerFooter = documentModel.headerFooter,
                 isFirstPage = pageIndex == 0,
+                isLastPage = pageIndex == documentModel.pages.lastIndex,
                 baseTypeface = baseTypeface,
                 drawBorder = drawBorder
             )
@@ -153,11 +159,31 @@ object ExamCanvasPdfExporter {
         )
     }
 
+    internal fun renderPageForTest(
+        canvas: Canvas,
+        page: ExamPage,
+        headerFooter: ExamHeaderFooter,
+        isFirstPage: Boolean,
+        isLastPage: Boolean,
+        drawBorder: Boolean = true
+    ) {
+        drawPage(
+            canvas = canvas,
+            page = page,
+            headerFooter = headerFooter,
+            isFirstPage = isFirstPage,
+            isLastPage = isLastPage,
+            baseTypeface = Typeface.DEFAULT,
+            drawBorder = drawBorder
+        )
+    }
+
     private fun drawPage(
         canvas: Canvas,
         page: ExamPage,
         headerFooter: ExamHeaderFooter,
         isFirstPage: Boolean,
+        isLastPage: Boolean,
         baseTypeface: Typeface,
         drawBorder: Boolean
     ) {
@@ -169,29 +195,45 @@ object ExamCanvasPdfExporter {
             canvas = canvas,
             hf = headerFooter,
             isFirstPage = isFirstPage,
+            isLastPage = isLastPage,
             baseTypeface = baseTypeface,
             allowBorder = drawBorder
         )
 
         val orderedItems = page.items.sortedBy { it.zIndex }
-        for (item in orderedItems) {
-            val itemX = (item.x.coerceIn(0f, 0.96f)) * PAGE_WIDTH
-            val itemY = (item.y.coerceIn(0f, 0.96f)) * PAGE_HEIGHT
-            val itemColor = parseHexColor(item.colorHex)
-            val typeface = Typeface.create(
-                baseTypeface,
-                if (item.bold) Typeface.BOLD else Typeface.NORMAL
-            )
+        // 1. Items layered behind text (zIndex < 0)
+        for (item in orderedItems.filter { it.zIndex < 0 }) {
+            drawSinglePdfItem(canvas, item, baseTypeface)
+        }
 
-            when (item.type) {
-                ExamItemType.IMAGE -> drawImageItem(canvas, item, itemX, itemY)
-                ExamItemType.TEXT -> drawTextItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.ANGLE -> drawPdfAngleItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.SHAPE -> drawPdfShapeItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
-                ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
-                ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)
-            }
+        // 2. Direct Word-like body text (with spans, font size 1..72, superscripts, underline, inline math)
+        if (page.wordBody.isNotBlank()) {
+            drawWordBodyPdf(canvas, page, headerFooter, isFirstPage, isLastPage, baseTypeface)
+        }
+
+        // 3. Foreground floating items (zIndex >= 0)
+        for (item in orderedItems.filter { it.zIndex >= 0 }) {
+            drawSinglePdfItem(canvas, item, baseTypeface)
+        }
+    }
+
+    private fun drawSinglePdfItem(canvas: Canvas, item: ExamItem, baseTypeface: Typeface) {
+        val itemX = (item.x.coerceIn(-0.04f, 0.96f)) * PAGE_WIDTH
+        val itemY = (item.y.coerceIn(0f, 0.96f)) * PAGE_HEIGHT
+        val itemColor = parseHexColor(item.colorHex)
+        val typeface = Typeface.create(
+            baseTypeface,
+            if (item.bold) Typeface.BOLD else Typeface.NORMAL
+        )
+
+        when (item.type) {
+            ExamItemType.IMAGE -> drawImageItem(canvas, item, itemX, itemY)
+            ExamItemType.TEXT -> drawTextItem(canvas, item, itemX, itemY, itemColor, typeface)
+            ExamItemType.ANGLE -> drawPdfAngleItem(canvas, item, itemX, itemY, itemColor, typeface)
+            ExamItemType.SHAPE -> drawPdfShapeItem(canvas, item, itemX, itemY, itemColor, typeface)
+            ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
+            ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
+            ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)
         }
     }
 
@@ -199,6 +241,7 @@ object ExamCanvasPdfExporter {
         canvas: Canvas,
         hf: ExamHeaderFooter,
         isFirstPage: Boolean,
+        isLastPage: Boolean,
         baseTypeface: Typeface,
         allowBorder: Boolean
     ) {
@@ -302,8 +345,8 @@ object ExamCanvasPdfExporter {
             canvas.drawLine(divX1, divY + 2.6f, divX2, divY + 2.6f, divPaint)
         }
 
-        // 4. Bottom signature divider & editable teachers (Right: المعلم العضو, Left: معلم المادة)
-        if (hf.showFooter) {
+        // 4. Bottom signature divider & editable teachers — ONLY on last page
+        if (isLastPage && hf.showFooter) {
             val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.BLACK
                 style = Paint.Style.STROKE
@@ -450,7 +493,167 @@ object ExamCanvasPdfExporter {
         val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
             alpha = (item.imageAlpha.coerceIn(0.15f, 1f) * 255).toInt()
         }
+        canvas.save()
+        if (item.shapeRotationDeg != 0f) {
+            canvas.rotate(item.shapeRotationDeg, x + width / 2f, y + height / 2f)
+        }
         canvas.drawBitmap(bitmap, src, dst, paint)
+        canvas.restore()
+    }
+
+    private fun drawWordBodyPdf(
+        canvas: Canvas,
+        page: ExamPage,
+        hf: ExamHeaderFooter,
+        isFirstPage: Boolean,
+        isLastPage: Boolean,
+        baseTypeface: Typeface
+    ) {
+        val topPt = if (isFirstPage && hf.showHeader) {
+            OfficialHeaderMetrics.HEADER_DIVIDER_Y + 10f
+        } else {
+            OfficialHeaderMetrics.BORDER_INSET + 14f
+        }
+        val bottomPt = if (isLastPage && hf.showFooter) {
+            OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 8f
+        } else {
+            PAGE_HEIGHT - OfficialHeaderMetrics.BORDER_INSET - 14f
+        }
+        val sidePt = OfficialHeaderMetrics.BORDER_INSET + 16f
+        val availW = (PAGE_WIDTH - sidePt * 2f).coerceAtLeast(120f).toInt()
+        val fontSizePt = page.wordFontSizeSp.coerceIn(1f, 72f)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = fontSizePt
+            typeface = Typeface.create(baseTypeface, if (page.wordBold) Typeface.BOLD else Typeface.NORMAL)
+            letterSpacing = (page.wordLetterSpacingSp / fontSizePt).coerceIn(-0.15f, 0.5f)
+        }
+
+        if (!MathExpressionEngine.containsMathMarkup(page.wordBody)) {
+            val spanned = ExamRichTextFormat.buildSpannableForPdf(
+                text = page.wordBody,
+                spans = page.wordSpans,
+                baseFontSizePt = fontSizePt,
+                baseBold = page.wordBold,
+                baseUnderline = page.wordUnderline
+            )
+            val isRtl = page.wordBody.isBlank() || ExamCanvasDefaults.hasArabic(page.wordBody)
+            val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
+            val layout = StaticLayout.Builder
+                .obtain(spanned, 0, spanned.length, paint, availW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(heuristic)
+                .setLineSpacing(0f, page.wordLineSpacing.coerceIn(0.85f, 3.0f))
+                .setIncludePad(false)
+                .build()
+
+            canvas.save()
+            canvas.clipRect(sidePt, topPt, PAGE_WIDTH - sidePt, bottomPt)
+            canvas.translate(sidePt, topPt)
+            layout.draw(canvas)
+            canvas.restore()
+            return
+        }
+
+        // Line-by-line draw when body contains inline fractions / roots
+        canvas.save()
+        canvas.clipRect(sidePt, topPt, PAGE_WIDTH - sidePt, bottomPt)
+        var cursorY = topPt
+        val lines = page.wordBody.split("\n")
+        for (line in lines) {
+            if (cursorY >= bottomPt) break
+            if (!MathExpressionEngine.containsMathMarkup(line)) {
+                val display = line.ifEmpty { " " }
+                val isRtl = ExamCanvasDefaults.hasArabic(display)
+                val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
+                val layout = StaticLayout.Builder
+                    .obtain(display, 0, display.length, paint, availW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setTextDirection(heuristic)
+                    .setLineSpacing(0f, page.wordLineSpacing.coerceIn(0.85f, 3.0f))
+                    .setIncludePad(false)
+                    .build()
+                canvas.save()
+                canvas.translate(sidePt, cursorY)
+                layout.draw(canvas)
+                canvas.restore()
+                cursorY += layout.height + 4f
+            } else {
+                cursorY += drawInlineMathPdfLine(canvas, line, sidePt, cursorY, availW.toFloat(), paint, baseTypeface)
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun drawInlineMathPdfLine(
+        canvas: Canvas,
+        line: String,
+        leftX: Float,
+        topY: Float,
+        availW: Float,
+        textPaint: TextPaint,
+        baseTypeface: Typeface
+    ): Float {
+        val tokens = MathExpressionEngine.parseLine(line)
+        val isRtl = ExamCanvasDefaults.hasArabic(line) || tokens.any { it is MathToken.Root && it.isArabicRtl }
+        val lineH = (textPaint.textSize * 2.15f).coerceAtLeast(28f)
+        var curX = if (isRtl) leftX + availW else leftX
+        val baseY = topY + lineH * 0.54f
+
+        for (tok in tokens) {
+            when (tok) {
+                is MathToken.PlainText -> {
+                    val w = textPaint.measureText(tok.text)
+                    val drawX = if (isRtl) curX - w else curX
+                    canvas.drawText(tok.text, drawX, baseY + textPaint.textSize * 0.3f, textPaint)
+                    curX = if (isRtl) curX - w - 3f else curX + w + 3f
+                }
+                is MathToken.Fraction -> {
+                    val fPaint = Paint(textPaint).apply { textSize = (textPaint.textSize * 0.85f).coerceAtLeast(8f) }
+                    val numW = fPaint.measureText(tok.numerator)
+                    val denW = fPaint.measureText(tok.denominator)
+                    val barW = maxOf(numW, denW, fPaint.textSize * 1.3f) + 8f
+                    val drawX = if (isRtl) curX - barW else curX
+                    val barY = baseY
+                    canvas.drawText(tok.numerator, drawX + (barW - numW) / 2f, barY - 4f, fPaint)
+                    val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = textPaint.color
+                        strokeWidth = 1.2f
+                    }
+                    canvas.drawLine(drawX, barY, drawX + barW, barY, strokeP)
+                    canvas.drawText(tok.denominator, drawX + (barW - denW) / 2f, barY + fPaint.textSize + 2f, fPaint)
+                    curX = if (isRtl) curX - barW - 4f else curX + barW + 4f
+                }
+                is MathToken.Root -> {
+                    val bodyW = textPaint.measureText(tok.radicand).coerceAtLeast(16f)
+                    val totalW = bodyW + 24f
+                    val drawX = if (isRtl) curX - totalW else curX
+                    drawRootItem(
+                        canvas = canvas,
+                        item = ExamItem(
+                            type = ExamItemType.ROOT,
+                            text = tok.radicand,
+                            rootIndex = tok.index,
+                            rootArabicRtl = tok.isArabicRtl,
+                            sizeSp = textPaint.textSize
+                        ),
+                        x = drawX,
+                        y = topY + 2f,
+                        color = textPaint.color,
+                        typeface = Typeface.create(baseTypeface, Typeface.BOLD)
+                    )
+                    curX = if (isRtl) curX - totalW - 4f else curX + totalW + 4f
+                }
+                is MathToken.LongDivision, is MathToken.BoxToken -> {
+                    val label = if (tok is MathToken.BoxToken) "[ ${tok.content} ]" else "${(tok as MathToken.LongDivision).dividend} ÷ ${tok.divisor}"
+                    val w = textPaint.measureText(label)
+                    val drawX = if (isRtl) curX - w else curX
+                    canvas.drawText(label, drawX, baseY + textPaint.textSize * 0.3f, textPaint)
+                    curX = if (isRtl) curX - w - 4f else curX + w + 4f
+                }
+            }
+        }
+        return lineH + 4f
     }
 
     private fun drawTextItem(
@@ -462,24 +665,36 @@ object ExamCanvasPdfExporter {
         typeface: Typeface
     ) {
         if (item.text.isEmpty()) return
+        val sz = item.sizeSp.coerceIn(1f, 72f)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
-            textSize = item.sizeSp.coerceIn(8f, 64f)
+            textSize = sz
             this.typeface = typeface
+            letterSpacing = (item.letterSpacingSp / sz).coerceIn(-0.15f, 0.5f)
         }
         val maxW = ((PAGE_WIDTH * 0.88f) - 12f).coerceAtLeast(120f).coerceAtMost((PAGE_WIDTH - x - 12f).coerceAtLeast(80f)).toInt()
         val isRtl = ExamCanvasDefaults.hasArabic(item.text)
         val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
+        val textCharSeq: CharSequence = if (item.isUnderlined) {
+            SpannableStringBuilder(item.text).apply {
+                setSpan(UnderlineSpan(), 0, item.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            item.text
+        }
         val layout = StaticLayout.Builder
-            .obtain(item.text, 0, item.text.length, paint, maxW)
+            .obtain(textCharSeq, 0, textCharSeq.length, paint, maxW)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setTextDirection(heuristic)
-            .setLineSpacing(0f, 1.2f)
+            .setLineSpacing(0f, item.lineSpacingMultiplier.coerceIn(0.85f, 3.0f))
             .setIncludePad(false)
             .build()
 
         canvas.save()
         canvas.translate(x, y)
+        if (item.shapeRotationDeg != 0f) {
+            canvas.rotate(item.shapeRotationDeg, layout.width / 2f, layout.height / 2f)
+        }
         layout.draw(canvas)
         canvas.restore()
     }

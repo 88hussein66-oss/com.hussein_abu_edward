@@ -71,10 +71,23 @@ fun TextEditorDialog(
     initialText: String,
     isNew: Boolean,
     englishDigits: Boolean = false,
+    initialSizeSp: Float = 16f,
+    initialBold: Boolean = false,
+    initialUnderlined: Boolean = false,
+    initialLineSpacing: Float = 1.25f,
+    initialLetterSpacing: Float = 0f,
+    initialRotationDeg: Float = 0f,
     onSave: (String) -> Unit,
+    onSaveStyled: ((text: String, sizeSp: Float, bold: Boolean, underlined: Boolean, lineSpacing: Float, letterSpacing: Float, rotationDeg: Float) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var text by remember(initialText) { mutableStateOf(initialText) }
+    var sizeSp by remember(initialSizeSp) { mutableFloatStateOf(initialSizeSp.coerceIn(1f, 72f)) }
+    var bold by remember(initialBold) { mutableStateOf(initialBold) }
+    var underlined by remember(initialUnderlined) { mutableStateOf(initialUnderlined) }
+    var lineSpacing by remember(initialLineSpacing) { mutableFloatStateOf(initialLineSpacing.coerceIn(0.85f, 2.8f)) }
+    var letterSpacing by remember(initialLetterSpacing) { mutableFloatStateOf(initialLetterSpacing.coerceIn(-1.5f, 6f)) }
+    var rotationDeg by remember(initialRotationDeg) { mutableFloatStateOf(initialRotationDeg) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showVoiceDictation by remember { mutableStateOf(false) }
 
@@ -149,6 +162,42 @@ fun TextEditorDialog(
                     )
                 )
 
+                if (onSaveStyled != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = bold,
+                            onClick = { bold = !bold },
+                            label = { Text("غامق B", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        )
+                        FilterChip(
+                            selected = underlined,
+                            onClick = { underlined = !underlined },
+                            label = { Text("تسطير U", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                val nextIdx = (listOf(12f, 14f, 16f, 18f, 22f, 28f, 36f)
+                                    .indexOfFirst { it > sizeSp }
+                                    .takeIf { it >= 0 } ?: 0)
+                                sizeSp = listOf(12f, 14f, 16f, 18f, 22f, 28f, 36f)[nextIdx]
+                            },
+                            label = { Text("الحجم: ${sizeSp.roundToInt()}", fontSize = 11.5.sp) }
+                        )
+                    }
+                    Text("حجم الخط (1 إلى 72): ${sizeSp.roundToInt()}", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    Slider(value = sizeSp, onValueChange = { sizeSp = it }, valueRange = 1f..72f)
+                    Text("تباعد الأسطر: ${"%.2f".format(lineSpacing)}", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    Slider(value = lineSpacing, onValueChange = { lineSpacing = it }, valueRange = 0.85f..2.6f)
+                    Text("تقارب/تباعد الحروف: ${"%.1f".format(letterSpacing)}", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    Slider(value = letterSpacing, onValueChange = { letterSpacing = it }, valueRange = -1.5f..6.0f)
+                    Text("تدوير النص: ${rotationDeg.roundToInt()}°", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    Slider(value = rotationDeg, onValueChange = { rotationDeg = it }, valueRange = 0f..360f)
+                }
+
                 // Category tabs for full Arabic diacritics, punctuation, and math symbols
                 Row(
                     modifier = Modifier
@@ -207,7 +256,13 @@ fun TextEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(text) },
+                onClick = {
+                    if (onSaveStyled != null) {
+                        onSaveStyled(text, sizeSp.roundToInt().toFloat().coerceIn(1f, 72f), bold, underlined, lineSpacing, letterSpacing, rotationDeg)
+                    } else {
+                        onSave(text)
+                    }
+                },
                 modifier = Modifier.testTag("text_editor_save")
             ) { Text("حفظ") }
         },
@@ -477,6 +532,10 @@ fun ShapeEditorDialog(
     onSave: (
         kind: ExamShapeKind,
         label: String,
+        labelTop: String,
+        labelBottom: String,
+        labelRight: String,
+        labelLeft: String,
         showLabel: Boolean,
         sizeSp: Float,
         bold: Boolean,
@@ -487,12 +546,26 @@ fun ShapeEditorDialog(
     onDismiss: () -> Unit
 ) {
     var kind by remember(initialItem?.id) { mutableStateOf(initialItem?.shapeKind ?: ExamShapeKind.TRIANGLE) }
-    var label by remember(initialItem?.id) { mutableStateOf(initialItem?.text ?: "") }
+    var labelCenter by remember(initialItem?.id) { mutableStateOf(initialItem?.text ?: "") }
+    var labelTop by remember(initialItem?.id) { mutableStateOf(initialItem?.labelTop ?: "") }
+    var labelBottom by remember(initialItem?.id) { mutableStateOf(initialItem?.labelBottom ?: "") }
+    var labelRight by remember(initialItem?.id) { mutableStateOf(initialItem?.labelRight ?: "") }
+    var labelLeft by remember(initialItem?.id) { mutableStateOf(initialItem?.labelLeft ?: "") }
     var showLabel by remember(initialItem?.id) {
         mutableStateOf(
-            if (initialItem != null) initialItem.showAngleLabel && initialItem.text.isNotBlank() else false
+            if (initialItem != null) {
+                initialItem.showAngleLabel && (
+                    initialItem.text.isNotBlank() ||
+                        initialItem.labelTop.isNotBlank() ||
+                        initialItem.labelBottom.isNotBlank() ||
+                        initialItem.labelRight.isNotBlank() ||
+                        initialItem.labelLeft.isNotBlank()
+                    )
+            } else false
         )
     }
+    // Active direction slot for quick preset chips: 0=Top, 1=Bottom, 2=Right, 3=Left, 4=Center
+    var activeDirSlot by remember { mutableIntStateOf(0) }
     var sizeSp by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.sizeSp ?: 16f) }
     var bold by remember(initialItem?.id) { mutableStateOf(initialItem?.bold ?: false) }
     var lengthFrac by remember(initialItem?.id) { mutableFloatStateOf(initialItem?.shapeLengthFraction ?: 0.24f) }
@@ -502,17 +575,35 @@ fun ShapeEditorDialog(
     val quickLabels = remember(englishDigits) {
         val cm5 = if (englishDigits) "5 سم" else "٥ سم"
         val cm10 = if (englishDigits) "10 سم" else "١٠ سم"
-        listOf("س", cm5, cm10, "أ ب ج", "؟")
+        listOf(cm5, cm10, "س", "ص", "أ", "ب", "ج", "؟")
     }
 
-    val previewItem = remember(kind, label, showLabel, sizeSp, bold, lengthFrac, rotationDeg, strokePt) {
+    fun applyPresetToActiveSlot(preset: String) {
+        showLabel = true
+        when (activeDirSlot) {
+            0 -> labelTop = preset
+            1 -> labelBottom = preset
+            2 -> labelRight = preset
+            3 -> labelLeft = preset
+            else -> labelCenter = preset
+        }
+    }
+
+    val previewItem = remember(
+        kind, labelCenter, labelTop, labelBottom, labelRight, labelLeft,
+        showLabel, sizeSp, bold, lengthFrac, rotationDeg, strokePt
+    ) {
         ExamItem(
             type = ExamItemType.SHAPE,
-            text = label,
+            text = labelCenter,
+            labelTop = labelTop,
+            labelBottom = labelBottom,
+            labelRight = labelRight,
+            labelLeft = labelLeft,
             sizeSp = sizeSp,
             bold = bold,
             shapeKind = kind,
-            shapeLengthFraction = lengthFrac.coerceAtMost(0.28f),
+            shapeLengthFraction = lengthFrac.coerceAtMost(0.26f),
             shapeRotationDeg = rotationDeg,
             shapeStrokePt = strokePt,
             showAngleLabel = showLabel
@@ -521,7 +612,7 @@ fun ShapeEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("رسم هندسي", fontWeight = FontWeight.Bold) },
+        title = { Text("رسم هندسي وقياسات بجميع الاتجاهات", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -530,13 +621,13 @@ fun ShapeEditorDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(145.dp)
+                        .height(155.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    VectorShapeContent(item = previewItem, scale = 0.56f, color = Color.Black)
+                    VectorShapeContent(item = previewItem, scale = 0.50f, color = Color.Black)
                 }
 
                 Text("نوع الرسم:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
@@ -555,7 +646,7 @@ fun ShapeEditorDialog(
                     }
                 }
 
-                Text("الكتابة / القياس مع الشكل:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text("الكتابة والقياسات والرموز حول الشكل:", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -572,49 +663,106 @@ fun ShapeEditorDialog(
                         selected = showLabel,
                         onClick = {
                             showLabel = true
-                            if (label.isBlank()) {
-                                label = quickLabels.first()
+                            if (labelTop.isBlank() && labelBottom.isBlank() && labelLeft.isBlank() && labelRight.isBlank() && labelCenter.isBlank()) {
+                                labelTop = quickLabels.first()
                             }
                         },
-                        label = { Text("مع رقم / نص", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("مع أرقام / قياسات", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                         modifier = Modifier.testTag("shape_with_number_chip")
                     )
-                    quickLabels.forEach { preset ->
-                        FilterChip(
-                            selected = showLabel && label == preset,
-                            onClick = {
-                                showLabel = true
-                                label = preset
-                            },
-                            label = { Text(preset, fontSize = 12.sp) }
-                        )
-                    }
                 }
 
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = {
-                        label = it
-                        showLabel = it.isNotBlank()
-                    },
-                    label = { Text("رقم أو نص داخل / أسفل الشكل") },
-                    singleLine = true,
-                    enabled = showLabel,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (showLabel) {
+                    // Direction target selector for quick symbol/number chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("أعلى", "أسفل", "يمين", "يسار", "وسط").forEachIndexed { idx, dirName ->
+                            FilterChip(
+                                selected = activeDirSlot == idx,
+                                onClick = { activeDirSlot = idx },
+                                label = { Text(dirName, fontSize = 11.sp) }
+                            )
+                        }
+                    }
 
-                if (showLabel && label.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickLabels.forEach { preset ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { applyPresetToActiveSlot(preset) },
+                                label = { Text(preset, fontSize = 11.5.sp) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = labelTop,
+                            onValueChange = { labelTop = it; showLabel = true },
+                            label = { Text("أعلى", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("shape_label_top_input")
+                        )
+                        OutlinedTextField(
+                            value = labelBottom,
+                            onValueChange = { labelBottom = it; showLabel = true },
+                            label = { Text("أسفل", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("shape_label_bottom_input")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = labelRight,
+                            onValueChange = { labelRight = it; showLabel = true },
+                            label = { Text("يمين", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("shape_label_right_input")
+                        )
+                        OutlinedTextField(
+                            value = labelLeft,
+                            onValueChange = { labelLeft = it; showLabel = true },
+                            label = { Text("يسار", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("shape_label_left_input")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = labelCenter,
+                        onValueChange = { labelCenter = it; showLabel = true },
+                        label = { Text("داخل / وسط الشكل (اختياري)", fontSize = 11.5.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("حجم النص: ${sizeSp.roundToInt()}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text("حجم الأرقام: ${sizeSp.roundToInt()}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             Slider(
                                 value = sizeSp,
                                 onValueChange = { sizeSp = it },
-                                valueRange = 10f..30f
+                                valueRange = 8f..32f
                             )
                         }
                         Row(
@@ -651,7 +799,22 @@ fun ShapeEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(kind, label, showLabel, sizeSp, bold, lengthFrac, rotationDeg, strokePt) },
+                onClick = {
+                    onSave(
+                        kind,
+                        labelCenter,
+                        labelTop,
+                        labelBottom,
+                        labelRight,
+                        labelLeft,
+                        showLabel,
+                        sizeSp,
+                        bold,
+                        lengthFrac,
+                        rotationDeg,
+                        strokePt
+                    )
+                },
                 modifier = Modifier.testTag("shape_editor_save")
             ) {
                 Text(if (initialItem == null) "إدراج الرسم" else "حفظ التعديل")
@@ -1113,6 +1276,161 @@ fun AboutExamAppDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) { Text("موافق") }
+        }
+    )
+}
+
+@Composable
+fun FontSizePickerDialog(
+    initialSizeSp: Float,
+    onSelectSize: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val wordPresets = remember {
+        listOf(1, 4, 6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)
+    }
+    var sizeFloat by remember(initialSizeSp) { mutableFloatStateOf(initialSizeSp.coerceIn(1f, 72f)) }
+    var customInput by remember(initialSizeSp) { mutableStateOf(initialSizeSp.roundToInt().coerceIn(1, 72).toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("اختيار حجم الخط (1 إلى 72)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { raw ->
+                        val digitsOnly = raw.filter { it.isDigit() }.take(2)
+                        customInput = digitsOnly
+                        val parsed = digitsOnly.toIntOrNull()
+                        if (parsed != null && parsed in 1..72) {
+                            sizeFloat = parsed.toFloat()
+                        }
+                    },
+                    label = { Text("رقم حجم الخط الدقيق (1 - 72)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("font_size_exact_input")
+                )
+
+                Text("الحجم المختار: ${sizeFloat.roundToInt().coerceIn(1, 72)} pt", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Slider(
+                    value = sizeFloat,
+                    onValueChange = {
+                        sizeFloat = it
+                        customInput = it.roundToInt().coerceIn(1, 72).toString()
+                    },
+                    valueRange = 1f..72f
+                )
+
+                Text("أحجام جاهزة (Word):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    wordPresets.forEach { pt ->
+                        FilterChip(
+                            selected = sizeFloat.roundToInt() == pt,
+                            onClick = {
+                                sizeFloat = pt.toFloat()
+                                customInput = pt.toString()
+                            },
+                            label = { Text("$pt", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosen = customInput.toIntOrNull()?.coerceIn(1, 72)?.toFloat()
+                        ?: sizeFloat.roundToInt().coerceIn(1, 72).toFloat()
+                    onSelectSize(chosen)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("font_size_apply_button")
+            ) {
+                Text("تطبيق الحجم")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+fun TextSpacingDialog(
+    initialLineSpacing: Float,
+    initialLetterSpacing: Float,
+    onApply: (lineSpacing: Float, letterSpacing: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var lineSpacing by remember(initialLineSpacing) { mutableFloatStateOf(initialLineSpacing.coerceIn(0.85f, 3.0f)) }
+    var letterSpacing by remember(initialLetterSpacing) { mutableFloatStateOf(initialLetterSpacing.coerceIn(-1.5f, 6.0f)) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تباعد الأسطر وتقارب النصوص", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("تباعد الأسطر: ${"%.2f".format(lineSpacing)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1.0f, 1.15f, 1.35f, 1.5f, 2.0f).forEach { preset ->
+                        FilterChip(
+                            selected = kotlin.math.abs(lineSpacing - preset) < 0.04f,
+                            onClick = { lineSpacing = preset },
+                            label = { Text("$preset", fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Slider(
+                    value = lineSpacing,
+                    onValueChange = { lineSpacing = it },
+                    valueRange = 0.85f..2.6f
+                )
+
+                Text("تقارب / تباعد الحروف: ${"%.1f".format(letterSpacing)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(-0.8f to "متقارب", 0f to "عادي", 1.0f to "متوسط", 2.5f to "متباعد").forEach { (valSp, name) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(letterSpacing - valSp) < 0.15f,
+                            onClick = { letterSpacing = valSp },
+                            label = { Text(name, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+                Slider(
+                    value = letterSpacing,
+                    onValueChange = { letterSpacing = it },
+                    valueRange = -1.5f..6.0f
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onApply(lineSpacing, letterSpacing)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("spacing_apply_button")
+            ) {
+                Text("تطبيق")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }

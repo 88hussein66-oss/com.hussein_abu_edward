@@ -228,4 +228,160 @@ class ExampleRobolectricTest {
         assertTrue(textCmd is com.example.canvas.VoiceCanvasCommand.InsertText)
         assertEquals("العلم\u064F نورٌ، أليس كذلك؟", (textCmd as com.example.canvas.VoiceCanvasCommand.InsertText).text)
     }
+
+    @Test
+    fun `test DocxImporter OpenXML parsing bold underline superscript fontSize and page breaks`() {
+        val sampleXml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p>
+                  <w:r>
+                    <w:rPr><w:b/><w:u w:val="single"/><w:sz w:val="48"/></w:rPr>
+                    <w:t>السؤال الأول</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> احسب س</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:rPr><w:vertAlign w:val="superscript"/></w:rPr>
+                    <w:t>2</w:t>
+                  </w:r>
+                </w:p>
+                <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+                <w:p>
+                  <w:r><w:t>تكملة الصفحة الثانية</w:t></w:r>
+                </w:p>
+              </w:body>
+            </w:document>
+        """.trimIndent()
+
+        val pages = com.example.util.DocxImporter.parseDocumentXml(sampleXml.byteInputStream())
+        assertEquals(2, pages.size)
+        assertTrue(pages[0].body.contains("السؤال الأول احسب س2"))
+        val headerSpan = pages[0].spans.firstOrNull { it.bold && it.underline }
+        assertTrue(headerSpan != null)
+        assertEquals(24f, headerSpan?.fontSizeSp ?: 0f, 0.01f)
+        assertTrue(pages[0].spans.any { it.superscript })
+        assertEquals("تكملة الصفحة الثانية", pages[1].body)
+    }
+
+    @Test
+    fun `test Word body directional shape labels JSON round-trip and multi-page PDF export`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val doc = com.example.canvas.ExamDocument(
+            title = "اختبار متعدد الصفحات",
+            pages = listOf(
+                com.example.canvas.ExamPage(
+                    wordBody = "الصفحة الأولى: س١/ أجب عن الآتي\n\\frac{٣}{٥} + س2",
+                    wordSpans = listOf(
+                        com.example.canvas.WordSpanStyle(start = 0, end = 14, fontSizeSp = 18f, bold = true, underline = true)
+                    ),
+                    wordFontSizeSp = 16f,
+                    wordLineSpacing = 1.6f,
+                    wordLetterSpacingSp = 0.5f,
+                    items = listOf(
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.SHAPE,
+                            shapeKind = com.example.canvas.ExamShapeKind.RECTANGLE,
+                            text = "المساحة",
+                            labelTop = "١٠ سم",
+                            labelBottom = "١٠ سم",
+                            labelRight = "٤ سم",
+                            labelLeft = "٤ سم",
+                            x = 0.35f,
+                            y = 0.45f
+                        ),
+                        com.example.canvas.ExamItem(
+                            type = com.example.canvas.ExamItemType.TEXT,
+                            text = "ملاحظة هامة",
+                            sizeSp = 72f,
+                            isUnderlined = true,
+                            lineSpacingMultiplier = 1.8f,
+                            letterSpacingSp = 1.0f,
+                            shapeRotationDeg = 15f,
+                            x = 0.2f,
+                            y = 0.65f
+                        )
+                    )
+                ),
+                com.example.canvas.ExamPage(
+                    wordBody = "الصفحة الثانية: تكملة بدون هيدر ولا فوتر"
+                ),
+                com.example.canvas.ExamPage(
+                    wordBody = "الصفحة الثالثة الأخيرة: هنا يظهر الفوتر فقط"
+                )
+            )
+        )
+
+        val encoded = com.example.canvas.ExamCanvasJson.encodeDocument(doc)
+        val decoded = com.example.canvas.ExamCanvasJson.decodeDocument(encoded)
+        assertEquals(3, decoded?.pages?.size)
+        val p0 = decoded?.pages?.get(0)!!
+        assertEquals(1.6f, p0.wordLineSpacing, 0.01f)
+        assertEquals(0.5f, p0.wordLetterSpacingSp, 0.01f)
+        assertEquals(1, p0.wordSpans.size)
+        assertTrue(p0.wordSpans[0].underline)
+        assertEquals("١٠ سم", p0.items[0].labelTop)
+        assertEquals("٤ سم", p0.items[0].labelLeft)
+        assertEquals(72f, p0.items[1].sizeSp, 0.01f)
+        assertTrue(p0.items[1].isUnderlined)
+        assertEquals(15f, p0.items[1].shapeRotationDeg, 0.01f)
+
+        val bitmap = android.graphics.Bitmap.createBitmap(595, 842, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        doc.pages.forEachIndexed { idx, p ->
+            com.example.canvas.ExamCanvasPdfExporter.renderPageForTest(
+                canvas = canvas,
+                page = p,
+                headerFooter = doc.headerFooter,
+                isFirstPage = idx == 0,
+                isLastPage = idx == doc.pages.lastIndex
+            )
+        }
+        assertFalse(bitmap.isRecycled)
+
+        // Verify end-to-end .docx ZIP import including embedded image extraction
+        val pngBytes = java.io.ByteArrayOutputStream().use { out ->
+            val bi = java.awt.image.BufferedImage(24, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            javax.imageio.ImageIO.write(bi, "png", out)
+            out.toByteArray()
+        }
+        val docxFile = java.io.File(context.cacheDir, "sample_exam.docx")
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(docxFile)).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+            zos.write(
+                """
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <w:body>
+                    <w:p><w:r><w:t>اسئلة مستوردة من وورد</w:t></w:r><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>
+                  </w:body>
+                </w:document>
+                """.trimIndent().toByteArray(Charsets.UTF_8)
+            )
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("word/_rels/document.xml.rels"))
+            zos.write(
+                """
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Target="media/image1.png"/>
+                </Relationships>
+                """.trimIndent().toByteArray(Charsets.UTF_8)
+            )
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("word/media/image1.png"))
+            zos.write(pngBytes)
+            zos.closeEntry()
+        }
+        val repo = com.example.canvas.ExamCanvasRepository(context)
+        val imported = com.example.util.DocxImporter.importFromUri(context, android.net.Uri.fromFile(docxFile), repo)
+        assertEquals(null, imported.errorMessage)
+        assertEquals(
+            "Expected 1 embedded image; body=${imported.document?.pages?.firstOrNull()?.wordBody}, items=${imported.document?.pages?.firstOrNull()?.items}",
+            1,
+            imported.imageCount
+        )
+        assertTrue(imported.document?.pages?.firstOrNull()?.wordBody?.contains("اسئلة مستوردة من وورد") == true)
+        assertEquals(1, imported.document?.pages?.firstOrNull()?.items?.size)
+    }
 }

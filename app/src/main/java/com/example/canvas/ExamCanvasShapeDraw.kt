@@ -42,6 +42,33 @@ object VectorGeometryMetrics {
         return side to side
     }
 
+    data class ShapeDirectionalPadding(
+        val leftPt: Float,
+        val topPt: Float,
+        val rightPt: Float,
+        val bottomPt: Float
+    )
+
+    fun shapePaddingPt(item: ExamItem): ShapeDirectionalPadding {
+        if (!item.showAngleLabel) return ShapeDirectionalPadding(0f, 0f, 0f, 0f)
+        val topTxt = item.labelTop.trim()
+        val botTxt = item.labelBottom.trim()
+        val leftTxt = item.labelLeft.trim()
+        val rightTxt = item.labelRight.trim()
+        val centerTxt = item.text.trim()
+
+        val labelPt = item.sizeSp.coerceIn(8f, 34f) * 0.78f
+        val lineH = (labelPt * 1.45f).coerceAtLeast(18f)
+
+        val topPt = if (topTxt.isNotEmpty()) lineH else 0f
+        val bottomPt = if (botTxt.isNotEmpty() || (centerTxt.isNotEmpty() && isOpenShape(item.shapeKind))) {
+            lineH
+        } else 0f
+        val leftPt = if (leftTxt.isNotEmpty()) (leftTxt.length * labelPt * 0.56f + 12f).coerceIn(24f, 96f) else 0f
+        val rightPt = if (rightTxt.isNotEmpty()) (rightTxt.length * labelPt * 0.56f + 12f).coerceIn(24f, 96f) else 0f
+        return ShapeDirectionalPadding(leftPt, topPt, rightPt, bottomPt)
+    }
+
     fun shapeBoxSizePt(item: ExamItem): Pair<Float, Float> {
         val w = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W)
         val h = when (item.shapeKind) {
@@ -53,20 +80,21 @@ object VectorGeometryMetrics {
             ExamShapeKind.RECTANGLE -> (w * 0.64f).coerceAtLeast(46f)
             ExamShapeKind.CIRCLE -> w.coerceAtLeast(48f)
         }
-        val extraLabelH = if (item.showAngleLabel && item.text.isNotBlank() && isOpenShape(item.shapeKind)) 22f else 0f
+        val pad = shapePaddingPt(item)
         val bound = maxOf(w, h) * 1.12f
-        return when (item.shapeKind) {
+        val (baseW, baseH) = when (item.shapeKind) {
             ExamShapeKind.CIRCLE,
             ExamShapeKind.SQUARE,
             ExamShapeKind.TRIANGLE,
             ExamShapeKind.PERPENDICULAR_LINES,
-            ExamShapeKind.INTERSECTING_LINES -> bound to (bound + extraLabelH)
+            ExamShapeKind.INTERSECTING_LINES -> bound to bound
             else -> if (abs(item.shapeRotationDeg % 180f) < 8f || abs((item.shapeRotationDeg % 180f) - 180f) < 8f) {
-                (w * 1.1f) to (h * 1.15f + extraLabelH)
+                (w * 1.1f) to (h * 1.15f)
             } else {
-                bound to (bound + extraLabelH)
+                bound to bound
             }
         }
+        return (baseW + pad.leftPt + pad.rightPt) to (baseH + pad.topPt + pad.bottomPt)
     }
 
     fun isOpenShape(kind: ExamShapeKind): Boolean = when (kind) {
@@ -203,12 +231,29 @@ fun VectorShapeContent(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val padPt = remember(
+        item.shapeKind,
+        item.text,
+        item.labelTop,
+        item.labelBottom,
+        item.labelLeft,
+        item.labelRight,
+        item.showAngleLabel,
+        item.sizeSp
+    ) {
+        VectorGeometryMetrics.shapePaddingPt(item)
+    }
     val (boxWpt, boxHpt) = remember(
         item.shapeKind,
         item.shapeLengthFraction,
         item.shapeRotationDeg,
         item.text,
-        item.showAngleLabel
+        item.labelTop,
+        item.labelBottom,
+        item.labelLeft,
+        item.labelRight,
+        item.showAngleLabel,
+        item.sizeSp
     ) {
         VectorGeometryMetrics.shapeBoxSizePt(item)
     }
@@ -224,17 +269,23 @@ fun VectorShapeContent(
         val pxPerPt = (scale * density.density).coerceAtLeast(0.4f)
         val strokeW = (item.shapeStrokePt.coerceIn(0.8f, 5.0f) * pxPerPt).coerceAtLeast(1.1f)
         val lenPx = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W) * pxPerPt
-        val label = if (item.showAngleLabel) item.text.trim() else ""
-        val extraLabelPx = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f * pxPerPt else 0f
-        val shapeAreaH = (size.height - extraLabelPx).coerceAtLeast(24f)
-        val maxSpan = min(size.width, shapeAreaH) * 0.90f
+
+        val leftPx = padPt.leftPt * pxPerPt
+        val topPx = padPt.topPt * pxPerPt
+        val rightPx = padPt.rightPt * pxPerPt
+        val bottomPx = padPt.bottomPt * pxPerPt
+        val shapeAreaW = (size.width - leftPx - rightPx).coerceAtLeast(24f)
+        val shapeAreaH = (size.height - topPx - bottomPx).coerceAtLeast(24f)
+
+        val maxSpan = min(shapeAreaW, shapeAreaH) * 0.90f
         val drawSpan = lenPx.coerceAtMost(
-            if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) size.width * 0.90f else maxSpan
+            if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) shapeAreaW * 0.90f else maxSpan
         )
 
-        val centerY = shapeAreaH / 2f
+        val centerX = leftPx + shapeAreaW / 2f
+        val centerY = topPx + shapeAreaH / 2f
         drawContext.canvas.nativeCanvas.save()
-        drawContext.canvas.nativeCanvas.translate(size.width / 2f, centerY)
+        drawContext.canvas.nativeCanvas.translate(centerX, centerY)
         drawContext.canvas.nativeCanvas.rotate(item.shapeRotationDeg)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color.toArgb()
@@ -246,20 +297,21 @@ fun VectorShapeContent(
         drawShapeOnAndroidCanvas(drawContext.canvas.nativeCanvas, item.shapeKind, drawSpan, paint)
         drawContext.canvas.nativeCanvas.restore()
 
-        if (label.isNotEmpty()) {
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color.toArgb()
-                textSize = (item.sizeSp.coerceIn(10f, 34f) * 0.78f * pxPerPt).coerceAtLeast(8f)
-                textAlign = Paint.Align.CENTER
-                this.typeface = Typeface.create(typeface, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
-            }
-            val fm = textPaint.fontMetrics
-            val ly = when (item.shapeKind) {
-                ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
-                ExamShapeKind.SQUARE, ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
-                else -> shapeAreaH + extraLabelPx * 0.48f
-            }
-            drawContext.canvas.nativeCanvas.drawText(label, size.width / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)
+        if (item.showAngleLabel) {
+            drawDirectionalShapeLabels(
+                canvas = drawContext.canvas.nativeCanvas,
+                item = item,
+                leftPx = leftPx,
+                topPx = topPx,
+                shapeAreaW = shapeAreaW,
+                shapeAreaH = shapeAreaH,
+                drawSpan = drawSpan,
+                totalW = size.width,
+                totalH = size.height,
+                pxPerPt = pxPerPt,
+                colorArgb = color.toArgb(),
+                typeface = Typeface.create(typeface, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
+            )
         }
     }
 }
@@ -485,16 +537,18 @@ fun drawPdfShapeItem(
     color: Int,
     typeface: Typeface = Typeface.DEFAULT
 ) {
+    val padPt = VectorGeometryMetrics.shapePaddingPt(item)
     val (boxW, boxH) = VectorGeometryMetrics.shapeBoxSizePt(item)
     val lenPt = (item.shapeLengthFraction.coerceIn(0.06f, 0.90f) * OfficialHeaderMetrics.A4_W)
-    val label = if (item.showAngleLabel) item.text.trim() else ""
-    val extraLabelPt = if (label.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) 22f else 0f
-    val shapeAreaH = (boxH - extraLabelPt).coerceAtLeast(24f)
-    val maxSpan = min(boxW, shapeAreaH) * 0.90f
+
+    val shapeAreaW = (boxW - padPt.leftPt - padPt.rightPt).coerceAtLeast(24f)
+    val shapeAreaH = (boxH - padPt.topPt - padPt.bottomPt).coerceAtLeast(24f)
+    val maxSpan = min(shapeAreaW, shapeAreaH) * 0.90f
     val drawSpan = lenPt.coerceAtMost(
-        if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) boxW * 0.90f else maxSpan
+        if (item.shapeKind == ExamShapeKind.LINE || item.shapeKind == ExamShapeKind.RAY) shapeAreaW * 0.90f else maxSpan
     )
-    val centerY = y + shapeAreaH / 2f
+    val centerX = x + padPt.leftPt + shapeAreaW / 2f
+    val centerY = y + padPt.topPt + shapeAreaH / 2f
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
@@ -504,25 +558,100 @@ fun drawPdfShapeItem(
         strokeJoin = Paint.Join.ROUND
     }
     canvas.save()
-    canvas.translate(x + boxW / 2f, centerY)
+    canvas.translate(centerX, centerY)
     canvas.rotate(item.shapeRotationDeg)
     drawShapeOnAndroidCanvas(canvas, item.shapeKind, drawSpan, paint)
     canvas.restore()
 
-    if (label.isNotEmpty()) {
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            textSize = (item.sizeSp.coerceIn(10f, 34f) * 0.78f).coerceAtLeast(8f)
-            textAlign = Paint.Align.CENTER
-            this.typeface = typeface
-        }
-        val fm = textPaint.fontMetrics
+    if (item.showAngleLabel) {
+        canvas.save()
+        canvas.translate(x, y)
+        drawDirectionalShapeLabels(
+            canvas = canvas,
+            item = item,
+            leftPx = padPt.leftPt,
+            topPx = padPt.topPt,
+            shapeAreaW = shapeAreaW,
+            shapeAreaH = shapeAreaH,
+            drawSpan = drawSpan,
+            totalW = boxW,
+            totalH = boxH,
+            pxPerPt = 1f,
+            colorArgb = color,
+            typeface = typeface
+        )
+        canvas.restore()
+    }
+}
+
+private fun drawDirectionalShapeLabels(
+    canvas: android.graphics.Canvas,
+    item: ExamItem,
+    leftPx: Float,
+    topPx: Float,
+    shapeAreaW: Float,
+    shapeAreaH: Float,
+    drawSpan: Float,
+    totalW: Float,
+    totalH: Float,
+    pxPerPt: Float,
+    colorArgb: Int,
+    typeface: Typeface
+) {
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = colorArgb
+        textSize = (item.sizeSp.coerceIn(8f, 34f) * 0.78f * pxPerPt).coerceAtLeast(6.5f)
+        textAlign = Paint.Align.CENTER
+        this.typeface = typeface
+    }
+    val fm = textPaint.fontMetrics
+    val centerX = leftPx + shapeAreaW / 2f
+    val centerY = topPx + shapeAreaH / 2f
+
+    // Center (or open-shape bottom fallback)
+    val centerLabel = item.text.trim()
+    if (centerLabel.isNotEmpty()) {
         val ly = when (item.shapeKind) {
             ExamShapeKind.TRIANGLE -> centerY + drawSpan * 0.12f
             ExamShapeKind.SQUARE, ExamShapeKind.RECTANGLE, ExamShapeKind.CIRCLE -> centerY
-            else -> y + shapeAreaH + extraLabelPt * 0.48f
+            else -> totalH - ((totalH - topPx - shapeAreaH).coerceAtLeast(16f * pxPerPt)) * 0.50f
         }
-        canvas.drawText(label, x + boxW / 2f, ly - (fm.ascent + fm.descent) / 2f, textPaint)
+        canvas.drawText(centerLabel, centerX, ly - (fm.ascent + fm.descent) / 2f, textPaint)
+    }
+
+    // Top
+    val topLabel = item.labelTop.trim()
+    if (topLabel.isNotEmpty()) {
+        val ty = (topPx * 0.52f).coerceAtLeast(textPaint.textSize * 0.9f)
+        canvas.drawText(topLabel, centerX, ty - (fm.ascent + fm.descent) / 2f, textPaint)
+    }
+
+    // Bottom (explicit bottom label — slightly lower if open-shape center already used bottom band)
+    val botLabel = item.labelBottom.trim()
+    if (botLabel.isNotEmpty()) {
+        val botZoneH = (totalH - topPx - shapeAreaH).coerceAtLeast(16f * pxPerPt)
+        val by = if (centerLabel.isNotEmpty() && VectorGeometryMetrics.isOpenShape(item.shapeKind)) {
+            topPx + shapeAreaH * 0.18f
+        } else {
+            totalH - botZoneH * 0.45f
+        }
+        canvas.drawText(botLabel, centerX, by - (fm.ascent + fm.descent) / 2f, textPaint)
+    }
+
+    // Left side
+    val leftLabel = item.labelLeft.trim()
+    if (leftLabel.isNotEmpty()) {
+        val sidePaint = Paint(textPaint).apply { textAlign = Paint.Align.RIGHT }
+        val lx = (leftPx - 4f * pxPerPt).coerceAtLeast(sidePaint.measureText(leftLabel) + 2f)
+        canvas.drawText(leftLabel, lx, centerY - (fm.ascent + fm.descent) / 2f, sidePaint)
+    }
+
+    // Right side
+    val rightLabel = item.labelRight.trim()
+    if (rightLabel.isNotEmpty()) {
+        val sidePaint = Paint(textPaint).apply { textAlign = Paint.Align.LEFT }
+        val rx = (leftPx + shapeAreaW + 4f * pxPerPt).coerceAtMost(totalW - sidePaint.measureText(rightLabel) - 2f)
+        canvas.drawText(rightLabel, rx, centerY - (fm.ascent + fm.descent) / 2f, sidePaint)
     }
 }
 

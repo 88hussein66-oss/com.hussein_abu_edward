@@ -61,15 +61,18 @@ data class ExamItem(
     val rootArabicRtl: Boolean = true,
     val x: Float = 0.08f, // Normalized 0..1 relative to A4 width
     val y: Float = 0.22f, // Normalized 0..1 relative to A4 height
-    val sizeSp: Float = 16f, // Base size on a 595pt A4 reference page
+    val sizeSp: Float = 16f, // Base size on a 595pt A4 reference page (1..72)
     val bold: Boolean = false,
+    val isUnderlined: Boolean = false,
+    val lineSpacingMultiplier: Float = 1.25f,
+    val letterSpacingSp: Float = 0f,
     val colorHex: String = "#000000",
     // Image properties
     val imagePath: String? = null,
     val imageWidthFraction: Float = 0.28f, // Relative to A4 width (0.08..0.95)
     val imageAspectRatio: Float = 1.16f, // width / height
     val imageAlpha: Float = 1.0f,
-    // Vector Angle / Shape / Divider properties
+    // Vector Angle / Shape / Divider properties & directional labels
     val shapeKind: ExamShapeKind = ExamShapeKind.LINE,
     val angleDegrees: Float = 45f, // 5..355 degrees
     val shapeLengthFraction: Float = 0.22f, // Ray/shape width fraction of A4 width (0.06..0.92)
@@ -77,12 +80,23 @@ data class ExamItem(
     val shapeStrokePt: Float = 1.8f, // Stroke width in pt (0.8..5.0)
     val showAngleArc: Boolean = true,
     val showAngleLabel: Boolean = true,
+    val labelTop: String = "",
+    val labelBottom: String = "",
+    val labelRight: String = "",
+    val labelLeft: String = "",
     val zIndex: Int = 0
 )
 
 data class ExamPage(
     val id: String = UUID.randomUUID().toString(),
-    val items: List<ExamItem> = emptyList()
+    val items: List<ExamItem> = emptyList(),
+    val wordBody: String = "",
+    val wordSpans: List<WordSpanStyle> = emptyList(),
+    val wordFontSizeSp: Float = 16f,
+    val wordBold: Boolean = false,
+    val wordUnderline: Boolean = false,
+    val wordLineSpacing: Float = 1.35f,
+    val wordLetterSpacingSp: Float = 0f
 )
 
 data class ExamDocument(
@@ -121,6 +135,13 @@ object ExamCanvasJson {
         for (page in doc.pages) {
             val pObj = JSONObject()
             pObj.put("id", page.id)
+            pObj.put("wordBody", page.wordBody)
+            pObj.put("wordSpans", ExamRichTextFormat.encodeSpans(page.wordSpans))
+            pObj.put("wordFontSizeSp", page.wordFontSizeSp.toDouble())
+            pObj.put("wordBold", page.wordBold)
+            pObj.put("wordUnderline", page.wordUnderline)
+            pObj.put("wordLineSpacing", page.wordLineSpacing.toDouble())
+            pObj.put("wordLetterSpacingSp", page.wordLetterSpacingSp.toDouble())
             val itemsArr = JSONArray()
             for (item in page.items) {
                 itemsArr.put(encodeItem(item))
@@ -151,7 +172,14 @@ object ExamCanvasJson {
                 pages.add(
                     ExamPage(
                         id = pObj.optString("id", UUID.randomUUID().toString()),
-                        items = items
+                        items = items,
+                        wordBody = pObj.optString("wordBody", ""),
+                        wordSpans = ExamRichTextFormat.decodeSpans(pObj.optJSONArray("wordSpans")),
+                        wordFontSizeSp = pObj.optDouble("wordFontSizeSp", 16.0).toFloat().coerceIn(1f, 72f),
+                        wordBold = pObj.optBoolean("wordBold", false),
+                        wordUnderline = pObj.optBoolean("wordUnderline", false),
+                        wordLineSpacing = pObj.optDouble("wordLineSpacing", 1.35).toFloat().coerceIn(0.85f, 3.0f),
+                        wordLetterSpacingSp = pObj.optDouble("wordLetterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f)
                     )
                 )
             }
@@ -251,6 +279,9 @@ object ExamCanvasJson {
         put("y", item.y.toDouble())
         put("sizeSp", item.sizeSp.toDouble())
         put("bold", item.bold)
+        put("isUnderlined", item.isUnderlined)
+        put("lineSpacingMultiplier", item.lineSpacingMultiplier.toDouble())
+        put("letterSpacingSp", item.letterSpacingSp.toDouble())
         put("colorHex", item.colorHex)
         put("imagePath", item.imagePath ?: "")
         put("imageWidthFraction", item.imageWidthFraction.toDouble())
@@ -263,6 +294,10 @@ object ExamCanvasJson {
         put("shapeStrokePt", item.shapeStrokePt.toDouble())
         put("showAngleArc", item.showAngleArc)
         put("showAngleLabel", item.showAngleLabel)
+        put("labelTop", item.labelTop)
+        put("labelBottom", item.labelBottom)
+        put("labelRight", item.labelRight)
+        put("labelLeft", item.labelLeft)
         put("zIndex", item.zIndex)
     }
 
@@ -287,10 +322,13 @@ object ExamCanvasJson {
             denominator = obj.optString("denominator", ""),
             rootIndex = obj.optString("rootIndex", ""),
             rootArabicRtl = obj.optBoolean("rootArabicRtl", true),
-            x = obj.optDouble("x", 0.08).toFloat().coerceIn(0f, 0.96f),
+            x = obj.optDouble("x", 0.08).toFloat().coerceIn(-0.04f, 0.96f),
             y = obj.optDouble("y", 0.22).toFloat().coerceIn(0f, 0.96f),
-            sizeSp = obj.optDouble("sizeSp", 16.0).toFloat().coerceIn(8f, 64f),
+            sizeSp = obj.optDouble("sizeSp", 16.0).toFloat().coerceIn(1f, 72f),
             bold = obj.optBoolean("bold", false),
+            isUnderlined = obj.optBoolean("isUnderlined", false),
+            lineSpacingMultiplier = obj.optDouble("lineSpacingMultiplier", 1.25).toFloat().coerceIn(0.85f, 3.0f),
+            letterSpacingSp = obj.optDouble("letterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f),
             colorHex = obj.optString("colorHex", "#000000"),
             imagePath = obj.optString("imagePath").takeIf { it.isNotBlank() },
             imageWidthFraction = obj.optDouble("imageWidthFraction", 0.28).toFloat().coerceIn(0.08f, 0.98f),
@@ -303,6 +341,10 @@ object ExamCanvasJson {
             shapeStrokePt = obj.optDouble("shapeStrokePt", 1.8).toFloat().coerceIn(0.8f, 5.0f),
             showAngleArc = obj.optBoolean("showAngleArc", true),
             showAngleLabel = obj.optBoolean("showAngleLabel", true),
+            labelTop = obj.optString("labelTop", ""),
+            labelBottom = obj.optString("labelBottom", ""),
+            labelRight = obj.optString("labelRight", ""),
+            labelLeft = obj.optString("labelLeft", ""),
             zIndex = obj.optInt("zIndex", 0)
         )
     }
