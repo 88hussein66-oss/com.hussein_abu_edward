@@ -70,7 +70,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -128,13 +130,18 @@ fun WelcomeCoverScreen(
         label = "sky_touch_orb"
     )
     val ripples = remember { mutableStateListOf<SkyTouchRipple>() }
+    val creditBurstBubbles = remember { mutableStateListOf<FloatingBubbleBurst>() }
+    var rootWindowOrigin by remember { mutableStateOf(Offset.Zero) }
+    var creditBadgeWindowOrigin by remember { mutableStateOf(Offset.Zero) }
+    var creditBadgeSize by remember { mutableStateOf(IntSize.Zero) }
     var frameNowMs by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(ripples.size) {
-        while (ripples.isNotEmpty()) {
+    LaunchedEffect(ripples.size, creditBurstBubbles.size) {
+        while (ripples.isNotEmpty() || creditBurstBubbles.isNotEmpty()) {
             withFrameMillis { now ->
                 frameNowMs = now
                 ripples.removeAll { now - it.startMs > 950L }
+                creditBurstBubbles.removeAll { now - it.startMs > it.durationMs }
             }
         }
     }
@@ -148,6 +155,15 @@ fun WelcomeCoverScreen(
             repeatMode = RepeatMode.Restart
         ),
         label = "sky_drift"
+    )
+    val bubbleLoopProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5_200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "credit_bubble_loop"
     )
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.94f,
@@ -173,6 +189,9 @@ fun WelcomeCoverScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootWindowOrigin = coords.positionInWindow()
+            }
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -298,6 +317,32 @@ fun WelcomeCoverScreen(
                     style = Stroke(width = 1.5.dp.toPx())
                 )
             }
+
+            // Continuous & interactive glossy bubbles rising from the animated developer credit phrase
+            val bubbleLeft = if (creditBadgeSize.width > 0) {
+                (creditBadgeWindowOrigin.x - rootWindowOrigin.x).coerceIn(0f, w)
+            } else {
+                w * 0.14f
+            }
+            val bubbleRight = if (creditBadgeSize.width > 0) {
+                (bubbleLeft + creditBadgeSize.width).coerceIn(bubbleLeft + 80f, w)
+            } else {
+                w * 0.86f
+            }
+            val bubbleTopY = if (creditBadgeSize.height > 0) {
+                (creditBadgeWindowOrigin.y - rootWindowOrigin.y + creditBadgeSize.height * 0.25f)
+                    .coerceIn(h * 0.35f, h - 16.dp.toPx())
+            } else {
+                h * 0.86f
+            }
+            drawDeveloperCreditBubbles(
+                originLeft = bubbleLeft,
+                originRight = bubbleRight,
+                originY = bubbleTopY,
+                bubbleLoopProgress = bubbleLoopProgress,
+                burstBubbles = creditBurstBubbles,
+                frameNowMs = now
+            )
         }
 
         Scaffold(
@@ -514,23 +559,49 @@ fun WelcomeCoverScreen(
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Surface(
-                            color = Color(0xFFE0F2FE),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFF7DD3FC))
-                        ) {
-                            Text(
-                                text = "تصميم وتطوير أستاذ حسين أبو إدوارد",
-                                fontFamily = CairoFontFamily,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0C4A6E),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                                    .testTag("welcome_developer_name")
-                            )
-                        }
+                        AnimatedDeveloperCreditBadge(
+                            text = "تصميم وتطوير أستاذ حسين أبو إدوارد",
+                            onBurstClick = {
+                                val nowMs = android.os.SystemClock.uptimeMillis()
+                                val left = if (creditBadgeSize.width > 0) {
+                                    creditBadgeWindowOrigin.x - rootWindowOrigin.x
+                                } else {
+                                    canvasSize.width * 0.16f
+                                }
+                                val span = if (creditBadgeSize.width > 0) {
+                                    creditBadgeSize.width.toFloat()
+                                } else {
+                                    canvasSize.width * 0.68f
+                                }
+                                val topY = if (creditBadgeSize.height > 0) {
+                                    creditBadgeWindowOrigin.y - rootWindowOrigin.y + creditBadgeSize.height * 0.22f
+                                } else {
+                                    canvasSize.height * 0.85f
+                                }
+                                repeat(10) { idx ->
+                                    val frac = idx / 9f
+                                    creditBurstBubbles.add(
+                                        FloatingBubbleBurst(
+                                            origin = Offset(left + span * frac, topY),
+                                            startMs = nowMs + (idx * 35L),
+                                            driftX = (frac - 0.5f) * 140f,
+                                            riseHeight = 260f + (idx % 4) * 95f,
+                                            baseRadiusPx = 12f + (idx % 5) * 5.5f,
+                                            wobblePhase = idx * 1.1f,
+                                            color = BubbleRimPalette[idx % BubbleRimPalette.size],
+                                            durationMs = 1900L + (idx % 3) * 450L
+                                        )
+                                    )
+                                }
+                                while (creditBurstBubbles.size > 30) {
+                                    creditBurstBubbles.removeAt(0)
+                                }
+                            },
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                creditBadgeWindowOrigin = coords.positionInWindow()
+                                creditBadgeSize = coords.size
+                            }
+                        )
 
                         val visibleSocials = devState.socialLinks.filter { link ->
                             link.isVisible && link.url.isNotBlank()

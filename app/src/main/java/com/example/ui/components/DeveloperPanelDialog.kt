@@ -301,6 +301,7 @@ fun DeveloperPinDialog(
     var pinInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var isPasswordError by remember { mutableStateOf(false) }
 
     // Silent sign-in probe when dialog opens so repeat admin access is instant
     LaunchedEffect(firebaseAuth) {
@@ -314,6 +315,7 @@ fun DeveloperPinDialog(
     val verifyNow: (String) -> Unit = { candidatePin ->
         isSubmitting = true
         errorText = null
+        isPasswordError = false
         scope.launch {
             onVerifyRemote(candidatePin)
                 .onSuccess { valid ->
@@ -321,31 +323,34 @@ fun DeveloperPinDialog(
                     if (valid) {
                         onUnlocked()
                     } else {
+                        isPasswordError = true
                         errorText = "كلمة السر غير صحيحة"
                     }
                 }
                 .onFailure { err ->
                     isSubmitting = false
+                    isPasswordError = false
                     errorText = "تعذر التحقق عبر الخادم: ${err.localizedMessage ?: "تأكد من الاتصال بالإنترنت"}"
                 }
         }
     }
 
+    val isCloudMissing = !hasCloudClient && currentUser == null
+
     val submitAction = {
-        if (!isSubmitting && !isSigningIn) {
+        if (!isSubmitting && !isSigningIn && !isCloudMissing) {
             when {
                 pinInput.trim().isEmpty() -> {
+                    isPasswordError = true
                     errorText = "يرجى إدخال كلمة السر"
                 }
                 firebaseAuth?.currentUser != null -> {
                     verifyNow(pinInput)
                 }
-                !hasCloudClient -> {
-                    errorText = "إعدادات Firebase (google-services.json) غير مضافة في نسخة البناء هذه. ثبّت النسخة المصدّرة من AI Studio أو أضف GOOGLE_SERVICES_JSON في مستودع GitHub."
-                }
                 else -> {
                     isSigningIn = true
                     errorText = null
+                    isPasswordError = false
                     val pendingPin = pinInput
                     onGoogleSignInClicked(
                         context = context,
@@ -358,6 +363,7 @@ fun DeveloperPinDialog(
                         },
                         onAuthError = { msg ->
                             isSigningIn = false
+                            isPasswordError = false
                             errorText = msg
                         },
                         onAuthCancelled = {
@@ -401,6 +407,7 @@ fun DeveloperPinDialog(
                         onValueChange = {
                             pinInput = it
                             errorText = null
+                            isPasswordError = false
                         },
                         label = { Text("كلمة سر الإدارة") },
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -419,7 +426,7 @@ fun DeveloperPinDialog(
                         ),
                         keyboardActions = KeyboardActions(onDone = { submitAction() }),
                         singleLine = true,
-                        isError = errorText != null,
+                        isError = isPasswordError,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("dev_pin_input")
@@ -462,6 +469,7 @@ fun DeveloperPinDialog(
                                     signOutAdmin(credentialManager, scope) {
                                         currentUser = null
                                         errorText = null
+                                        isPasswordError = false
                                     }
                                 }
                             ) {
@@ -473,16 +481,16 @@ fun DeveloperPinDialog(
                             }
                         }
                     }
-                } else if (!hasCloudClient) {
+                } else if (isCloudMissing) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "ملاحظة: إعدادات Firebase غير مضافة في نسخة البناء هذه؛ يلزم إضافة GOOGLE_SERVICES_JSON عند البناء على GitHub أو تثبيت النسخة المصدّرة من AI Studio.",
+                            text = "هذه النسخة مبنية بدون ربط Firebase (ملف google-services.json مفقود). المشكلة ليست في كلمة السر: صدّر APK مباشرة من AI Studio أو أضف سر GOOGLE_SERVICES_JSON في GitHub ثم أعد البناء.",
                             color = MaterialTheme.colorScheme.error,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -496,7 +504,7 @@ fun DeveloperPinDialog(
         confirmButton = {
             Button(
                 onClick = submitAction,
-                enabled = !isSubmitting && !isSigningIn,
+                enabled = !isSubmitting && !isSigningIn && !isCloudMissing,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("dev_pin_confirm_button")
