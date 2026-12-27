@@ -2,7 +2,16 @@ package com.example.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,14 +43,12 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -49,24 +56,36 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -78,6 +97,9 @@ import com.example.data.repository.SocialPlatform
 import com.example.ui.theme.CairoFontFamily
 import com.example.util.UpdateCheckResult
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class WelcomeSocialButtonSpec(
     val id: String,
@@ -85,6 +107,20 @@ private data class WelcomeSocialButtonSpec(
     val labelAr: String,
     val icon: ImageVector,
     val accentColor: Color
+)
+
+private data class SkyTouchRipple(
+    val center: Offset,
+    val startMs: Long,
+    val maxRadiusPx: Float
+)
+
+private data class SkyAmbientOrb(
+    val normX: Float,
+    val normY: Float,
+    val radiusDp: Float,
+    val speedPhase: Float,
+    val isTriangle: Boolean
 )
 
 private val welcomeSocialSpecs = listOf(
@@ -100,21 +136,21 @@ private val welcomeSocialSpecs = listOf(
         platform = SocialPlatform.WHATSAPP,
         labelAr = "واتساب",
         icon = Icons.Default.Chat,
-        accentColor = Color(0xFF25D366)
+        accentColor = Color(0xFF16A34A)
     ),
     WelcomeSocialButtonSpec(
         id = "tg",
         platform = SocialPlatform.TELEGRAM,
         labelAr = "تيليجرام",
         icon = Icons.Default.Send,
-        accentColor = Color(0xFF0088CC)
+        accentColor = Color(0xFF0284C7)
     ),
     WelcomeSocialButtonSpec(
         id = "ig",
         platform = SocialPlatform.INSTAGRAM,
         labelAr = "إنستغرام",
         icon = Icons.Default.CameraAlt,
-        accentColor = Color(0xFFE4405F)
+        accentColor = Color(0xFFE11D48)
     )
 )
 
@@ -132,9 +168,59 @@ fun WelcomeCoverScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_welcome_bg_1798361404648)
+        painterResource(R.drawable.sky_exam_bg_1798369275050)
     } else {
         null
+    }
+
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var touchTarget by remember { mutableStateOf<Offset?>(null) }
+    val smoothTouchOffset by animateOffsetAsState(
+        targetValue = touchTarget ?: Offset(canvasSize.width * 0.5f, canvasSize.height * 0.35f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 220f),
+        label = "sky_touch_orb"
+    )
+    val ripples = remember { mutableStateListOf<SkyTouchRipple>() }
+    var frameNowMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(ripples.size) {
+        while (ripples.isNotEmpty()) {
+            withFrameMillis { now ->
+                frameNowMs = now
+                ripples.removeAll { now - it.startMs > 950L }
+            }
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "sky_ambient")
+    val driftPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sky_drift"
+    )
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sky_pulse"
+    )
+
+    val ambientOrbs = remember {
+        listOf(
+            SkyAmbientOrb(0.14f, 0.16f, 32f, 0.2f, false),
+            SkyAmbientOrb(0.84f, 0.21f, 24f, 1.4f, true),
+            SkyAmbientOrb(0.22f, 0.48f, 18f, 2.5f, true),
+            SkyAmbientOrb(0.88f, 0.55f, 28f, 3.6f, false),
+            SkyAmbientOrb(0.12f, 0.76f, 22f, 4.7f, false),
+            SkyAmbientOrb(0.76f, 0.80f, 30f, 5.4f, true)
+        )
     }
 
     fun openSocialLink(spec: WelcomeSocialButtonSpec) {
@@ -162,31 +248,135 @@ fun WelcomeCoverScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Decorative splash background image
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { canvasSize = it }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var lastSpawnMs = 0L
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull()
+                        if (change != null && change.pressed) {
+                            touchTarget = change.position
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - lastSpawnMs > 95L) {
+                                lastSpawnMs = now
+                                ripples.add(
+                                    SkyTouchRipple(
+                                        center = change.position,
+                                        startMs = now,
+                                        maxRadiusPx = (size.width.coerceAtLeast(size.height) * 0.34f).coerceAtLeast(180f)
+                                    )
+                                )
+                                if (ripples.size > 10) {
+                                    ripples.removeAt(0)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    ) {
+        // Light sky-blue academic illustration artwork
         AsyncImage(
-            model = R.drawable.img_welcome_bg_1798361404648,
-            contentDescription = "خلفية الواجهة الرئيسية",
+            model = R.drawable.sky_exam_bg_1798369275050,
+            contentDescription = "خلفية سمائية فاتحة تفاعلية",
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
 
-        // Subtle atmospheric gradient scrim for guaranteed readability
+        // Airy light sky-blue luminous veil for balanced brightness & legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x88071326),
-                            Color(0xAA0A192F),
-                            Color(0xCC06202A)
+                            Color(0x66F0F9FF),
+                            Color(0x55E0F2FE),
+                            Color(0x88BAE6FD)
                         )
                     )
                 )
         )
+
+        // Interactive sky-blue geometric particles, magnetic glow & touch wave ripples
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Soft glowing sky-blue halo following user touch/drag with gentle parallax
+            val haloPos = if (touchTarget != null) smoothTouchOffset else Offset(w * 0.5f, h * 0.32f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0x6638BDF8),
+                        Color(0x287DD3FC),
+                        Color.Transparent
+                    ),
+                    center = haloPos,
+                    radius = w * 0.42f * pulseScale
+                ),
+                center = haloPos,
+                radius = w * 0.42f * pulseScale
+            )
+
+            // Ambient floating academic shapes gently repelled/attracted by finger proximity
+            ambientOrbs.forEach { orb ->
+                val baseX = orb.normX * w + cos((driftPhase + orb.speedPhase).toDouble()).toFloat() * 18.dp.toPx()
+                val baseY = orb.normY * h + sin((driftPhase * 1.2f + orb.speedPhase).toDouble()).toFloat() * 14.dp.toPx()
+                val dx = (haloPos.x - baseX) * 0.08f
+                val dy = (haloPos.y - baseY) * 0.08f
+                val pos = Offset(baseX + dx, baseY + dy)
+                val rad = orb.radiusDp.dp.toPx()
+
+                if (orb.isTriangle) {
+                    val deg = ((driftPhase + orb.speedPhase) * 180f / PI).toFloat()
+                    rotate(degrees = deg, pivot = pos) {
+                        val tri = Path().apply {
+                            moveTo(pos.x, pos.y - rad)
+                            lineTo(pos.x - rad * 0.866f, pos.y + rad * 0.5f)
+                            lineTo(pos.x + rad * 0.866f, pos.y + rad * 0.5f)
+                            close()
+                        }
+                        drawPath(tri, color = Color(0x4DFFFFFF))
+                        drawPath(tri, color = Color(0x700284C7), style = Stroke(width = 1.6.dp.toPx()))
+                    }
+                } else {
+                    drawCircle(color = Color(0x44FFFFFF), radius = rad, center = pos)
+                    drawCircle(
+                        color = Color(0x660EA5E9),
+                        radius = rad,
+                        center = pos,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            }
+
+            // Touch-reactive expanding sky-blue wave ripples
+            val now = if (frameNowMs > 0L) frameNowMs else android.os.SystemClock.uptimeMillis()
+            ripples.forEach { ripple ->
+                val progress = ((now - ripple.startMs).coerceAtLeast(0L) / 950f).coerceIn(0f, 1f)
+                val radius = ripple.maxRadiusPx * progress
+                val alpha = (1f - progress) * 0.62f
+                drawCircle(
+                    color = Color(0xFF0284C7).copy(alpha = alpha),
+                    radius = radius,
+                    center = ripple.center,
+                    style = Stroke(width = (3.2f * (1f - progress) + 0.8f).dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = alpha * 0.85f),
+                    radius = radius * 0.64f,
+                    center = ripple.center,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            }
+        }
 
         Scaffold(
             containerColor = Color.Transparent,
@@ -199,7 +389,7 @@ fun WelcomeCoverScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp, vertical = 16.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -209,21 +399,28 @@ fun WelcomeCoverScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onOpenDeveloperPanel,
-                        modifier = Modifier.testTag("welcome_dev_panel_button")
+                    Surface(
+                        color = Color.White.copy(alpha = 0.72f),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, Color(0xFF7DD3FC)),
+                        shadowElevation = 2.dp
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AdminPanelSettings,
-                            contentDescription = "لوحة تحكم المطور",
-                            tint = Color(0xFFFDE68A),
-                            modifier = Modifier.size(24.dp)
-                        )
+                        IconButton(
+                            onClick = onOpenDeveloperPanel,
+                            modifier = Modifier.testTag("welcome_dev_panel_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = "لوحة تحكم المطور",
+                                tint = Color(0xFF0369A1),
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
 
                     if (availableUpdate != null) {
                         Surface(
-                            color = Color(0xFFF59E0B),
+                            color = Color(0xFF0284C7),
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -238,7 +435,7 @@ fun WelcomeCoverScreen(
                                 Icon(
                                     imageVector = Icons.Default.SystemUpdate,
                                     contentDescription = "تحديث متاح",
-                                    tint = Color(0xFF0F172A),
+                                    tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
@@ -246,72 +443,86 @@ fun WelcomeCoverScreen(
                                     fontFamily = CairoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    color = Color(0xFF0F172A)
+                                    color = Color.White
                                 )
                             }
                         }
                     } else {
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            fontFamily = CairoFontFamily,
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
+                        Surface(
+                            color = Color.White.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFFBAE6FD))
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0369A1),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
 
-                // Centerpiece: Academic Emblem, App Title, and Primary Action Buttons (Enter Questions & Import Word)
+                // Centerpiece: Academic Emblem, Title & Main Actions inside light sky-blue glass panel
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
                         modifier = Modifier
                             .size(92.dp)
                             .clip(CircleShape)
-                            .background(Color(0x33F59E0B))
-                            .border(2.dp, Color(0xFFFBBF24), CircleShape),
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color.White, Color(0xFFE0F2FE))
+                                )
+                            )
+                            .border(2.2.dp, Color(0xFF0EA5E9), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.MenuBook,
                             contentDescription = null,
-                            tint = Color(0xFFFDE68A),
+                            tint = Color(0xFF0284C7),
                             modifier = Modifier.size(46.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
                         text = "طباعة الأسئلة الامتحانية",
                         fontFamily = CairoFontFamily,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
+                        color = Color(0xFF0C4A6E),
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • جداول • علامة مائية • إطارات • إدخال صوتي ذكي",
+                        text = "محرر أوراق امتحانات رسمي بصيغة A4 • وورد • جداول • علامة مائية • إطارات • كيبورد صوتي ذكي",
                         fontFamily = CairoFontFamily,
                         fontSize = 13.sp,
-                        color = Color(0xFFE2E8F0),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0369A1),
                         textAlign = TextAlign.Center,
                         lineHeight = 20.sp
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(26.dp))
 
                     Button(
                         onClick = onEnterEditor,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF59E0B),
-                            contentColor = Color(0xFF0F172A)
+                            containerColor = Color(0xFF0284C7),
+                            contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(16.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
@@ -335,10 +546,10 @@ fun WelcomeCoverScreen(
 
                     OutlinedButton(
                         onClick = onImportWordClick,
-                        border = BorderStroke(1.3.dp, Color.White.copy(alpha = 0.78f)),
+                        border = BorderStroke(1.5.dp, Color(0xFF0284C7)),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0x22FFFFFF),
-                            contentColor = Color.White
+                            containerColor = Color.White.copy(alpha = 0.78f),
+                            contentColor = Color(0xFF0C4A6E)
                         ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -349,6 +560,7 @@ fun WelcomeCoverScreen(
                         Icon(
                             imageVector = Icons.Default.Description,
                             contentDescription = null,
+                            tint = Color(0xFF0284C7),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -361,11 +573,12 @@ fun WelcomeCoverScreen(
                     }
                 }
 
-                // Bottom Section: Developer Credit ("تصميم وتطوير أبو إدوارد") + Social Media Buttons
+                // Bottom Section: Interactive Sky-Blue Frosted Card with Developer Credit & Social Links
                 Surface(
-                    color = Color(0x24FFFFFF),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.1.dp, Color(0x66FBBF24)),
+                    color = Color.White.copy(alpha = 0.80f),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.4.dp, Color(0xFF38BDF8)),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -374,15 +587,23 @@ fun WelcomeCoverScreen(
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = "تصميم وتطوير أبو إدوارد",
-                            fontFamily = CairoFontFamily,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFFDE68A),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("welcome_developer_name")
-                        )
+                        Surface(
+                            color = Color(0xFFE0F2FE),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFF7DD3FC))
+                        ) {
+                            Text(
+                                text = "تصميم وتطوير أستاذ حسين أبو إدوارد",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0C4A6E),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .testTag("welcome_developer_name")
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
