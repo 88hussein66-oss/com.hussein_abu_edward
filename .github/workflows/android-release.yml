@@ -74,7 +74,7 @@ jobs:
         env:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
           APP_VERSION_NAME: ${{ steps.version.outputs.name }}
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --stacktrace --no-configuration-cache
 
       - name: Prepare APK for download
         run: |

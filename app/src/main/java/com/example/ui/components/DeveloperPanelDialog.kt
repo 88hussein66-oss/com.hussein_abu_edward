@@ -94,6 +94,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.repository.DeveloperSettingsState
@@ -159,6 +160,8 @@ private fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NoCredentialException) {
+            // No saved authorized Google credential yet; wait for explicit Sign-In button
         } catch (_: Exception) {
             // Silent check fallback to interactive Sign-In button
         } finally {
@@ -203,6 +206,9 @@ private fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials available on device: ${e.message}", e)
+            onAuthError("لا يوجد حساب Google مضاف أو متاح على هذا الجهاز. أضف حساب Google في إعدادات الجهاز ثم أعد المحاولة.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
