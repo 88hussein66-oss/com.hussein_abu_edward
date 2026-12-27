@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -30,6 +32,7 @@ data class ExamCanvasUiState(
     val wordFocusRequestToken: Int = 0,
     val pendingWordMathFocusOffset: Int? = null,
     val englishDigits: Boolean = false,
+    val geminiKeyboardAssistEnabled: Boolean = true,
     val showBorderOnPdf: Boolean = true,
     val paperZoom: Float = 1.0f,
     val scrollToPageToken: Int = 0,
@@ -80,6 +83,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     private val repository = ExamCanvasRepository(application)
     private val _uiState = MutableStateFlow(ExamCanvasUiState())
     val uiState: StateFlow<ExamCanvasUiState> = _uiState.asStateFlow()
+    private var keyboardGeminiJob: Job? = null
 
     init {
         val loaded = repository.load()
@@ -198,18 +202,41 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val idx = pageIndex.coerceIn(state.document.pages.indices)
         val page = state.document.pages[idx]
         val oldText = page.wordBody
-        var updatedSpans = ExamRichTextFormat.adjustSpansForTextEdit(page.wordSpans, oldText, newText)
 
-        // Apply active typing format to newly typed characters
-        val addedCount = newText.length - oldText.length
+        // Instantly normalize Google Keyboard (Gboard) spoken Arabic numbers, math & punctuation
+        val norm = VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = oldText,
+            newText = newText,
+            newCursorPos = newSelection.start,
+            englishDigits = state.englishDigits
+        )
+        val processedText = norm.text
+        val processedCursor = if (norm.changed) {
+            norm.cursorPos
+        } else {
+            newSelection.start.coerceIn(0, processedText.length)
+        }
+        val processedSelection = if (norm.changed || newSelection.collapsed) {
+            TextRange(processedCursor)
+        } else {
+            TextRange(
+                newSelection.start.coerceIn(0, processedText.length),
+                newSelection.end.coerceIn(0, processedText.length)
+            )
+        }
+
+        var updatedSpans = ExamRichTextFormat.adjustSpansForTextEdit(page.wordSpans, oldText, processedText)
+
+        // Apply active typing format to newly typed/dictated characters
+        val addedCount = processedText.length - oldText.length
         if (addedCount > 0) {
             var prefix = 0
-            val minLen = minOf(oldText.length, newText.length)
-            while (prefix < minLen && oldText[prefix] == newText[prefix]) {
+            val minLen = minOf(oldText.length, processedText.length)
+            while (prefix < minLen && oldText[prefix] == processedText[prefix]) {
                 prefix++
             }
             val insStart = prefix
-            val insEnd = (prefix + addedCount).coerceAtMost(newText.length)
+            val insEnd = (prefix + addedCount).coerceAtMost(processedText.length)
             if (insEnd > insStart && (
                     state.wordTypingBold ||
                         state.wordTypingUnderline ||
@@ -220,7 +247,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             ) {
                 updatedSpans = ExamRichTextFormat.applyStyleToRange(
                     spans = updatedSpans,
-                    textLength = newText.length,
+                    textLength = processedText.length,
                     rangeStart = insStart,
                     rangeEnd = insEnd,
                     setFontSizeSp = state.wordTypingFontSizeSp,
@@ -232,15 +259,175 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        val safeSel = TextRange(
-            newSelection.start.coerceIn(0, newText.length),
-            newSelection.end.coerceIn(0, newText.length)
-        )
-        updatePageAt(idx) { it.copy(wordBody = newText, wordSpans = updatedSpans) }
-        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = safeSel) }
+        updatePageAt(idx) { it.copy(wordBody = processedText, wordSpans = updatedSpans) }
+        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = processedSelection) }
+
+        // Background Gemini AI polish when Gboard voice dictation commits a multi-word phrase
+        if (state.geminiKeyboardAssistEnabled && norm.shouldOfferGeminiPolish) {
+            val phraseStart = norm.phraseStart.coerceIn(0, processedText.length)
+            val phraseEnd = norm.phraseEnd.coerceIn(phraseStart, processedText.length)
+            val chunkSnapshot = processedText.substring(phraseStart, phraseEnd)
+            val targetPageId = page.id
+            val englishDigits = state.englishDigits
+            if (chunkSnapshot.length >= 6) {
+                keyboardGeminiJob?.cancel()
+                keyboardGeminiJob = viewModelScope.launch {
+                    delay(900L)
+                    val polished = try {
+                        withContext(Dispatchers.IO) {
+                            GeminiVoiceCommandService.polishKeyboardDictationChunk(chunkSnapshot, englishDigits)
+                        }
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@launch
+
+                    val latestState = _uiState.value
+                    val livePageIdx = latestState.document.pages.indexOfFirst { it.id == targetPageId }
+                    if (livePageIdx < 0) return@launch
+                    val livePage = latestState.document.pages[livePageIdx]
+                    val liveBody = livePage.wordBody
+                    val endIdx = phraseStart + chunkSnapshot.length
+                    if (endIdx > liveBody.length) return@launch
+                    if (liveBody.substring(phraseStart, endIdx) != chunkSnapshot) return@launch
+
+                    val refinedBody = liveBody.substring(0, phraseStart) + polished + liveBody.substring(endIdx)
+                    val adjustedSpans = ExamRichTextFormat.adjustSpansForTextEdit(livePage.wordSpans, liveBody, refinedBody)
+                    val delta = polished.length - chunkSnapshot.length
+                    val currSel = latestState.wordSelection
+                    val nextSel = if (currSel.start >= endIdx) {
+                        TextRange((currSel.start + delta).coerceIn(0, refinedBody.length))
+                    } else if (currSel.start >= phraseStart) {
+                        TextRange((phraseStart + polished.length).coerceIn(0, refinedBody.length))
+                    } else {
+                        currSel
+                    }
+                    updatePageAt(livePageIdx) { it.copy(wordBody = refinedBody, wordSpans = adjustedSpans) }
+                    _uiState.update { st ->
+                        if (st.currentPageIndex == livePageIdx) st.copy(wordSelection = nextSel) else st
+                    }
+                }
+            }
+        }
     }
+
     fun onWordBodyEdited(newText: String, newSelection: TextRange) {
         onWordBodyEditedOnPage(_uiState.value.currentPageIndex, newText, newSelection)
+    }
+
+    fun handlePageWordOverflow(
+        pageIndex: Int,
+        keepText: String,
+        overflowText: String,
+        cursorInOverflow: Int
+    ) {
+        val state = _uiState.value
+        if (pageIndex !in state.document.pages.indices) return
+        val page = state.document.pages[pageIndex]
+        val fullText = page.wordBody
+        if (keepText.isEmpty() || keepText.length >= fullText.length) return
+
+        keyboardGeminiJob?.cancel()
+
+        // Partition spans between the kept portion and the overflowed portion
+        val overflowStartInFull = fullText.indexOf(overflowText, startIndex = keepText.length)
+            .let { if (it >= 0) it else keepText.length }
+
+        val keepSpans = ExamRichTextFormat.normalizeSpans(
+            page.wordSpans.mapNotNull { sp ->
+                val s = sp.start.coerceIn(0, keepText.length)
+                val e = sp.end.coerceIn(0, keepText.length)
+                if (e > s) sp.copy(start = s, end = e) else null
+            }
+        )
+        val overflowSpansRaw = ExamRichTextFormat.normalizeSpans(
+            page.wordSpans.mapNotNull { sp ->
+                val s = (sp.start - overflowStartInFull).coerceIn(0, overflowText.length)
+                val e = (sp.end - overflowStartInFull).coerceIn(0, overflowText.length)
+                if (e > s) sp.copy(start = s, end = e) else null
+            }
+        )
+
+        val newPages = state.document.pages.toMutableList()
+        newPages[pageIndex] = page.copy(wordBody = keepText, wordSpans = keepSpans)
+
+        val nextIdx = pageIndex + 1
+        val isCreatingNewPageBelow = nextIdx >= newPages.size
+        val nextCursorTarget: Int
+        if (!isCreatingNewPageBelow) {
+            val existingNext = newPages[nextIdx]
+            val mergedNextBody = if (existingNext.wordBody.isBlank()) {
+                overflowText
+            } else {
+                "$overflowText\n${existingNext.wordBody}"
+            }
+            val existingShift = if (existingNext.wordBody.isBlank()) 0 else overflowText.length + 1
+            val shiftedExistingSpans = existingNext.wordSpans.map { sp ->
+                sp.copy(
+                    start = (sp.start + existingShift).coerceIn(0, mergedNextBody.length),
+                    end = (sp.end + existingShift).coerceIn(0, mergedNextBody.length)
+                )
+            }
+            newPages[nextIdx] = existingNext.copy(
+                wordBody = mergedNextBody,
+                wordSpans = ExamRichTextFormat.normalizeSpans(overflowSpansRaw + shiftedExistingSpans)
+            )
+            nextCursorTarget = if (cursorInOverflow >= 0) {
+                cursorInOverflow.coerceIn(0, mergedNextBody.length)
+            } else {
+                0
+            }
+        } else {
+            val newPageBelow = ExamPage(
+                items = emptyList(),
+                wordBody = overflowText,
+                wordSpans = overflowSpansRaw,
+                wordFontSizeSp = page.wordFontSizeSp,
+                wordBold = page.wordBold,
+                wordUnderline = page.wordUnderline,
+                wordLineSpacing = page.wordLineSpacing,
+                wordLetterSpacingSp = page.wordLetterSpacingSp
+            )
+            newPages.add(newPageBelow)
+            nextCursorTarget = if (cursorInOverflow >= 0) {
+                cursorInOverflow.coerceIn(0, overflowText.length)
+            } else {
+                overflowText.length
+            }
+        }
+
+        persistActive(state.document.copy(pages = newPages))
+        if (cursorInOverflow >= 0 || isCreatingNewPageBelow) {
+            _uiState.update { st ->
+                st.copy(
+                    currentPageIndex = nextIdx,
+                    selectedItemId = null,
+                    wordPageFocused = true,
+                    wordSelection = TextRange(nextCursorTarget),
+                    wordFocusRequestToken = st.wordFocusRequestToken + 1,
+                    scrollToPageTarget = nextIdx,
+                    scrollToPageToken = st.scrollToPageToken + 1,
+                    statusMessage = if (isCreatingNewPageBelow) {
+                        "تم فتح الصفحة (${nextIdx + 1}) أسفل الصفحة تلقائياً لإكمال الكتابة"
+                    } else {
+                        st.statusMessage
+                    }
+                )
+            }
+        }
+    }
+
+    fun toggleGeminiKeyboardAssist() {
+        _uiState.update { st ->
+            val next = !st.geminiKeyboardAssistEnabled
+            st.copy(
+                geminiKeyboardAssistEnabled = next,
+                statusMessage = if (next) {
+                    "تم تفعيل دعم Gemini مع الإدخال الصوتي لكيبورد Google"
+                } else {
+                    "تم إيقاف التحسين التلقائي بـ Gemini (يعمل التحويل الفوري دون إنترنت)"
+                }
+            )
+        }
     }
 
     fun insertTextIntoWordBody(textToInsert: String) {

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Print
@@ -111,6 +110,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.TableChart
@@ -135,7 +135,6 @@ private sealed class ActiveCanvasDialog {
     data object TextSpacing : ActiveCanvasDialog()
     data object PageBorders : ActiveCanvasDialog()
     data object Watermark : ActiveCanvasDialog()
-    data object SmartVoice : ActiveCanvasDialog()
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
     data object About : ActiveCanvasDialog()
@@ -351,16 +350,6 @@ fun ExamCanvasScreen(
                 initialLineSpacing = selText?.lineSpacingMultiplier ?: state.currentPage.wordLineSpacing,
                 initialLetterSpacing = selText?.letterSpacingSp ?: state.currentPage.wordLetterSpacingSp,
                 onApply = { lSp, cSp -> viewModel.updateSpacing(lSp, cSp) },
-                onDismiss = { activeDialog = null }
-            )
-        }
-
-        ActiveCanvasDialog.SmartVoice -> {
-            SmartVoiceDialog(
-                englishDigits = state.englishDigits,
-                textOnlyMode = false,
-                onExecuteCommand = { cmd -> viewModel.executeVoiceCommand(cmd) },
-                onInsertRawText = { spoken -> viewModel.insertTextIntoWordBody(spoken) },
                 onDismiss = { activeDialog = null }
             )
         }
@@ -849,12 +838,6 @@ fun ExamCanvasScreen(
                         }
                     )
                     CanvasToolButton(
-                        Icons.Default.Mic,
-                        "صوت ذكي",
-                        "tool_voice",
-                        { activeDialog = ActiveCanvasDialog.SmartVoice }
-                    )
-                    CanvasToolButton(
                         Icons.Default.ChangeHistory,
                         "زاوية",
                         "tool_angle",
@@ -1108,6 +1091,36 @@ fun ExamCanvasScreen(
                             label = { Text("${idx + 1}", fontSize = 11.5.sp) }
                         )
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    FilterChip(
+                        selected = state.geminiKeyboardAssistEnabled,
+                        onClick = { viewModel.toggleGeminiKeyboardAssist() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "دعم Gemini مع الكيبورد",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (state.geminiKeyboardAssistEnabled) "Gemini كيبورد" else "محلي",
+                                fontSize = 11.sp
+                            )
+                        },
+                        modifier = Modifier.testTag("gemini_keyboard_toggle")
+                    )
+                    FilterChip(
+                        selected = state.englishDigits,
+                        onClick = { viewModel.toggleEnglishDigits() },
+                        label = {
+                            Text(
+                                text = if (state.englishDigits) "أرقام: 123" else "أرقام: ١٢٣",
+                                fontSize = 11.sp
+                            )
+                        },
+                        modifier = Modifier.testTag("digits_style_toggle")
+                    )
                 }
             }
 
@@ -1240,6 +1253,7 @@ fun ExamCanvasScreen(
                                         isFirstPage = isFirstPage,
                                         isLastPage = isLastPage,
                                         isFocused = isActivePage && state.wordPageFocused,
+                                        activeSelection = if (isActivePage) state.wordSelection else null,
                                         focusRequestToken = if (isActivePage) state.wordFocusRequestToken else 0,
                                         pendingMathFocusOffset = if (isActivePage) state.pendingWordMathFocusOffset else null,
                                         onClearPendingMathFocus = { viewModel.clearPendingWordMathFocus() },
@@ -1251,7 +1265,10 @@ fun ExamCanvasScreen(
                                             }
                                         },
                                         onSelectionChange = { sel -> viewModel.updateWordSelectionOnPage(pageIndex, sel) },
-                                        onBodyTextChange = { text, sel -> viewModel.onWordBodyEditedOnPage(pageIndex, text, sel) }
+                                        onBodyTextChange = { text, sel -> viewModel.onWordBodyEditedOnPage(pageIndex, text, sel) },
+                                        onPageOverflow = { keepText, overflowText, cursorInOverflow ->
+                                            viewModel.handlePageWordOverflow(pageIndex, keepText, overflowText, cursorInOverflow)
+                                        }
                                     )
 
                                     // Foreground floating items on top of Word body (zIndex >= 0)

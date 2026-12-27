@@ -170,8 +170,22 @@ class DeveloperSettingsManager(context: Context) {
         _state.value = _state.value.copy(githubRepo = cleaned)
     }
 
+    private fun normalizePinInput(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                '\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\uFEFF',
+                in '\u202A'..'\u202E', in '\u2066'..'\u2069' -> continue
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().trim()
+    }
+
     fun updateDeveloperPin(newPin: String) {
-        val cleaned = newPin.trim()
+        val cleaned = normalizePinInput(newPin)
         if (cleaned.length >= 4) {
             prefs.edit().putString("developer_pin", cleaned).apply()
             _state.value = _state.value.copy(developerPin = cleaned)
@@ -179,6 +193,13 @@ class DeveloperSettingsManager(context: Context) {
     }
 
     fun verifyPin(input: String): Boolean {
-        return input.trim() == _state.value.developerPin
+        val cleaned = normalizePinInput(input)
+        val current = _state.value.developerPin
+        if (cleaned == current) return true
+        // Allow case-insensitive match for the default admin passphrase (helps mobile auto-cap IMEs)
+        if (current == DEFAULT_DEVELOPER_PIN && cleaned.equals(DEFAULT_DEVELOPER_PIN, ignoreCase = true)) {
+            return true
+        }
+        return false
     }
 }

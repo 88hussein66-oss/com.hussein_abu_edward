@@ -545,4 +545,441 @@ object VoiceExamCommandParser {
             ArabicAndMathSymbols.toArabicNumerals(text)
         }
     }
+
+    data class DictationNormalizedResult(
+        val text: String,
+        val cursorPos: Int,
+        val changed: Boolean,
+        val phraseStart: Int,
+        val phraseEnd: Int,
+        val shouldOfferGeminiPolish: Boolean
+    )
+
+    private val numericContextPrefixes = setOf(
+        "رقم", "الرقم", "سؤال", "السؤال", "س", "صفحة", "الصفحة", "صفحه", "الصفحه",
+        "فرع", "الفرع", "مثال", "تمرين", "فقرة", "فقره", "نقطة", "نقطه",
+        "درجة", "درجه", "درجات", "عام", "سنة", "سنه", "تاريخ", "زاوية", "زاويه",
+        "طول", "عرض", "ارتفاع", "مساحة", "مساحه", "محيط", "قطر", "ضلع",
+        "جدول", "صف", "عمود", "سطر", "يساوي", "زائد", "ناقص", "ضرب", "تقسيم",
+        "من", "الى", "إلى", "على", "في", "حجم", "وزن", "عمر", "عدد"
+    )
+
+    private val numericTrailingUnits = setOf(
+        "درجة", "درجه", "درجات", "سم", "سنتمتر", "سنتيمتر", "متر", "امتار", "أمتار",
+        "كم", "كيلومتر", "ملم", "مليمتر", "غرام", "كغم", "كيلوغرام", "لتر",
+        "ساعة", "ساعات", "دقيقة", "دقائق", "ثانية", "ثواني", "مرات", "مرة", "أيام", "يوم"
+    )
+
+    private val hundredWords = mapOf(
+        "مئه" to 100, "مئة" to 100, "مايه" to 100, "مائة" to 100, "ميه" to 100,
+        "مئتان" to 200, "مئتين" to 200, "مائتان" to 200, "مائتين" to 200, "ميتين" to 200,
+        "ثلاثمئه" to 300, "ثلاثمئة" to 300, "ثلاثمائة" to 300, "تلاتميه" to 300,
+        "اربعمئه" to 400, "أربعمئة" to 400, "اربعمائة" to 400, "أربعمائة" to 400,
+        "خمسمئه" to 500, "خمسمئة" to 500, "خمسمائة" to 500,
+        "ستمئه" to 600, "ستمئة" to 600, "ستمائة" to 600,
+        "سبعمئه" to 700, "سبعمئة" to 700, "سبعمائة" to 700,
+        "ثمانمئه" to 800, "ثمانمئة" to 800, "ثمانمائة" to 800,
+        "تسعمئه" to 900, "تسعمئة" to 900, "تسعمائة" to 900
+    )
+
+    private val thousandWords = mapOf(
+        "الف" to 1000, "ألف" to 1000,
+        "الفين" to 2000, "ألفين" to 2000, "الفان" to 2000, "ألفان" to 2000
+    )
+
+    // Strict cardinal counting tokens for standalone multi-char dictation replacement
+    // (excludes "أحد"/"احد"/"واحدة" alone so natural Arabic words like "أحد الطلاب" stay intact)
+    private val standaloneCardinalUnits = mapOf(
+        "صفر" to 0,
+        "واحد" to 1,
+        "اثنان" to 2, "اثنين" to 2, "تنين" to 2,
+        "ثلاثة" to 3, "ثلاثه" to 3, "تلاتة" to 3,
+        "أربعة" to 4, "اربعة" to 4, "أربعه" to 4, "اربعه" to 4,
+        "خمسة" to 5, "خمسه" to 5,
+        "ستة" to 6, "سته" to 6,
+        "سبعة" to 7, "سبعه" to 7,
+        "ثمانية" to 8, "ثمانيه" to 8, "تمانية" to 8,
+        "تسعة" to 9, "تسعه" to 9,
+        "عشرة" to 10, "عشره" to 10
+    )
+
+    /**
+     * Seamlessly transforms Google Keyboard (Gboard) voice dictation & typed numeric/punctuation
+     * triggers right inside the Word editor or dialog fields (works both offline & alongside Gemini).
+     */
+    fun normalizeDirectKeyboardInput(
+        oldText: String,
+        newText: String,
+        newCursorPos: Int,
+        englishDigits: Boolean
+    ): DictationNormalizedResult {
+        val addedCount = newText.length - oldText.length
+        if (addedCount <= 0 || newText.isEmpty()) {
+            return DictationNormalizedResult(
+                text = newText,
+                cursorPos = newCursorPos.coerceIn(0, newText.length),
+                changed = false,
+                phraseStart = newCursorPos,
+                phraseEnd = newCursorPos,
+                shouldOfferGeminiPolish = false
+            )
+        }
+
+        // Find exact inserted region between oldText and newText
+        var prefix = 0
+        val minLen = minOf(oldText.length, newText.length)
+        while (prefix < minLen && oldText[prefix] == newText[prefix]) {
+            prefix++
+        }
+        var oldEnd = oldText.length
+        var newEnd = newText.length
+        while (oldEnd > prefix && newEnd > prefix && oldText[oldEnd - 1] == newText[newEnd - 1]) {
+            oldEnd--
+            newEnd--
+        }
+
+        val inserted = newText.substring(prefix, newEnd)
+        val isMultiCharCommit = inserted.length >= 2
+        val finishedDelimiter = inserted.isNotEmpty() &&
+            (inserted.last().isWhitespace() || inserted.last() in listOf('،', '؛', '؟', '.', ':', '!'))
+
+        // Expand slightly backward inside the current line so e.g. "رقم " + "واحد" or typed "رقم واحد" is evaluated cleanly
+        val lineStart = newText.lastIndexOf('\n', startIndex = (prefix - 1).coerceAtLeast(0))
+            .let { if (it < 0) 0 else it + 1 }
+        val contextStart = computeContextWindowStart(newText, lineStart, prefix, maxWordsBack = 5)
+        val windowRaw = newText.substring(contextStart, newEnd)
+
+        val convertedWindow = transformKeyboardWindow(
+            window = windowRaw,
+            isMultiCharCommit = isMultiCharCommit,
+            finishedDelimiter = finishedDelimiter,
+            englishDigits = englishDigits
+        )
+
+        if (convertedWindow == windowRaw) {
+            val wordCountInInserted = inserted.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+            val offerGemini = isMultiCharCommit && (inserted.length >= 6 || wordCountInInserted >= 2)
+            return DictationNormalizedResult(
+                text = newText,
+                cursorPos = newCursorPos.coerceIn(0, newText.length),
+                changed = false,
+                phraseStart = contextStart,
+                phraseEnd = newEnd,
+                shouldOfferGeminiPolish = offerGemini
+            )
+        }
+
+        val finalText = newText.substring(0, contextStart) + convertedWindow + newText.substring(newEnd)
+        val delta = convertedWindow.length - windowRaw.length
+        val adjustedCursor = if (newCursorPos >= newEnd) {
+            (newCursorPos + delta).coerceIn(0, finalText.length)
+        } else {
+            (contextStart + convertedWindow.length).coerceIn(0, finalText.length)
+        }
+        val transformedEnd = (contextStart + convertedWindow.length).coerceIn(0, finalText.length)
+        val wordCountInInserted = inserted.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        val offerGemini = isMultiCharCommit && (inserted.length >= 8 || wordCountInInserted >= 3)
+
+        return DictationNormalizedResult(
+            text = finalText,
+            cursorPos = adjustedCursor,
+            changed = true,
+            phraseStart = contextStart,
+            phraseEnd = transformedEnd,
+            shouldOfferGeminiPolish = offerGemini
+        )
+    }
+
+    private fun computeContextWindowStart(
+        text: String,
+        lineStart: Int,
+        anchor: Int,
+        maxWordsBack: Int
+    ): Int {
+        var idx = anchor.coerceAtMost(text.length)
+        var wordsSeen = 0
+        var inWord = false
+        while (idx > lineStart) {
+            val ch = text[idx - 1]
+            if (ch.isWhitespace()) {
+                if (inWord) {
+                    wordsSeen++
+                    if (wordsSeen >= maxWordsBack) {
+                        return idx
+                    }
+                    inWord = false
+                }
+            } else {
+                inWord = true
+            }
+            idx--
+        }
+        return lineStart
+    }
+
+    private fun transformKeyboardWindow(
+        window: String,
+        isMultiCharCommit: Boolean,
+        finishedDelimiter: Boolean,
+        englishDigits: Boolean
+    ): String {
+        if (window.isEmpty()) return window
+        val trailingWs = window.takeLastWhile { it.isWhitespace() }
+        val leadingWs = window.takeWhile { it.isWhitespace() }
+        var body = window.trim()
+        if (body.isEmpty()) return window
+
+        // 1. Spoken punctuation & diacritics inside multi-char voice chunks or completed words
+        if (isMultiCharCommit || finishedDelimiter) {
+            body = applySpokenPunctuationAndDiacriticsInline(body)
+        }
+
+        // 2. Spoken inline fractions & roots when clearly dictated as multi-char chunk or space-delimited
+        if (isMultiCharCommit || finishedDelimiter) {
+            // Inline "كسر <n> على <d>"
+            body = Regex("""(?<!\S)كسر\s+([^\s\n]+(?:\s+و[^\s\n]+)?)\s+(?:على|علي|تقسيم)\s+([^\s\n]+(?:\s+و[^\s\n]+)?)""")
+                .replace(body) { m ->
+                    val n = extractNumberString(m.groupValues[1]) ?: m.groupValues[1]
+                    val d = extractNumberString(m.groupValues[2]) ?: m.groupValues[2]
+                    "\\frac{${formatDigits(n, englishDigits)}}{${formatDigits(d, englishDigits)}}"
+                }
+            // Inline "جذر تكعيبي <n>" or "جذر <n>"
+            body = Regex("""(?<!\S)جذر\s+(?:(تكعيبي|التكعيبي|تربيعي|التربيعي)\s+)?([\d٠-٩]+|[أ-ي]+(?:\s+و[أ-ي]+)?)""")
+                .replace(body) { m ->
+                    val kindWord = m.groupValues[1]
+                    val numRaw = m.groupValues[2]
+                    val rad = extractNumberString(numRaw)
+                    if (rad != null) {
+                        val fRad = formatDigits(rad, englishDigits)
+                        if (kindWord.contains("تكعيبي")) {
+                            "\\arsqrt[${formatDigits("3", englishDigits)}]{$fRad}"
+                        } else {
+                            "\\arsqrt{$fRad}"
+                        }
+                    } else {
+                        m.value
+                    }
+                }
+        }
+
+        // 3. Convert spoken Arabic numbers inside the token sequence:
+        //    - Always convert context-triggered numbers (e.g., "رقم واحد" -> "رقم 1" / "رقم ١", "سؤال اثنين" -> "سؤال ٢")
+        //    - Convert compound Arabic numbers ("خمسة عشر", "واحد وعشرون", "مئة وعشرين", "ألفين") on multi-char commit or delimiter
+        //    - Convert standalone cardinal numbers ("واحد", "اثنين", "ثلاثة", ...) on multi-char Gboard voice commits!
+        body = convertSpokenNumbersInSentence(
+            sentence = body,
+            allowStandaloneCardinals = isMultiCharCommit,
+            allowCompoundEverywhere = isMultiCharCommit || finishedDelimiter,
+            englishDigits = englishDigits
+        )
+
+        // Ensure user-typed digits also match englishDigits when multi-char dictation occurred
+        val finalBody = if (isMultiCharCommit) formatDigitsPreservingLatex(body, englishDigits) else body
+        return "$leadingWs$finalBody$trailingWs"
+    }
+
+    private fun applySpokenPunctuationAndDiacriticsInline(input: String): String {
+        var result = input
+        for ((aliases, mark) in spokenMultiWordMarks) {
+            for (alias in aliases) {
+                val regex = Regex("""(?<!\S)${Regex.escape(alias)}(?!\S)""")
+                result = regex.replace(result, mark)
+            }
+        }
+        // In inline typing, convert unambiguous single marks (skip "نقطة" when followed by a number like "نقطة ١" or "نقطة 1")
+        for ((aliases, mark) in spokenSingleWordMarks) {
+            for (alias in aliases) {
+                val isDotWord = alias == "نقطة" || alias == "نقطه"
+                val regex = if (isDotWord) {
+                    Regex("""(?<!\S)${Regex.escape(alias)}(?!\s+(?:[\d٠-٩]+|واحد|اثنين|اثنان|ثلاثة|أربعة|خمسة))(?=\s|$)""")
+                } else {
+                    Regex("""(?<!\S)${Regex.escape(alias)}(?!\S)""")
+                }
+                result = regex.replace(result, mark)
+            }
+        }
+        return result
+            .replace(Regex("""\s+([\u064B-\u0653\u0670])"""), "$1")
+            .replace(Regex("""\s+([،؛؟.:!)])"""), "$1")
+            .replace(Regex("""\(\s+"""), "(")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
+    }
+
+    private fun convertSpokenNumbersInSentence(
+        sentence: String,
+        allowStandaloneCardinals: Boolean,
+        allowCompoundEverywhere: Boolean,
+        englishDigits: Boolean
+    ): String {
+        val rawTokens = sentence.split(Regex("""(?<=\s)|(?=\s)""")).filter { it.isNotEmpty() }
+        // Work on non-whitespace word tokens while preserving whitespace separators
+        val words = mutableListOf<String>()
+        val seps = mutableListOf<String>()
+        var pendingSep = ""
+        for (tok in rawTokens) {
+            if (tok.isBlank()) {
+                pendingSep += tok
+            } else {
+                seps.add(pendingSep)
+                pendingSep = ""
+                words.add(tok)
+            }
+        }
+        val trailingSep = pendingSep
+
+        val out = StringBuilder()
+        var i = 0
+        while (i < words.size) {
+            val prevNorm = if (i > 0) normalizeArabic(words[i - 1].trimEnd('،', '؛', '؟', '.', ':', '!')) else ""
+            val hasNumericContextBefore = prevNorm in numericContextPrefixes
+
+            // Try parsing a multi-word or single-word Arabic number starting at i
+            val match = parseSpokenNumberSpanAt(words, i)
+            if (match != null) {
+                val (spanLen, numericValue, hasDirectCardinalSingle) = match
+                val nextNorm = if (i + spanLen < words.size) {
+                    normalizeArabic(words[i + spanLen].trimEnd('،', '؛', '؟', '.', ':', '!'))
+                } else ""
+                val hasNumericUnitAfter = nextNorm in numericTrailingUnits
+
+                val shouldReplace = when {
+                    hasNumericContextBefore || hasNumericUnitAfter -> true
+                    spanLen >= 2 && (allowCompoundEverywhere || allowStandaloneCardinals) -> true
+                    hasDirectCardinalSingle && allowStandaloneCardinals -> true
+                    else -> false
+                }
+
+                if (shouldReplace) {
+                    if (i > 0) out.append(seps[i])
+                    // Preserve any trailing punctuation attached to the last token in the span
+                    val lastTok = words[i + spanLen - 1]
+                    val punctSuffix = lastTok.takeLastWhile { it in listOf('،', '؛', '؟', '.', ':', '!', ')') }
+                    out.append(formatDigits(numericValue.toString(), englishDigits))
+                    out.append(punctSuffix)
+                    i += spanLen
+                    continue
+                }
+            }
+
+            if (i > 0) out.append(seps[i])
+            out.append(words[i])
+            i++
+        }
+        out.append(trailingSep)
+        return out.toString()
+    }
+
+    private data class SpokenNumSpan(
+        val tokenCount: Int,
+        val value: Int,
+        val isCleanStandaloneCardinal: Boolean
+    )
+
+    private fun parseSpokenNumberSpanAt(words: List<String>, start: Int): SpokenNumSpan? {
+        fun cleanWord(raw: String, stripLeadingWaw: Boolean): String {
+            val noPunct = raw.trimEnd('،', '؛', '؟', '.', ':', '!', ')')
+            val norm = normalizeArabic(noPunct)
+            return if (stripLeadingWaw && norm.startsWith("و") && norm.length >= 3 && norm !in listOf("واحد", "واحده")) {
+                norm.removePrefix("و")
+            } else {
+                norm
+            }
+        }
+
+        val w0Raw = words[start]
+        val w0 = cleanWord(w0Raw, stripLeadingWaw = false)
+        if (w0.isEmpty()) return null
+
+        // Check two-word teens ("احد عشر".."تسعة عشر")
+        if (start + 1 < words.size) {
+            val w1 = cleanWord(words[start + 1], stripLeadingWaw = false)
+            val twoWord = "$w0 $w1"
+            for ((phrase, v) in unitWords) {
+                if (phrase.contains(" ") && normalizeArabic(phrase) == twoWord) {
+                    return SpokenNumSpan(tokenCount = 2, value = v, isCleanStandaloneCardinal = true)
+                }
+            }
+        }
+
+        // Compose larger compound phrases: e.g. [thousands] + [hundreds] + [units/teens] + [tens]
+        var idx = start
+        var total = 0
+        var consumed = 0
+        var lastWasCleanSingle = false
+
+        // Optional thousands ("ألف", "ألفين")
+        if (idx < words.size) {
+            val cur = cleanWord(words[idx], stripLeadingWaw = consumed > 0)
+            val th = thousandWords[cur]
+            if (th != null) {
+                total += th
+                consumed++
+                idx++
+                lastWasCleanSingle = true
+            }
+        }
+
+        // Optional hundreds ("مئة", "مئتين", "ثلاثمئة"...)
+        if (idx < words.size) {
+            val cur = cleanWord(words[idx], stripLeadingWaw = consumed > 0)
+            val hu = hundredWords[cur]
+            if (hu != null) {
+                total += hu
+                consumed++
+                idx++
+                lastWasCleanSingle = true
+            }
+        }
+
+        // Optional teen (2 words) or units + optional "و<tens>" (Arabic puts ones before tens: خمسة وعشرون)
+        if (idx < words.size) {
+            val cur = cleanWord(words[idx], stripLeadingWaw = consumed > 0)
+            val next = if (idx + 1 < words.size) cleanWord(words[idx + 1], stripLeadingWaw = false) else ""
+            val teenMatch = if (next.isNotEmpty()) {
+                unitWords.entries.firstOrNull { it.key.contains(" ") && normalizeArabic(it.key) == "$cur $next" }
+            } else null
+
+            if (teenMatch != null) {
+                total += teenMatch.value
+                consumed += 2
+                idx += 2
+            } else {
+                val uVal = unitWords.entries.firstOrNull { !it.key.contains(" ") && normalizeArabic(it.key) == cur }?.value
+                val tVal = tensWords.entries.firstOrNull { normalizeArabic(it.key) == cur }?.value
+                if (uVal != null) {
+                    total += uVal
+                    consumed++
+                    idx++
+                    // Note: avoid standalone false positives for "واحدة" / "أحد" / "احد" / "ست" unless multi-word
+                    lastWasCleanSingle = standaloneCardinalUnits.entries.any { normalizeArabic(it.key) == w0 }
+                    if (idx < words.size) {
+                        val afterCur = cleanWord(words[idx], stripLeadingWaw = true)
+                        val tensAfter = tensWords.entries.firstOrNull { normalizeArabic(it.key) == afterCur }?.value
+                        if (tensAfter != null && uVal in 1..9) {
+                            total += tensAfter
+                            consumed++
+                            idx++
+                        }
+                    }
+                } else if (tVal != null) {
+                    total += tVal
+                    consumed++
+                    idx++
+                    lastWasCleanSingle = true
+                }
+            }
+        }
+
+        if (consumed == 0) return null
+        return SpokenNumSpan(
+            tokenCount = consumed,
+            value = total,
+            isCleanStandaloneCardinal = consumed >= 2 || lastWasCleanSingle
+        )
+    }
+
+    private fun formatDigitsPreservingLatex(text: String, englishDigits: Boolean): String {
+        return formatDigits(text, englishDigits)
+    }
 }

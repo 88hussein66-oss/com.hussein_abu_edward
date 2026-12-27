@@ -268,4 +268,53 @@ class ExampleUnitTest {
         assertTrue(wLabeled > wPlain)
         assertTrue(hLabeled > hPlain)
     }
+
+    @Test
+    fun testGoogleKeyboardDirectDictationNumberAndMathConversion() {
+        // User's exact example: "رقم واحد" -> "رقم 1" (English digits) and "رقم ١" (Arabic digits)
+        val resEn = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "رقم واحد",
+            newCursorPos = 8,
+            englishDigits = true
+        )
+        assertEquals("رقم 1", resEn.text)
+        assertEquals(5, resEn.cursorPos)
+
+        val resAr = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "رقم ",
+            newText = "رقم واحد",
+            newCursorPos = 8,
+            englishDigits = false
+        )
+        assertEquals("رقم ١", resAr.text)
+        assertEquals(5, resAr.cursorPos)
+
+        // Standalone Gboard multi-char dictation commit of a spoken number
+        val standaloneNum = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "واحد",
+            newCursorPos = 4,
+            englishDigits = true
+        )
+        assertEquals("1", standaloneNum.text)
+
+        // Compound numbers + spoken punctuation + diacritics in one Gboard commit
+        val compound = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "سؤال ثلاثة وعشرون فاصلة العلم ضمة نور علامة استفهام",
+            newCursorPos = 51,
+            englishDigits = false
+        )
+        assertEquals("سؤال ٢٣، العلم\u064F نور؟", compound.text)
+
+        // Spoken fraction and root in Gboard dictation
+        val mathFrac = com.example.canvas.VoiceExamCommandParser.normalizeDirectKeyboardInput(
+            oldText = "",
+            newText = "احسب كسر ثلاثة على خمسة",
+            newCursorPos = 23,
+            englishDigits = false
+        )
+        assertEquals("احسب \\frac{٣}{٥}", mathFrac.text)
+    }
 }

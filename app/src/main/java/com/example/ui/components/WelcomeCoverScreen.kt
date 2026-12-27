@@ -157,7 +157,7 @@ fun WelcomeCoverScreen(
             }
         } else {
             scope.launch {
-                snackbarHostState.showSnackbar("أضف رابط ${spec.labelAr} من لوحة تحكم المطور (أسفل الشاشة)")
+                snackbarHostState.showSnackbar("أضف رابط ${spec.labelAr} من لوحة تحكم المطور (أعلى الشاشة)")
             }
         }
     }

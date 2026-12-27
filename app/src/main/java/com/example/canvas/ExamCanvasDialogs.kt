@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -89,29 +88,6 @@ fun TextEditorDialog(
     var letterSpacing by remember(initialLetterSpacing) { mutableFloatStateOf(initialLetterSpacing.coerceIn(-1.5f, 6f)) }
     var rotationDeg by remember(initialRotationDeg) { mutableFloatStateOf(initialRotationDeg) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showVoiceDictation by remember { mutableStateOf(false) }
-
-    if (showVoiceDictation) {
-        SmartVoiceDialog(
-            englishDigits = englishDigits,
-            textOnlyMode = true,
-            onExecuteCommand = { },
-            onInsertRawText = { spoken ->
-                val clean = VoiceExamCommandParser.applySpokenPunctuationAndDiacritics(spoken)
-                if (clean.isNotEmpty()) {
-                    val first = clean.first()
-                    val attachDirectly = VoiceExamCommandParser.isCombiningDiacritic(first) ||
-                        VoiceExamCommandParser.isTrailingPunctuation(first)
-                    text = when {
-                        text.isBlank() -> clean
-                        attachDirectly -> "${text.trimEnd()}$clean"
-                        else -> "$text $clean"
-                    }
-                }
-            },
-            onDismiss = { showVoiceDictation = false }
-        )
-    }
 
     val symbolTabs = remember {
         listOf(
@@ -124,23 +100,7 @@ fun TextEditorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(if (isNew) "إضافة نص" else "تعديل النص", fontWeight = FontWeight.Bold)
-                IconButton(
-                    onClick = { showVoiceDictation = true },
-                    modifier = Modifier.testTag("text_editor_voice_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "إملاء صوتي داخل النص",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            Text(if (isNew) "إضافة نص" else "تعديل النص", fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
@@ -149,13 +109,21 @@ fun TextEditorDialog(
             ) {
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = { next ->
+                        val norm = VoiceExamCommandParser.normalizeDirectKeyboardInput(
+                            oldText = text,
+                            newText = next,
+                            newCursorPos = next.length,
+                            englishDigits = englishDigits
+                        )
+                        text = norm.text
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("text_editor_input"),
                     minLines = 3,
                     maxLines = 7,
-                    label = { Text("اكتب السؤال أو النص هنا") },
+                    label = { Text("اكتب أو أملِ بصوتك من كيبورد Google") },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = CairoFontFamily,
                         textDirection = if (ExamCanvasDefaults.hasArabic(text)) TextDirection.Rtl else TextDirection.Ltr

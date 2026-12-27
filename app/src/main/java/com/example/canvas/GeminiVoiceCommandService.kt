@@ -284,6 +284,29 @@ object GeminiVoiceCommandService {
         textOnlyMode = true
     )
 
+    /**
+     * Lightweight Gemini assistant called after Google Keyboard (Gboard) dictation commits
+     * a spoken phrase. Safely returns null if offline or unchanged so it never blocks typing.
+     */
+    suspend fun polishKeyboardDictationChunk(
+        phrase: String,
+        englishDigits: Boolean
+    ): String? {
+        val clean = phrase.trim()
+        if (clean.length < 4) return null
+        return when (val result = polishArabicText(clean, englishDigits)) {
+            is GeminiVoiceResult.Success -> {
+                val polished = result.formattedText.trim()
+                if (polished.isNotEmpty() && polished != clean) {
+                    formatDigits(polished, englishDigits)
+                } else {
+                    null
+                }
+            }
+            is GeminiVoiceResult.Error -> null
+        }
+    }
+
     private fun jsonStringOptString(rawJson: String, key: String): String {
         return try {
             JSONObject(rawJson).optString(key, "").trim()

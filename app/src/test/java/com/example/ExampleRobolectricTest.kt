@@ -45,6 +45,8 @@ class ExampleRobolectricTest {
         prefs.edit().putString("developer_pin", "2026").apply()
         val migratedManager = DeveloperSettingsManager(context)
         assertTrue(migratedManager.verifyPin("Abu_Edward1986"))
+        assertTrue(migratedManager.verifyPin("abu_edward1986"))
+        assertTrue(migratedManager.verifyPin(" Abu_Edward١٩٨٦\u200F "))
         assertFalse(migratedManager.verifyPin("2026"))
 
         // Developer adds and enables Telegram and custom website
@@ -440,5 +442,24 @@ class ExampleRobolectricTest {
         )
         assertTrue(imported.document?.pages?.firstOrNull()?.wordBody?.contains("اسئلة مستوردة من وورد") == true)
         assertEquals(1, imported.document?.pages?.firstOrNull()?.items?.size)
+    }
+
+    @Test
+    fun `test automatic below-page overflow opens Page 2 below Page 1`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.canvas.ExamCanvasViewModel(app)
+        vm.onWordBodyEditedOnPage(0, "السؤال الأول\nالسطر الثاني الزائد", androidx.compose.ui.text.TextRange(32))
+        vm.handlePageWordOverflow(
+            pageIndex = 0,
+            keepText = "السؤال الأول",
+            overflowText = "السطر الثاني الزائد",
+            cursorInOverflow = 19
+        )
+        val st = vm.uiState.value
+        assertEquals(2, st.document.pages.size)
+        assertEquals(1, st.currentPageIndex)
+        assertEquals(1, st.scrollToPageTarget)
+        assertEquals("السؤال الأول", st.document.pages[0].wordBody)
+        assertEquals("السطر الثاني الزائد", st.document.pages[1].wordBody)
     }
 }

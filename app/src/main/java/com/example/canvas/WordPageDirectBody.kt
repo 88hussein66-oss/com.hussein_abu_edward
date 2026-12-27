@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,12 +23,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
@@ -43,8 +46,9 @@ import com.example.util.MathExpressionEngine
 
 /**
  * Direct Word-like editable paper body inside an A4 sheet.
- * Works cleanly inside a vertically stacked multi-page Word-style document scroll
- * without conflicting nested scroll containers.
+ * - Integrates seamlessly with Google Keyboard (Gboard) mic dictation + Gemini refinement.
+ * - Detects when typed content reaches the bottom margin and automatically overflows onto a
+ *   new page created directly below the current sheet.
  */
 @Composable
 fun WordPageDirectBody(
@@ -55,12 +59,14 @@ fun WordPageDirectBody(
     isFirstPage: Boolean,
     isLastPage: Boolean,
     isFocused: Boolean,
+    activeSelection: TextRange?,
     focusRequestToken: Int,
     pendingMathFocusOffset: Int?,
     onClearPendingMathFocus: () -> Unit,
     onFocusChange: (Boolean) -> Unit,
     onSelectionChange: (TextRange) -> Unit,
-    onBodyTextChange: (newText: String, newSelection: TextRange) -> Unit
+    onBodyTextChange: (newText: String, newSelection: TextRange) -> Unit,
+    onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -84,6 +90,10 @@ fun WordPageDirectBody(
     val bottomPadDp = ((OfficialHeaderMetrics.A4_H - bottomPt) * scale).coerceAtLeast(8f).dp
     val sideDp = (sidePt * scale).dp
 
+    val availableBodyHeightPx = with(density) {
+        (paperHeightPx - topDp.toPx() - bottomPadDp.toPx()).coerceAtLeast(36f)
+    }
+
     val scaledFontSp = (page.wordFontSizeSp.coerceIn(1f, 72f) * scale).coerceAtLeast(1f)
     val scaledLineHeightSp = (scaledFontSp * page.wordLineSpacing.coerceIn(0.85f, 3.0f))
         .coerceAtLeast(scaledFontSp + 1f)
@@ -105,13 +115,18 @@ fun WordPageDirectBody(
     )
 
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(focusRequestToken) {
+    LaunchedEffect(focusRequestToken, isFocused) {
         if (focusRequestToken > 0 && isFocused) {
             try {
                 focusRequester.requestFocus()
             } catch (_: Exception) {
             }
         }
+    }
+
+    var lastOverflowDispatchedFor by remember(page.id) { mutableStateOf<String?>(null) }
+    if (lastOverflowDispatchedFor != null && lastOverflowDispatchedFor != page.wordBody) {
+        lastOverflowDispatchedFor = null
     }
 
     Box(
@@ -128,25 +143,53 @@ fun WordPageDirectBody(
         CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (MathExpressionEngine.containsMathMarkup(page.wordBody)) {
-                    WordRichTextEditor(
-                        text = page.wordBody,
-                        isActive = isFocused,
-                        textStyle = baseTextStyle,
-                        placeholder = "اكتب الأسئلة مباشرة هنا كما في Word — أو أدرج كسراً أو جذراً في السطر",
-                        pendingFocusOffset = pendingMathFocusOffset,
-                        onClearPendingFocus = onClearPendingMathFocus,
-                        onActivate = { onFocusChange(true) },
-                        onCursorChange = { cursor ->
-                            onSelectionChange(TextRange(cursor.coerceIn(0, page.wordBody.length)))
-                        },
-                        onTextChange = { updated ->
-                            onBodyTextChange(updated, TextRange(updated.length))
-                        },
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .testTag("word_direct_body_math")
-                    )
+                            .clipToBounds()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { measured ->
+                                    val body = page.wordBody
+                                    if (measured.height > availableBodyHeightPx &&
+                                        lastOverflowDispatchedFor != body &&
+                                        body.contains('\n')
+                                    ) {
+                                        val splitIdx = body.lastIndexOf('\n')
+                                        if (splitIdx > 0 && splitIdx < body.length - 1) {
+                                            val keep = body.substring(0, splitIdx).trimEnd('\n')
+                                            val overflow = body.substring(splitIdx + 1)
+                                            if (keep.isNotEmpty() && keep.length < body.length) {
+                                                lastOverflowDispatchedFor = body
+                                                onPageOverflow(keep, overflow, overflow.length)
+                                            }
+                                        }
+                                    }
+                                }
+                        ) {
+                            WordRichTextEditor(
+                                text = page.wordBody,
+                                isActive = isFocused,
+                                textStyle = baseTextStyle,
+                                placeholder = "اكتب الأسئلة مباشرة هنا كما في Word — أو أدرج كسراً أو جذراً في السطر",
+                                pendingFocusOffset = pendingMathFocusOffset,
+                                onClearPendingFocus = onClearPendingMathFocus,
+                                onActivate = { onFocusChange(true) },
+                                onCursorChange = { cursor ->
+                                    onSelectionChange(TextRange(cursor.coerceIn(0, page.wordBody.length)))
+                                },
+                                onTextChange = { updated ->
+                                    onBodyTextChange(updated, TextRange(updated.length))
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("word_direct_body_math")
+                            )
+                        }
+                    }
                 } else {
                     var tfv by remember(page.id) {
                         mutableStateOf(
@@ -157,11 +200,18 @@ fun WordPageDirectBody(
                         )
                     }
                     if (tfv.text != page.wordBody) {
-                        val clamped = tfv.selection.start.coerceIn(0, page.wordBody.length)
-                        val clampedEnd = tfv.selection.end.coerceIn(0, page.wordBody.length)
+                        val syncedSel = activeSelection?.let {
+                            TextRange(
+                                it.start.coerceIn(0, page.wordBody.length),
+                                it.end.coerceIn(0, page.wordBody.length)
+                            )
+                        } ?: TextRange(
+                            tfv.selection.start.coerceIn(0, page.wordBody.length),
+                            tfv.selection.end.coerceIn(0, page.wordBody.length)
+                        )
                         tfv = TextFieldValue(
                             text = page.wordBody,
-                            selection = TextRange(clamped, clampedEnd)
+                            selection = syncedSel
                         )
                     }
 
@@ -200,9 +250,46 @@ fun WordPageDirectBody(
                                 onBodyTextChange(next.text, next.selection)
                             }
                         },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         textStyle = baseTextStyle,
                         visualTransformation = richTransformation,
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        onTextLayout = { layout ->
+                            val body = tfv.text
+                            if (body.length >= 2 &&
+                                layout.lineCount > 1 &&
+                                lastOverflowDispatchedFor != body
+                            ) {
+                                val totalHeight = layout.getLineBottom(layout.lineCount - 1)
+                                if (totalHeight > availableBodyHeightPx - 2f) {
+                                    var lastFittingLine = 0
+                                    for (line in 0 until layout.lineCount) {
+                                        if (layout.getLineBottom(line) <= availableBodyHeightPx - 2f) {
+                                            lastFittingLine = line
+                                        } else {
+                                            break
+                                        }
+                                    }
+                                    val splitOffset = layout.getLineEnd(lastFittingLine)
+                                        .coerceIn(1, (body.length - 1).coerceAtLeast(1))
+                                    val keepText = body.substring(0, splitOffset).trimEnd('\n')
+                                    val overflowRaw = body.substring(splitOffset)
+                                    val leadingNewlines = overflowRaw.indexOfFirst { it != '\n' }
+                                        .let { if (it < 0) overflowRaw.length else it }
+                                    val overflowText = overflowRaw.substring(leadingNewlines)
+                                    if (keepText.isNotEmpty() && keepText.length < body.length) {
+                                        val cursorPos = tfv.selection.start
+                                        val cursorInOverflow = if (cursorPos >= splitOffset) {
+                                            (cursorPos - splitOffset - leadingNewlines).coerceAtLeast(0)
+                                        } else {
+                                            -1
+                                        }
+                                        lastOverflowDispatchedFor = body
+                                        onPageOverflow(keepText, overflowText, cursorInOverflow)
+                                    }
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -220,7 +307,7 @@ fun WordPageDirectBody(
                             if (tfv.text.isEmpty()) {
                                 Text(
                                     text = if (isFirstPage) {
-                                        "اكتب مباشرة هنا كما في Word — واضغط على الأدوات لإدراج كسر، جذر، جدول، علامة مائية، إطار، أو شكل هندسي..."
+                                        "اكتب أو استخدم مايك كيبورد Google مباشرة هنا — عند امتلاء الصفحة تُفتح التالية أسفلها تلقائياً"
                                     } else {
                                         "تكملة الصفحة ${if (isLastPage) "الأخيرة" else ""} — اكتب مباشرة هنا..."
                                     },
