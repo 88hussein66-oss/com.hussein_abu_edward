@@ -56,7 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -244,17 +248,58 @@ fun TextEditorDialog(
 fun FractionEditorDialog(
     initialNumerator: String,
     initialDenominator: String,
-    onInsert: (numerator: String, denominator: String) -> Unit,
+    initialGapPt: Float = -1.5f,
+    isEditingExisting: Boolean = false,
+    onInsert: (numerator: String, denominator: String, gapPt: Float, asFloating: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var num by remember(initialNumerator) { mutableStateOf(initialNumerator) }
     var den by remember(initialDenominator) { mutableStateOf(initialDenominator) }
+    var gapPt by remember(initialGapPt) { mutableFloatStateOf(initialGapPt.coerceIn(-6f, 14f)) }
+    var asFloating by remember(isEditingExisting) { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إدراج كسر", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (isEditingExisting) "تعديل الكسر" else "إدراج كسر",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Live visual fraction preview
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF8FAFC), RoundedCornerShape(10.dp))
+                        .border(0.8.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val previewStyle = TextStyle(
+                        fontFamily = CairoFontFamily,
+                        fontSize = 24.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A),
+                        textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    )
+                    val barW = ((maxOf(num.length, den.length, 1)) * 14 + 16).dp
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(gapPt.dp)
+                    ) {
+                        Text(num.ifBlank { " " }, style = previewStyle)
+                        HorizontalDivider(modifier = Modifier.width(barW), thickness = 1.8.dp, color = Color(0xFF0F172A))
+                        Text(den.ifBlank { " " }, style = previewStyle)
+                    }
+                }
+
                 OutlinedTextField(
                     value = num,
                     onValueChange = { num = it },
@@ -269,10 +314,53 @@ fun FractionEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Text(
+                    text = "تقارب البسط والمقام: ${"%.1f".format(gapPt)}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(-4f to "ملتصق", -1.5f to "متقارب", 1.5f to "عادي", 5f to "واسع").forEach { (preset, label) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(gapPt - preset) < 0.8f,
+                            onClick = { gapPt = preset },
+                            label = { Text(label, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+                Slider(
+                    value = gapPt,
+                    onValueChange = { gapPt = it },
+                    valueRange = -5f..12f
+                )
+
+                if (!isEditingExisting) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = asFloating,
+                            onClick = { asFloating = true },
+                            label = { Text("كسر حر (قابل للنقل والتعديل)", fontSize = 11.5.sp) }
+                        )
+                        FilterChip(
+                            selected = !asFloating,
+                            onClick = { asFloating = false },
+                            label = { Text("داخل السطر", fontSize = 11.5.sp) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onInsert(num, den) }) { Text("إدراج") }
+            Button(onClick = { onInsert(num, den, gapPt, asFloating) }) {
+                Text(if (isEditingExisting) "حفظ" else "إدراج")
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }
@@ -1347,14 +1435,39 @@ fun TextSpacingDialog(
         title = { Text("تباعد الأسطر وتقارب النصوص", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Live 2-line preview so teacher sees line & letter spacing change immediately
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
+                        .border(0.8.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "السؤال الأول: أجب عن ما يأتي\nالسطر الثاني لمعاينة تباعد الأسطر",
+                        style = TextStyle(
+                            fontFamily = CairoFontFamily,
+                            fontSize = 14.sp,
+                            lineHeight = (14f * lineSpacing).coerceAtLeast(12f).sp,
+                            letterSpacing = letterSpacing.sp,
+                            color = Color(0xFF0F172A),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.None
+                            )
+                        )
+                    )
+                }
+
                 Text("تباعد الأسطر: ${"%.2f".format(lineSpacing)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(1.0f, 1.15f, 1.35f, 1.5f, 2.0f).forEach { preset ->
+                    listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f).forEach { preset ->
                         FilterChip(
-                            selected = kotlin.math.abs(lineSpacing - preset) < 0.04f,
+                            selected = kotlin.math.abs(lineSpacing - preset) < 0.05f,
                             onClick = { lineSpacing = preset },
                             label = { Text("$preset", fontSize = 12.sp) }
                         )
@@ -1363,7 +1476,7 @@ fun TextSpacingDialog(
                 Slider(
                     value = lineSpacing,
                     onValueChange = { lineSpacing = it },
-                    valueRange = 0.85f..2.6f
+                    valueRange = 0.85f..3.0f
                 )
 
                 Text("تقارب / تباعد الحروف: ${"%.1f".format(letterSpacing)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)

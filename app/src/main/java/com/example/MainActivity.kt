@@ -147,9 +147,7 @@ fun ExamWriterRootApp(
 
     if (showDevPinDialog) {
         DeveloperPinDialog(
-            onCheckConfigured = { devManager.isRemotePasswordConfigured() },
             onVerifyRemote = { pin -> devManager.verifyRemotePin(pin) },
-            onInitializeRemote = { newPin -> devManager.initializeRemotePin(newPin) },
             onUnlocked = {
                 showDevPinDialog = false
                 showDevPanelDialog = true

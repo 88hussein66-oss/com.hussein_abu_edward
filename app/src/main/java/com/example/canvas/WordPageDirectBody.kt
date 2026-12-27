@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -66,6 +68,8 @@ fun WordPageDirectBody(
     onFocusChange: (Boolean) -> Unit,
     onSelectionChange: (TextRange) -> Unit,
     onBodyTextChange: (newText: String, newSelection: TextRange) -> Unit,
+    onAdjustFractionGap: (deltaPt: Float) -> Unit = {},
+    onConvertFractionToFloating: (updatedWordBody: String, numerator: String, denominator: String) -> Unit = { _, _, _ -> },
     onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
@@ -96,7 +100,7 @@ fun WordPageDirectBody(
 
     val scaledFontSp = (page.wordFontSizeSp.coerceIn(1f, 72f) * scale).coerceAtLeast(1f)
     val scaledLineHeightSp = (scaledFontSp * page.wordLineSpacing.coerceIn(0.85f, 3.0f))
-        .coerceAtLeast(scaledFontSp + 1f)
+        .coerceAtLeast(scaledFontSp * 0.85f)
     val scaledLetterSpacing = (page.wordLetterSpacingSp * scale).sp
 
     val hasArabic = page.wordBody.isBlank() || ExamCanvasDefaults.hasArabic(page.wordBody)
@@ -111,7 +115,12 @@ fun WordPageDirectBody(
         fontWeight = if (page.wordBold) FontWeight.Bold else FontWeight.Normal,
         textDecoration = if (page.wordUnderline) TextDecoration.Underline else TextDecoration.None,
         color = Color(0xFF0F172A),
-        textDirection = textDir
+        textDirection = textDir,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None
+        )
     )
 
     val focusRequester = remember { FocusRequester() }
@@ -175,15 +184,21 @@ fun WordPageDirectBody(
                                 isActive = isFocused,
                                 textStyle = baseTextStyle,
                                 placeholder = "اكتب الأسئلة مباشرة هنا كما في Word — أو أدرج كسراً أو جذراً في السطر",
+                                fractionGapPt = page.wordFractionGapPt,
                                 pendingFocusOffset = pendingMathFocusOffset,
                                 onClearPendingFocus = onClearPendingMathFocus,
                                 onActivate = { onFocusChange(true) },
                                 onCursorChange = { cursor ->
                                     onSelectionChange(TextRange(cursor.coerceIn(0, page.wordBody.length)))
                                 },
+                                onTextSelectionChange = { sel ->
+                                    onSelectionChange(sel)
+                                },
                                 onTextChange = { updated ->
                                     onBodyTextChange(updated, TextRange(updated.length))
                                 },
+                                onAdjustFractionGap = onAdjustFractionGap,
+                                onConvertFractionToFloating = onConvertFractionToFloating,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("word_direct_body_math")

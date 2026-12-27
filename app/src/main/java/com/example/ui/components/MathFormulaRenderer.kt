@@ -47,6 +47,8 @@ fun PrintedMathPreview(
     textColor: Color = Color(0xFF0F172A),
     fontSizeSp: Int = 16,
     showBackgroundBox: Boolean = true,
+    fractionGapPt: Float = -1.5f,
+    lineGapDp: Float = 6f,
     modifier: Modifier = Modifier
 ) {
     val lines = expressionText.split("\n")
@@ -63,7 +65,7 @@ fun PrintedMathPreview(
                     Modifier.padding(vertical = 2.dp)
                 }
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(lineGapDp.coerceAtLeast(0f).dp)
     ) {
         lines.forEach { line ->
             if (line.isBlank()) return@forEach
@@ -97,6 +99,7 @@ fun PrintedMathPreview(
                                     denominator = token.denominator,
                                     color = textColor,
                                     fontSizeSp = fontSizeSp,
+                                    gapPt = fractionGapPt,
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                             }
@@ -151,14 +154,15 @@ private fun PrintedFractionView(
     denominator: String,
     color: Color,
     fontSizeSp: Int,
+    gapPt: Float = -1.5f,
     modifier: Modifier = Modifier
 ) {
     val numSize = (fontSizeSp - 2).coerceAtLeast(11).sp
-    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(2)) * 11 + 8).dp
+    val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(1)) * 11 + 10).dp
     val compactStyle = LocalTextStyle.current.copy(
         fontFamily = CairoFontFamily,
         fontSize = numSize,
-        lineHeight = numSize,
+        lineHeight = ((fontSizeSp - 2).coerceAtLeast(11) * 0.90f).sp,
         fontWeight = FontWeight.Bold,
         color = color,
         textAlign = TextAlign.Center,
@@ -166,16 +170,15 @@ private fun PrintedFractionView(
     )
     Column(
         modifier = modifier.padding(horizontal = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(gapPt.coerceIn(-6f, 14f).dp)
     ) {
         Text(
             text = numerator.ifBlank { " " },
             style = compactStyle
         )
         HorizontalDivider(
-            modifier = Modifier
-                .width(barWidth)
-                .padding(vertical = 0.5.dp),
+            modifier = Modifier.width(barWidth),
             thickness = 1.4.dp,
             color = color
         )

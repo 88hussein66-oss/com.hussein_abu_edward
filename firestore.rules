@@ -18,22 +18,27 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isBootstrappedOwner() {
-      return isEmailVerified() &&
-        'email' in request.auth.token &&
-        request.auth.token.email == '88hussein66@gmail.com';
+    function hasMasterDoc() {
+      return exists(/databases/$(database)/documents/admin_secrets/master);
+    }
+
+    // Default SHA-256 digest lives strictly server-side in Firestore rules (never in the APK).
+    // Once rotated via admin_secrets/master, the document's passcodeSha256 overrides this default.
+    function expectedPasscodeHash() {
+      return hasMasterDoc()
+        ? get(/databases/$(database)/documents/admin_secrets/master).data.passcodeSha256
+        : 'f86c5f97688903542dc26670997ece33223fd78ad712459453b644c2c82e338c';
     }
 
     function isVerifiedAdminSession() {
       return isEmailVerified() &&
         exists(/databases/$(database)/documents/admin_sessions/$(request.auth.uid)) &&
-        exists(/databases/$(database)/documents/admin_secrets/master) &&
         get(/databases/$(database)/documents/admin_sessions/$(request.auth.uid)).data.attemptSha256 ==
-        get(/databases/$(database)/documents/admin_secrets/master).data.passcodeSha256;
+        expectedPasscodeHash();
     }
 
     function isAdminAuthorized() {
-      return isBootstrappedOwner() || isVerifiedAdminSession();
+      return isVerifiedAdminSession();
     }
 
     function isValidSha256Hex(value) {
@@ -77,8 +82,7 @@ service cloud.firestore {
         data.uid == userId &&
         (!('email' in data) || data.email is string) &&
         isValidSha256Hex(data.attemptSha256) &&
-        exists(/databases/$(database)/documents/admin_secrets/master) &&
-        data.attemptSha256 == get(/databases/$(database)/documents/admin_secrets/master).data.passcodeSha256;
+        data.attemptSha256 == expectedPasscodeHash();
     }
 
     // Publicly gettable single doc for published social buttons (no PII). List blocked.
@@ -99,19 +103,16 @@ service cloud.firestore {
     }
 
     // Remote password hash is NEVER readable by any client; verified strictly server-side in rules.
+    // Only a caller with an active verified password session may create/rotate admin_secrets/master.
     match /admin_secrets/{docId} {
       allow read: if false;
-      allow create: if docId == 'master' &&
-        isBootstrappedOwner() &&
-        !exists(/databases/$(database)/documents/admin_secrets/master) &&
-        isValidSecret(request.resource.data);
-      allow update: if docId == 'master' &&
-        isAdminAuthorized() &&
+      allow create, update: if docId == 'master' &&
+        isVerifiedAdminSession() &&
         isValidSecret(request.resource.data);
       allow delete: if false;
     }
 
-    // Session document can only be written if user is email-verified and provides the exact remote SHA-256 hash.
+    // Session document can only be written if user is email-verified and provides the exact expected SHA-256 hash.
     match /admin_sessions/{userId} {
       allow get: if isOwner(userId);
       allow list: if false;

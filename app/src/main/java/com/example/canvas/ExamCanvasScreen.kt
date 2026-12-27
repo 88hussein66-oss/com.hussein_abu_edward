@@ -124,7 +124,12 @@ import kotlin.math.roundToInt
 
 private sealed class ActiveCanvasDialog {
     data class EditText(val item: ExamItem, val isNew: Boolean) : ActiveCanvasDialog()
-    data class EditFraction(val itemId: String?, val num: String, val den: String) : ActiveCanvasDialog()
+    data class EditFraction(
+        val itemId: String?,
+        val num: String,
+        val den: String,
+        val gapPt: Float = -1.5f
+    ) : ActiveCanvasDialog()
     data class EditAngle(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditShape(val item: ExamItem?) : ActiveCanvasDialog()
     data class EditTable(val item: ExamItem?) : ActiveCanvasDialog()
@@ -237,11 +242,13 @@ fun ExamCanvasScreen(
             FractionEditorDialog(
                 initialNumerator = dialog.num,
                 initialDenominator = dialog.den,
-                onInsert = { n, d ->
-                    if (dialog.itemId == null && state.wordPageFocused) {
+                initialGapPt = dialog.gapPt,
+                isEditingExisting = dialog.itemId != null,
+                onInsert = { n, d, gapPt, asFloating ->
+                    if (dialog.itemId == null && !asFloating) {
                         viewModel.insertMathTokenIntoWordBody("\\frac{$n}{$d}")
                     } else {
-                        viewModel.addOrUpdateFraction(dialog.itemId, n, d)
+                        viewModel.addOrUpdateFraction(dialog.itemId, n, d, gapPt)
                     }
                     activeDialog = null
                 },
@@ -450,7 +457,7 @@ fun ExamCanvasScreen(
     val openEditorForItem: (ExamItem) -> Unit = { item ->
         activeDialog = when (item.type) {
             ExamItemType.TEXT -> ActiveCanvasDialog.EditText(item, isNew = false)
-            ExamItemType.FRACTION -> ActiveCanvasDialog.EditFraction(item.id, item.numerator, item.denominator)
+            ExamItemType.FRACTION -> ActiveCanvasDialog.EditFraction(item.id, item.numerator, item.denominator, item.fractionGapPt)
             ExamItemType.ANGLE -> ActiveCanvasDialog.EditAngle(item)
             ExamItemType.SHAPE -> ActiveCanvasDialog.EditShape(item)
             ExamItemType.DIVIDER -> null
@@ -1224,6 +1231,10 @@ fun ExamCanvasScreen(
                                         },
                                         onSelectionChange = { sel -> viewModel.updateWordSelectionOnPage(pageIndex, sel) },
                                         onBodyTextChange = { text, sel -> viewModel.onWordBodyEditedOnPage(pageIndex, text, sel) },
+                                        onAdjustFractionGap = { delta -> viewModel.adjustWordFractionGap(delta) },
+                                        onConvertFractionToFloating = { updatedBody, num, den ->
+                                            viewModel.convertInlineFractionToFloating(updatedBody, num, den)
+                                        },
                                         onPageOverflow = { keepText, overflowText, cursorInOverflow ->
                                             viewModel.handlePageWordOverflow(pageIndex, keepText, overflowText, cursorInOverflow)
                                         }

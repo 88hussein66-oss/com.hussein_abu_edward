@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -258,6 +259,7 @@ fun ExamCanvasItemView(
                     numerator = item.numerator,
                     denominator = item.denominator,
                     scaledSizeSp = (item.sizeSp * scale * 0.92f).coerceAtLeast(8f),
+                    gapDp = (item.fractionGapPt * scale),
                     bold = item.bold,
                     color = itemColor,
                     scale = scale
@@ -445,16 +447,17 @@ private fun CanvasFractionContent(
     numerator: String,
     denominator: String,
     scaledSizeSp: Float,
+    gapDp: Float,
     bold: Boolean,
     color: Color,
     scale: Float
 ) {
-    val maxChars = maxOf(numerator.length, denominator.length, 2)
+    val maxChars = maxOf(numerator.length, denominator.length, 1)
     val barWidthDp = ((maxChars * scaledSizeSp * 0.72f) + (10f * scale)).dp
     val compactStyle = TextStyle(
         fontFamily = CairoFontFamily,
         fontSize = scaledSizeSp.sp,
-        lineHeight = (scaledSizeSp * 0.90f).sp,
+        lineHeight = (scaledSizeSp * 0.88f).sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
         color = color,
         textAlign = TextAlign.Center,
@@ -462,6 +465,7 @@ private fun CanvasFractionContent(
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(gapDp.coerceIn(-8f * scale, 18f * scale).dp),
         modifier = Modifier.padding(horizontal = (2f * scale).dp)
     ) {
         Text(
@@ -469,9 +473,7 @@ private fun CanvasFractionContent(
             style = compactStyle
         )
         HorizontalDivider(
-            modifier = Modifier
-                .width(barWidthDp)
-                .padding(vertical = (0.5f * scale).dp),
+            modifier = Modifier.width(barWidthDp),
             thickness = (1.4f * scale).coerceAtLeast(1f).dp,
             color = color
         )

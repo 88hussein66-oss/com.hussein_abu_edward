@@ -49,7 +49,6 @@ data class SocialLinkItem(
 )
 
 const val DEFAULT_GITHUB_REPO = "88hussein66-oss/com.hussein_abu_edward"
-const val APPROVED_ADMIN_EMAIL = "88hussein66@gmail.com"
 
 data class DeveloperSettingsState(
     val socialLinks: List<SocialLinkItem> = emptyList(),
@@ -341,23 +340,6 @@ class DeveloperSettingsManager(
         }
     }
 
-    suspend fun isRemotePasswordConfigured(): Result<Boolean> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firebase غير متاح"))
-        val path = "public_config/admin_meta"
-        return try {
-            Firebase.auth.currentUser?.uid
-                ?: throw IllegalStateException("يرجى تسجيل الدخول بحساب Google أولاً")
-            val doc = db.document(path).get().await()
-            val configured = doc.exists() && (doc.getBoolean("hasPasswordConfigured") == true)
-            Result.success(configured)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(e)
-        }
-    }
-
     suspend fun verifyRemotePin(input: String): Result<Boolean> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firebase غير متاح"))
         val cleaned = normalizePinInput(input)
@@ -367,7 +349,7 @@ class DeveloperSettingsManager(
             Firebase.auth.currentUser?.uid
         } catch (_: Exception) {
             null
-        } ?: return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google أولاً"))
+        } ?: return Result.failure(IllegalStateException("يرجى إتمام التحقق السحابي أولاً"))
 
         val email = Firebase.auth.currentUser?.email
         val path = "admin_sessions/$uid"
@@ -387,7 +369,7 @@ class DeveloperSettingsManager(
             throw e
         } catch (e: FirebaseFirestoreException) {
             if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                // Hash rejected or master secret not configured/authorized
+                // Hash rejected or master secret not authorized
                 handleFirestoreError(e, OperationType.WRITE, path)
                 Result.success(false)
             } else {
@@ -396,66 +378,6 @@ class DeveloperSettingsManager(
             }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun initializeRemotePin(newPin: String): Result<Unit> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firebase غير متاح"))
-        val cleaned = normalizePinInput(newPin)
-        if (cleaned.length < 4) {
-            return Result.failure(IllegalArgumentException("يجب أن تكون كلمة السر 4 أحرف على الأقل"))
-        }
-
-        val currentUser = try {
-            Firebase.auth.currentUser
-        } catch (_: Exception) {
-            null
-        } ?: return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google أولاً"))
-
-        val uid = currentUser.uid
-        val hash = sha256Hex(cleaned)
-        val secretPath = "admin_secrets/master"
-        val sessionPath = "admin_sessions/$uid"
-        val metaPath = "public_config/admin_meta"
-
-        return try {
-            // 1. Write remote SHA-256 secret (only allowed once by bootstrapped owner)
-            db.document(secretPath).set(
-                mapOf(
-                    "passcodeSha256" to hash,
-                    "updatedBy" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            // 2. Establish verified admin session
-            val sessionPayload = mutableMapOf<String, Any>(
-                "uid" to uid,
-                "attemptSha256" to hash,
-                "verifiedAt" to FieldValue.serverTimestamp()
-            )
-            val email = currentUser.email
-            if (!email.isNullOrBlank()) {
-                sessionPayload["email"] = email
-            }
-            db.document(sessionPath).set(sessionPayload).await()
-
-            // 3. Mark admin_meta configured
-            db.document(metaPath).set(
-                mapOf(
-                    "hasPasswordConfigured" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            // 4. Publish initial social settings doc if not yet published
-            publishSocialSettingsToCloud()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, secretPath)
             Result.failure(e)
         }
     }
@@ -521,11 +443,6 @@ class DeveloperSettingsManager(
     }
 
     companion object {
-        fun isApprovedAdminEmail(email: String?, isEmailVerified: Boolean): Boolean {
-            return isEmailVerified &&
-                email?.trim()?.equals(APPROVED_ADMIN_EMAIL, ignoreCase = true) == true
-        }
-
         fun normalizePinInput(input: String): String {
             val sb = StringBuilder(input.length)
             for (ch in input) {

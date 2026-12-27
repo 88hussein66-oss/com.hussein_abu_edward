@@ -82,6 +82,7 @@ data class ExamItem(
     val denominator: String = "",
     val rootIndex: String = "",
     val rootArabicRtl: Boolean = true,
+    val fractionGapPt: Float = -1.5f, // Vertical gap between numerator/bar/denominator (-6..14)
     val x: Float = 0.08f, // Normalized 0..1 relative to A4 width
     val y: Float = 0.22f, // Normalized 0..1 relative to A4 height
     val sizeSp: Float = 16f, // Base size on a 595pt A4 reference page (1..72)
@@ -126,7 +127,8 @@ data class ExamPage(
     val wordBold: Boolean = false,
     val wordUnderline: Boolean = false,
     val wordLineSpacing: Float = 1.35f,
-    val wordLetterSpacingSp: Float = 0f
+    val wordLetterSpacingSp: Float = 0f,
+    val wordFractionGapPt: Float = -1.5f
 )
 
 data class ExamDocument(
@@ -174,6 +176,7 @@ object ExamCanvasJson {
             pObj.put("wordUnderline", page.wordUnderline)
             pObj.put("wordLineSpacing", page.wordLineSpacing.toDouble())
             pObj.put("wordLetterSpacingSp", page.wordLetterSpacingSp.toDouble())
+            pObj.put("wordFractionGapPt", page.wordFractionGapPt.toDouble())
             val itemsArr = JSONArray()
             for (item in page.items) {
                 itemsArr.put(encodeItem(item))
@@ -213,7 +216,8 @@ object ExamCanvasJson {
                         wordBold = pObj.optBoolean("wordBold", false),
                         wordUnderline = pObj.optBoolean("wordUnderline", false),
                         wordLineSpacing = pObj.optDouble("wordLineSpacing", 1.35).toFloat().coerceIn(0.85f, 3.0f),
-                        wordLetterSpacingSp = pObj.optDouble("wordLetterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f)
+                        wordLetterSpacingSp = pObj.optDouble("wordLetterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f),
+                        wordFractionGapPt = pObj.optDouble("wordFractionGapPt", -1.5).toFloat().coerceIn(-6f, 14f)
                     )
                 )
             }
@@ -341,6 +345,7 @@ object ExamCanvasJson {
         put("denominator", item.denominator)
         put("rootIndex", item.rootIndex)
         put("rootArabicRtl", item.rootArabicRtl)
+        put("fractionGapPt", item.fractionGapPt.toDouble())
         put("x", item.x.toDouble())
         put("y", item.y.toDouble())
         put("sizeSp", item.sizeSp.toDouble())
@@ -400,6 +405,7 @@ object ExamCanvasJson {
             denominator = obj.optString("denominator", ""),
             rootIndex = obj.optString("rootIndex", ""),
             rootArabicRtl = obj.optBoolean("rootArabicRtl", true),
+            fractionGapPt = obj.optDouble("fractionGapPt", -1.5).toFloat().coerceIn(-6f, 14f),
             x = obj.optDouble("x", 0.08).toFloat().coerceIn(-0.04f, 0.96f),
             y = obj.optDouble("y", 0.22).toFloat().coerceIn(0f, 0.96f),
             sizeSp = obj.optDouble("sizeSp", 16.0).toFloat().coerceIn(1f, 72f),

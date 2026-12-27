@@ -113,14 +113,8 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         _screenState.value = ScreenState.HOME
     }
 
-    suspend fun isRemotePasswordConfigured(): Result<Boolean> =
-        developerSettingsManager.isRemotePasswordConfigured()
-
     suspend fun verifyDeveloperPin(pin: String): Result<Boolean> =
         developerSettingsManager.verifyRemotePin(pin)
-
-    suspend fun initializeDeveloperPin(pin: String): Result<Unit> =
-        developerSettingsManager.initializeRemotePin(pin)
 
     fun updateSocialLink(id: String, title: String, url: String, isVisible: Boolean) {
         developerSettingsManager.updateSocialLink(id, title, url, isVisible)

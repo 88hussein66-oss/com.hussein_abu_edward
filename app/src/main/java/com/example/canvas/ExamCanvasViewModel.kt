@@ -24,6 +24,7 @@ data class ExamCanvasUiState(
     val selectedItemId: String? = null,
     val wordPageFocused: Boolean = false,
     val wordSelection: TextRange = TextRange.Zero,
+    val preservedWordSelection: TextRange = TextRange.Zero,
     val wordTypingBold: Boolean = false,
     val wordTypingUnderline: Boolean = false,
     val wordTypingSuperscript: Boolean = false,
@@ -46,35 +47,52 @@ data class ExamCanvasUiState(
     val selectedItem: ExamItem?
         get() = currentPage.items.firstOrNull { it.id == selectedItemId }
 
+    val effectiveWordSelection: TextRange
+        get() = when {
+            wordSelection.end > wordSelection.start -> wordSelection
+            preservedWordSelection.end > preservedWordSelection.start -> preservedWordSelection
+            else -> wordSelection
+        }
+
     val activeFontSizeDisplaySp: Float
         get() = selectedItem?.sizeSp
+            ?: run {
+                val sel = effectiveWordSelection
+                if (sel.end > sel.start) {
+                    val s = minOf(sel.start, sel.end)
+                    val e = maxOf(sel.start, sel.end)
+                    currentPage.wordSpans.firstOrNull { it.end > s && it.start < e && it.fontSizeSp != null }?.fontSizeSp
+                } else null
+            }
             ?: wordTypingFontSizeSp
             ?: currentPage.wordFontSizeSp
 
     val isCurrentBoldActive: Boolean
         get() = when {
             selectedItem != null -> selectedItem?.bold == true
-            wordSelection.end > wordSelection.start -> {
+            effectiveWordSelection.end > effectiveWordSelection.start -> {
+                val sel = effectiveWordSelection
                 ExamRichTextFormat.hasStyleInRange(
                     currentPage.wordSpans,
-                    minOf(wordSelection.start, wordSelection.end),
-                    maxOf(wordSelection.start, wordSelection.end)
+                    minOf(sel.start, sel.end),
+                    maxOf(sel.start, sel.end)
                 ) { it.bold } || currentPage.wordBold
             }
-            else -> currentPage.wordBold || wordTypingBold
+            else -> wordTypingBold
         }
 
     val isCurrentUnderlineActive: Boolean
         get() = when {
             selectedItem != null -> selectedItem?.isUnderlined == true
-            wordSelection.end > wordSelection.start -> {
+            effectiveWordSelection.end > effectiveWordSelection.start -> {
+                val sel = effectiveWordSelection
                 ExamRichTextFormat.hasStyleInRange(
                     currentPage.wordSpans,
-                    minOf(wordSelection.start, wordSelection.end),
-                    maxOf(wordSelection.start, wordSelection.end)
+                    minOf(sel.start, sel.end),
+                    maxOf(sel.start, sel.end)
                 ) { it.underline } || currentPage.wordUnderline
             }
-            else -> currentPage.wordUnderline || wordTypingUnderline
+            else -> wordTypingUnderline
         }
 }
 
@@ -190,7 +208,19 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             selection.start.coerceIn(0, maxLen),
             selection.end.coerceIn(0, maxLen)
         )
-        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = safe) }
+        _uiState.update { st ->
+            val nextPreserved = when {
+                safe.end > safe.start -> safe
+                // Keep preserved range when losing focus to a toolbar/dialog button
+                st.currentPageIndex == idx && !st.wordPageFocused -> st.preservedWordSelection
+                else -> TextRange.Zero
+            }
+            st.copy(
+                currentPageIndex = idx,
+                wordSelection = safe,
+                preservedWordSelection = nextPreserved
+            )
+        }
     }
 
     fun updateWordSelection(selection: TextRange) {
@@ -260,7 +290,17 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         updatePageAt(idx) { it.copy(wordBody = processedText, wordSpans = updatedSpans) }
-        _uiState.update { it.copy(currentPageIndex = idx, wordSelection = processedSelection) }
+        _uiState.update {
+            it.copy(
+                currentPageIndex = idx,
+                wordSelection = processedSelection,
+                preservedWordSelection = if (processedSelection.end > processedSelection.start) {
+                    processedSelection
+                } else {
+                    TextRange.Zero
+                }
+            )
+        }
 
         // Background Gemini AI polish when Gboard voice dictation commits a multi-word phrase
         if (state.geminiKeyboardAssistEnabled && norm.shouldOfferGeminiPolish) {
@@ -486,6 +526,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 currentPageIndex = clamped,
                 selectedItemId = null,
                 wordSelection = TextRange.Zero,
+                preservedWordSelection = TextRange.Zero,
                 scrollToPageTarget = if (requestScroll) clamped else state.scrollToPageTarget,
                 scrollToPageToken = if (requestScroll) state.scrollToPageToken + 1 else state.scrollToPageToken
             )
@@ -699,28 +740,88 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addOrUpdateFraction(existingId: String?, numerator: String, denominator: String) {
+    fun addOrUpdateFraction(
+        existingId: String?,
+        numerator: String,
+        denominator: String,
+        gapPt: Float = -1.5f
+    ) {
         val num = numerator.trim()
         val den = denominator.trim()
+        val safeGap = gapPt.coerceIn(-6f, 14f)
         if (existingId != null) {
             updateCurrentPageItems { items ->
                 items.map {
-                    if (it.id == existingId) it.copy(numerator = num, denominator = den) else it
+                    if (it.id == existingId) {
+                        it.copy(numerator = num, denominator = den, fractionGapPt = safeGap)
+                    } else it
                 }
             }
+            _uiState.update { it.copy(statusMessage = "تم تحديث الكسر") }
         } else {
             val items = _uiState.value.currentPage.items
             val newItem = ExamItem(
                 type = ExamItemType.FRACTION,
                 numerator = num,
                 denominator = den,
+                fractionGapPt = safeGap,
                 x = 0.42f,
-                y = 0.62f,
+                y = (0.34f + (items.size % 5) * 0.08f).coerceAtMost(0.76f),
                 sizeSp = 22f,
                 zIndex = nextMaxZ(items)
             )
             updateCurrentPageItems { it + newItem }
-            _uiState.update { it.copy(selectedItemId = newItem.id) }
+            _uiState.update {
+                it.copy(
+                    selectedItemId = newItem.id,
+                    wordPageFocused = false,
+                    statusMessage = "تم إدراج كسر حر — اسحبه لأي مكان أو اضغط مرتين للتعديل"
+                )
+            }
+        }
+    }
+
+    fun adjustWordFractionGap(deltaPt: Float) {
+        updateCurrentPage { page ->
+            page.copy(wordFractionGapPt = (page.wordFractionGapPt + deltaPt).coerceIn(-6f, 14f))
+        }
+        val current = _uiState.value.currentPage.wordFractionGapPt
+        _uiState.update { it.copy(statusMessage = "المسافة بين البسط والمقام: ${"%.1f".format(current)}") }
+    }
+
+    fun convertInlineFractionToFloating(
+        updatedWordBody: String,
+        numerator: String,
+        denominator: String
+    ) {
+        val page = _uiState.value.currentPage
+        val items = page.items
+        val newItem = ExamItem(
+            type = ExamItemType.FRACTION,
+            numerator = numerator.trim(),
+            denominator = denominator.trim(),
+            fractionGapPt = page.wordFractionGapPt.coerceIn(-6f, 14f),
+            x = 0.42f,
+            y = (0.36f + (items.size % 5) * 0.07f).coerceAtMost(0.76f),
+            sizeSp = page.wordFontSizeSp.coerceIn(14f, 48f),
+            zIndex = nextMaxZ(items)
+        )
+        val adjustedSpans = ExamRichTextFormat.adjustSpansForTextEdit(page.wordSpans, page.wordBody, updatedWordBody)
+        updateCurrentPage {
+            it.copy(
+                wordBody = updatedWordBody,
+                wordSpans = adjustedSpans,
+                items = it.items + newItem
+            )
+        }
+        _uiState.update {
+            it.copy(
+                selectedItemId = newItem.id,
+                wordPageFocused = false,
+                wordSelection = TextRange.Zero,
+                preservedWordSelection = TextRange.Zero,
+                statusMessage = "تم تحويل الكسر إلى عنصر حر — اسحبه الآن لأي مكان في الصفحة"
+            )
         }
     }
 
@@ -1186,11 +1287,11 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             updateCurrentPageItems { items ->
                 items.map { if (it.id == selItem.id) it.copy(sizeSp = clamped) else it }
             }
-            _uiState.update { it.copy(statusMessage = "تم تغيير حجم العنصر إلى ${clamped.toInt()}") }
+            _uiState.update { it.copy(statusMessage = "تم تغيير حجم العنصر المحدد إلى ${clamped.toInt()}") }
             return
         }
         val page = _uiState.value.currentPage
-        val sel = _uiState.value.wordSelection
+        val sel = _uiState.value.effectiveWordSelection
         val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         if (e > s) {
@@ -1202,17 +1303,24 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setFontSizeSp = clamped
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
+            _uiState.update { it.copy(statusMessage = "تم تغيير حجم الجزء المحدد فقط إلى ${clamped.toInt()}") }
+        } else if (page.wordBody.isBlank()) {
+            updateCurrentPage { it.copy(wordFontSizeSp = clamped) }
+            _uiState.update {
+                it.copy(
+                    wordTypingFontSizeSp = null,
+                    statusMessage = "تم ضبط حجم الخط على ${clamped.toInt()}"
+                )
+            }
         } else {
-            // Update page base font size AND clear per-span size overrides so all visible text resizes immediately
-            val clearedSizeSpans = ExamRichTextFormat.normalizeSpans(
-                page.wordSpans.map { sp ->
-                    if (sp.superscript || sp.subscript) sp else sp.copy(fontSizeSp = null)
-                }
-            )
-            updateCurrentPage { it.copy(wordFontSizeSp = clamped, wordSpans = clearedSizeSpans) }
-            _uiState.update { it.copy(wordTypingFontSizeSp = null) }
+            // Do NOT overwrite existing page text — apply strictly to newly typed characters
+            _uiState.update {
+                it.copy(
+                    wordTypingFontSizeSp = clamped,
+                    statusMessage = "حجم الكتابة الجديدة: ${clamped.toInt()} — لتغيير جزء موجود حدده أولاً"
+                )
+            }
         }
-        _uiState.update { it.copy(statusMessage = "تم تغيير حجم الخط إلى ${clamped.toInt()}") }
     }
 
     fun toggleSelectedBold() {
@@ -1228,7 +1336,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val page = _uiState.value.currentPage
-        val sel = _uiState.value.wordSelection
+        val sel = _uiState.value.effectiveWordSelection
         val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         if (e > s) {
@@ -1241,25 +1349,27 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setBold = !currentlyBold
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
-        } else if (page.wordBody.isNotEmpty()) {
-            // Toggle whole page body boldness immediately (and clear conflicting bold spans when disabling)
-            val nextBold = !page.wordBold
-            val nextSpans = if (!nextBold) {
-                ExamRichTextFormat.normalizeSpans(page.wordSpans.map { it.copy(bold = false) })
-            } else {
-                page.wordSpans
-            }
-            updateCurrentPage { it.copy(wordBold = nextBold, wordSpans = nextSpans) }
             _uiState.update {
                 it.copy(
-                    wordTypingBold = nextBold,
-                    statusMessage = if (nextBold) "تم تفعيل الخط الغامق (العمق)" else "تم إيقاف الخط الغامق"
+                    statusMessage = if (!currentlyBold) "تم تغميق الجزء المحدد فقط" else "تم إزالة التغميق عن الجزء المحدد"
                 )
             }
-        } else {
+        } else if (page.wordBody.isBlank()) {
             val next = !_uiState.value.wordTypingBold
             updateCurrentPage { it.copy(wordBold = next) }
             _uiState.update { it.copy(wordTypingBold = next) }
+        } else {
+            val next = !_uiState.value.wordTypingBold
+            _uiState.update {
+                it.copy(
+                    wordTypingBold = next,
+                    statusMessage = if (next) {
+                        "الغامق مفعّل للنص الجديد فقط — لتغميق نص موجود حدده أولاً"
+                    } else {
+                        "تم إيقاف الغامق للنص الجديد"
+                    }
+                )
+            }
         }
     }
 
@@ -1272,7 +1382,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val page = _uiState.value.currentPage
-        val sel = _uiState.value.wordSelection
+        val sel = _uiState.value.effectiveWordSelection
         val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         if (e > s) {
@@ -1285,30 +1395,33 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setUnderline = !hasU
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
-        } else if (page.wordBody.isNotEmpty()) {
-            val nextU = !page.wordUnderline
-            val nextSpans = if (!nextU) {
-                ExamRichTextFormat.normalizeSpans(page.wordSpans.map { it.copy(underline = false) })
-            } else {
-                page.wordSpans
-            }
-            updateCurrentPage { it.copy(wordUnderline = nextU, wordSpans = nextSpans) }
             _uiState.update {
                 it.copy(
-                    wordTypingUnderline = nextU,
-                    statusMessage = if (nextU) "تم تفعيل التسطير" else "تم إيقاف التسطير"
+                    statusMessage = if (!hasU) "تم تسطير الجزء المحدد فقط" else "تم إزالة التسطير عن الجزء المحدد"
                 )
             }
-        } else {
+        } else if (page.wordBody.isBlank()) {
             val next = !_uiState.value.wordTypingUnderline
             updateCurrentPage { it.copy(wordUnderline = next) }
             _uiState.update { it.copy(wordTypingUnderline = next) }
+        } else {
+            val next = !_uiState.value.wordTypingUnderline
+            _uiState.update {
+                it.copy(
+                    wordTypingUnderline = next,
+                    statusMessage = if (next) {
+                        "التسطير مفعّل للنص الجديد فقط — لتسطير نص موجود حدده أولاً"
+                    } else {
+                        "تم إيقاف التسطير للنص الجديد"
+                    }
+                )
+            }
         }
     }
 
     fun toggleWordSuperscript() {
         val page = _uiState.value.currentPage
-        val sel = _uiState.value.wordSelection
+        val sel = _uiState.value.effectiveWordSelection
         val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         if (e > s) {
@@ -1322,13 +1435,14 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setSubscript = false
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
+            _uiState.update { it.copy(statusMessage = if (!hasSup) "تم تحويل الجزء المحدد إلى أس" else "تم إلغاء الأس") }
         } else {
             _uiState.update {
                 val next = !it.wordTypingSuperscript
                 it.copy(
                     wordTypingSuperscript = next,
                     wordTypingSubscript = if (next) false else it.wordTypingSubscript,
-                    statusMessage = if (next) "تم تفعيل وضع الأس (رقم/حرف صغير بالأعلى)" else "تم إيقاف وضع الأس"
+                    statusMessage = if (next) "تم تفعيل وضع الأس للكتابة الجديدة" else "تم إيقاف وضع الأس"
                 )
             }
         }
@@ -1336,7 +1450,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleWordSubscript() {
         val page = _uiState.value.currentPage
-        val sel = _uiState.value.wordSelection
+        val sel = _uiState.value.effectiveWordSelection
         val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
         if (e > s) {
@@ -1350,13 +1464,14 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 setSuperscript = false
             )
             updateCurrentPage { it.copy(wordSpans = nextSpans) }
+            _uiState.update { it.copy(statusMessage = if (!hasSub) "تم تحويل الجزء المحدد إلى دليل سفلي" else "تم إلغاء الدليل السفلي") }
         } else {
             _uiState.update {
                 val next = !it.wordTypingSubscript
                 it.copy(
                     wordTypingSubscript = next,
                     wordTypingSuperscript = if (next) false else it.wordTypingSuperscript,
-                    statusMessage = if (next) "تم تفعيل وضع الدليل السفلي" else "تم إيقاف وضع الدليل السفلي"
+                    statusMessage = if (next) "تم تفعيل وضع الدليل السفلي للكتابة الجديدة" else "تم إيقاف وضع الدليل السفلي"
                 )
             }
         }

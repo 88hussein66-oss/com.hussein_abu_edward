@@ -81,7 +81,9 @@ private data class SelectedMathTarget(
     val lineIndex: Int,
     val start: Int,
     val end: Int,
-    val label: String
+    val label: String,
+    val fractionNumerator: String? = null,
+    val fractionDenominator: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,15 +93,24 @@ fun WordRichTextEditor(
     isActive: Boolean,
     textStyle: TextStyle,
     placeholder: String,
+    fractionGapPt: Float = -1.5f,
     pendingFocusOffset: Int? = null,
     onClearPendingFocus: () -> Unit = {},
     onActivate: () -> Unit,
     onCursorChange: (Int) -> Unit,
+    onTextSelectionChange: ((TextRange) -> Unit)? = null,
     onTextChange: (String) -> Unit,
+    onAdjustFractionGap: (Float) -> Unit = {},
+    onConvertFractionToFloating: (updatedWordBody: String, numerator: String, denominator: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val textColor = if (textStyle.color != Color.Unspecified) textStyle.color else Color(0xFF0F172A)
     val fontSizeSp = if (textStyle.fontSize.value > 0f) textStyle.fontSize.value.toInt() else 16
+    val dynamicLineGapDp = remember(textStyle.lineHeight, textStyle.fontSize) {
+        val lh = if (textStyle.lineHeight.value > 0f) textStyle.lineHeight.value else (fontSizeSp * 1.35f)
+        val diff = lh - fontSizeSp.toFloat()
+        (diff * 0.72f).coerceIn(0f, 36f)
+    }
 
     // Unfocused: pure Word printed paper (no raw code, no editing boxes)
     if (!isActive) {
@@ -124,7 +135,9 @@ fun WordRichTextEditor(
                     expressionText = text,
                     textColor = textColor,
                     fontSizeSp = fontSizeSp,
-                    showBackgroundBox = false
+                    showBackgroundBox = false,
+                    fractionGapPt = fractionGapPt,
+                    lineGapDp = dynamicLineGapDp
                 )
             } else {
                 Text(
@@ -156,6 +169,7 @@ fun WordRichTextEditor(
                     val textChanged = next.text != tfv.text
                     tfv = next
                     onCursorChange(next.selection.start)
+                    onTextSelectionChange?.invoke(next.selection)
                     if (textChanged) {
                         onTextChange(next.text)
                     }
@@ -168,6 +182,7 @@ fun WordRichTextEditor(
                         if (focusState.isFocused) {
                             onActivate()
                             onCursorChange(tfv.selection.start)
+                            onTextSelectionChange?.invoke(tfv.selection)
                         }
                     },
                 decorationBox = { innerTextField ->
@@ -208,7 +223,7 @@ fun WordRichTextEditor(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(dynamicLineGapDp.dp)
     ) {
         var runningOffset = 0
         lines.forEachIndexed { lineIdx, line ->
@@ -229,6 +244,12 @@ fun WordRichTextEditor(
                         val changed = next.text != lineTfv.text
                         lineTfv = next
                         onCursorChange(lineStartOffset + next.selection.start)
+                        onTextSelectionChange?.invoke(
+                            TextRange(
+                                lineStartOffset + next.selection.start,
+                                lineStartOffset + next.selection.end
+                            )
+                        )
                         if (changed) {
                             replaceLineRange(lineIdx, 0, line.length, next.text)
                         }
@@ -299,6 +320,12 @@ fun WordRichTextEditor(
                                             val changed = next.text != segTfv.text
                                             segTfv = next
                                             onCursorChange(lineStartOffset + slot.lineRelStart + next.selection.start)
+                                            onTextSelectionChange?.invoke(
+                                                TextRange(
+                                                    lineStartOffset + slot.lineRelStart + next.selection.start,
+                                                    lineStartOffset + slot.lineRelStart + next.selection.end
+                                                )
+                                            )
                                             if (changed) {
                                                 replaceLineRange(lineIdx, slot.lineRelStart, slot.lineRelEnd, next.text)
                                             }
@@ -349,6 +376,7 @@ fun WordRichTextEditor(
                                                 denominator = tok.denominator,
                                                 color = textColor,
                                                 fontSizeSp = fontSizeSp,
+                                                gapPt = fractionGapPt,
                                                 isSelected = isTokenSelected,
                                                 autoFocusNumerator = shouldAutoFocus,
                                                 onClearAutoFocus = onClearPendingFocus,
@@ -356,15 +384,21 @@ fun WordRichTextEditor(
                                                 onFocused = {
                                                     onActivate()
                                                     selectedMathTarget = SelectedMathTarget(
-                                                        lineIdx,
-                                                        slot.span.start,
-                                                        slot.span.end,
-                                                        "الكسر المحدد"
+                                                        lineIndex = lineIdx,
+                                                        start = slot.span.start,
+                                                        end = slot.span.end,
+                                                        label = "الكسر المحدد",
+                                                        fractionNumerator = tok.numerator,
+                                                        fractionDenominator = tok.denominator
                                                     )
                                                 },
                                                 onUpdate = { newNum, newDen ->
                                                     val formatted = MathExpressionEngine.formatToken(
                                                         MathToken.Fraction(newNum, newDen)
+                                                    )
+                                                    selectedMathTarget = selectedMathTarget?.copy(
+                                                        fractionNumerator = newNum,
+                                                        fractionDenominator = newDen
                                                     )
                                                     replaceLineRange(lineIdx, slot.span.start, slot.span.end, formatted)
                                                 },
@@ -470,14 +504,59 @@ fun WordRichTextEditor(
         }
 
         // Clean action bar when a math formula (fraction/root/division) is selected or to add a new line cleanly
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             selectedMathTarget?.let { target ->
+                if (target.fractionNumerator != null && target.fractionDenominator != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val mutableLines = lines.toMutableList()
+                                if (target.lineIndex in mutableLines.indices) {
+                                    val oldLine = mutableLines[target.lineIndex]
+                                    val safeStart = target.start.coerceIn(0, oldLine.length)
+                                    val safeEnd = target.end.coerceIn(safeStart, oldLine.length)
+                                    mutableLines[target.lineIndex] = oldLine.substring(0, safeStart) + oldLine.substring(safeEnd)
+                                    val nextBody = mutableLines.joinToString("\n")
+                                    onConvertFractionToFloating(
+                                        nextBody,
+                                        target.fractionNumerator,
+                                        target.fractionDenominator
+                                    )
+                                    selectedMathTarget = null
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = "تحويل لنقل حر",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onAdjustFractionGap(-1f) }) {
+                                Text("تقارب -", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = { onAdjustFractionGap(1f) }) {
+                                Text("تباعد +", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
@@ -496,7 +575,7 @@ fun WordRichTextEditor(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "حذف ${target.label}",
+                            text = "حذف",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.Bold
@@ -542,6 +621,7 @@ private fun EditableFractionInline(
     denominator: String,
     color: Color,
     fontSizeSp: Int,
+    gapPt: Float,
     isSelected: Boolean,
     autoFocusNumerator: Boolean,
     onClearAutoFocus: () -> Unit,
@@ -561,7 +641,7 @@ private fun EditableFractionInline(
     }
 
     val numSize = (fontSizeSp - 2).coerceAtLeast(11).sp
-    val tightLineHeight = ((fontSizeSp - 2).coerceAtLeast(11) * 0.92f).sp
+    val tightLineHeight = ((fontSizeSp - 2).coerceAtLeast(11) * 0.90f).sp
     val barWidth = ((maxOf(numerator.length, denominator.length).coerceAtLeast(1)) * 11 + 14).dp
 
     Column(
@@ -572,7 +652,7 @@ private fun EditableFractionInline(
             )
             .padding(horizontal = 3.dp, vertical = 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy((-3).dp)
+        verticalArrangement = Arrangement.spacedBy(gapPt.coerceIn(-6f, 14f).dp)
     ) {
         // Numerator
         BasicTextField(

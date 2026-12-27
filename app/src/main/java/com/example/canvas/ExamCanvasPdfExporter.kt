@@ -781,7 +781,17 @@ object ExamCanvasPdfExporter {
                 canvas.restore()
                 cursorY += layout.height + 4f
             } else {
-                cursorY += drawInlineMathPdfLine(canvas, line, sidePt, cursorY, availW.toFloat(), paint, baseTypeface)
+                cursorY += drawInlineMathPdfLine(
+                    canvas = canvas,
+                    line = line,
+                    leftX = sidePt,
+                    topY = cursorY,
+                    availW = availW.toFloat(),
+                    textPaint = paint,
+                    baseTypeface = baseTypeface,
+                    lineSpacingMult = page.wordLineSpacing,
+                    fractionGapPt = page.wordFractionGapPt
+                )
             }
         }
         canvas.restore()
@@ -794,13 +804,16 @@ object ExamCanvasPdfExporter {
         topY: Float,
         availW: Float,
         textPaint: TextPaint,
-        baseTypeface: Typeface
+        baseTypeface: Typeface,
+        lineSpacingMult: Float,
+        fractionGapPt: Float
     ): Float {
         val tokens = MathExpressionEngine.parseLine(line)
         val isRtl = ExamCanvasDefaults.hasArabic(line) || tokens.any { it is MathToken.Root && it.isArabicRtl }
-        val lineH = (textPaint.textSize * 2.15f).coerceAtLeast(28f)
+        val lineH = (textPaint.textSize * maxOf(1.65f, lineSpacingMult.coerceIn(0.85f, 3.0f) * 1.45f)).coerceAtLeast(24f)
         var curX = if (isRtl) leftX + availW else leftX
         val baseY = topY + lineH * 0.54f
+        val gap = fractionGapPt.coerceIn(-6f, 14f)
 
         for (tok in tokens) {
             when (tok) {
@@ -818,8 +831,8 @@ object ExamCanvasPdfExporter {
                     val barW = maxOf(numW, denW, fPaint.textSize * 1.3f) + 6f
                     val drawX = if (isRtl) curX - barW else curX
                     val barY = baseY
-                    val numBaseline = barY - (fm.descent * 0.35f) - 1.0f
-                    val denBaseline = barY + (-fm.ascent * 0.82f) + 1.0f
+                    val numBaseline = barY - (fm.descent * 0.35f) - (gap * 0.65f) - 0.5f
+                    val denBaseline = barY + (-fm.ascent * 0.80f) + (gap * 0.65f) + 0.5f
                     canvas.drawText(tok.numerator, drawX + (barW - numW) / 2f, numBaseline, fPaint)
                     val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = textPaint.color
@@ -924,9 +937,10 @@ object ExamCanvasPdfExporter {
         val numW = paint.measureText(num)
         val denW = paint.measureText(den)
         val barW = maxOf(numW, denW, paint.textSize * 1.35f) + 10f
+        val gap = item.fractionGapPt.coerceIn(-6f, 14f)
         val numBaseline = y + (-fm.ascent * 0.88f)
-        val barY = numBaseline + (fm.descent * 0.35f) + 1.5f
-        val denBaseline = barY + (-fm.ascent * 0.82f) + 1.5f
+        val barY = (numBaseline + (fm.descent * 0.35f) + (gap * 0.65f) + 0.5f).coerceAtLeast(y + 4f)
+        val denBaseline = barY + (-fm.ascent * 0.80f) + (gap * 0.65f) + 0.5f
 
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color

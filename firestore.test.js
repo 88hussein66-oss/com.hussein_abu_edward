@@ -9,10 +9,11 @@ const crypto = require("node:crypto");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const OWNER_UID = "owner_hussein";
-const OWNER_EMAIL = "88hussein66@gmail.com";
+const ADMIN_UID = "admin_user";
+const ADMIN_EMAIL = "88hussein66@gmail.com";
 const OTHER_UID = "other_user";
 const OTHER_EMAIL = "someone_else@gmail.com";
+const DEFAULT_PASSWORD_HASH = sha256Hex("h1986ssein");
 
 function sha256Hex(raw) {
   return crypto.createHash("sha256").update(raw, "utf8").digest("hex");
@@ -52,11 +53,11 @@ test("Unauthenticated user: can get social_settings, cannot list or read admin_m
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
       updatedAt: new Date(Date.now() - 1000),
-      updatedBy: OWNER_UID,
+      updatedBy: ADMIN_UID,
     });
     await db.collection("admin_secrets").doc("master").set({
       passcodeSha256: sha256Hex("SamplePass1"),
-      updatedBy: OWNER_UID,
+      updatedBy: ADMIN_UID,
       updatedAt: new Date(Date.now() - 1000),
     });
   });
@@ -70,94 +71,32 @@ test("Unauthenticated user: can get social_settings, cannot list or read admin_m
     unauthDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
       githubRepo: "hacked/repo",
-      updatedBy: OWNER_UID,
+      updatedBy: ADMIN_UID,
     })
   );
 });
 
-test("Admin secrets are NEVER readable even by bootstrapped owner or verified admin", async () => {
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore().collection("admin_secrets").doc("master").set({
-      passcodeSha256: sha256Hex("Secret1234"),
-      updatedBy: OWNER_UID,
-    });
-  });
-
-  const ownerDb = testEnv.authenticatedContext(OWNER_UID, {
-    email: OWNER_EMAIL,
-    email_verified: true,
-  }).firestore();
-  await assertFails(ownerDb.collection("admin_secrets").doc("master").get());
-  await assertFails(ownerDb.collection("admin_secrets").get());
-});
-
-test("Bootstrapped owner initializes remote password; non-owner cannot claim initial setup", async () => {
-  const hash = sha256Hex("MyStrongPass99");
-  const otherDb = testEnv.authenticatedContext(OTHER_UID, {
-    email: OTHER_EMAIL,
-    email_verified: true,
-  }).firestore();
-
-  await assertFails(
-    otherDb.collection("admin_secrets").doc("master").set({
-      passcodeSha256: hash,
-      updatedBy: OTHER_UID,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  const ownerDb = testEnv.authenticatedContext(OWNER_UID, {
-    email: OWNER_EMAIL,
+test("Admin secrets are NEVER readable even with a verified password session", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
     email_verified: true,
   }).firestore();
 
   await assertSucceeds(
-    ownerDb.collection("admin_secrets").doc("master").set({
-      passcodeSha256: hash,
-      updatedBy: OWNER_UID,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  await assertSucceeds(
-    ownerDb.collection("admin_sessions").doc(OWNER_UID).set({
-      uid: OWNER_UID,
-      email: OWNER_EMAIL,
-      attemptSha256: hash,
+    adminDb.collection("admin_sessions").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      email: ADMIN_EMAIL,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
       verifiedAt: new Date(Date.now() - 1000),
     })
   );
-  await assertSucceeds(
-    ownerDb.collection("public_config").doc("admin_meta").set({
-      hasPasswordConfigured: true,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Non-owner cannot overwrite admin_secrets/master without a verified session
-  await assertSucceeds(ownerDb.collection("admin_sessions").doc(OWNER_UID).delete());
-  await assertFails(
-    otherDb.collection("admin_secrets").doc("master").set({
-      passcodeSha256: sha256Hex("OverwriteAttempt"),
-      updatedBy: OTHER_UID,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
+  await assertFails(adminDb.collection("admin_secrets").doc("master").get());
+  await assertFails(adminDb.collection("admin_secrets").get());
 });
 
-test("Verified owner email has direct admin access; non-owner requires SHA-256 session invalidated on rotation", async () => {
-  const initialHash = sha256Hex("PassCode2026");
-  const rotatedHash = sha256Hex("NewPassCode2027");
-
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore().collection("admin_secrets").doc("master").set({
-      passcodeSha256: initialHash,
-      updatedBy: OWNER_UID,
-      updatedAt: new Date(Date.now() - 5000),
-    });
-  });
-
-  const ownerDb = testEnv.authenticatedContext(OWNER_UID, {
-    email: OWNER_EMAIL,
+test("Password-only auth: email alone grants NO access; default password unlocks session for any verified user", async () => {
+  const emailUserDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
     email_verified: true,
   }).firestore();
 
@@ -166,37 +105,23 @@ test("Verified owner email has direct admin access; non-owner requires SHA-256 s
     email_verified: true,
   }).firestore();
 
-  // Approved verified owner can directly update social_settings and admin_meta even without an admin_sessions doc
-  await assertSucceeds(
-    ownerDb.collection("public_config").doc("social_settings").set({
-      socialLinks: [
-        { id: "tg", platform: "TELEGRAM", title: "تيليجرام", url: "https://t.me/test", isVisible: true },
-      ],
-      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      appIconId: "sky_quill",
-      updatedAt: new Date(Date.now() - 1000),
-      updatedBy: OWNER_UID,
-    })
-  );
-  await assertSucceeds(
-    ownerDb.collection("public_config").doc("admin_meta").set({
-      hasPasswordConfigured: true,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Invalid appIconId outside allowlist must still be rejected even for owner
+  // Even the former owner email cannot write social_settings, admin_meta, or admin_secrets without a valid password session
   await assertFails(
-    ownerDb.collection("public_config").doc("social_settings").set({
+    emailUserDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      appIconId: "malicious_icon_id",
-      updatedAt: new Date(Date.now() - 1000),
-      updatedBy: OWNER_UID,
+      appIconId: "sky_quill",
+      updatedBy: ADMIN_UID,
+    })
+  );
+  await assertFails(
+    emailUserDb.collection("admin_secrets").doc("master").set({
+      passcodeSha256: sha256Hex("BypassAttempt"),
+      updatedBy: ADMIN_UID,
     })
   );
 
-  // Non-owner with wrong password hash must fail
+  // Wrong password fails
   await assertFails(
     otherDb.collection("admin_sessions").doc(OTHER_UID).set({
       uid: OTHER_UID,
@@ -206,52 +131,97 @@ test("Verified owner email has direct admin access; non-owner requires SHA-256 s
     })
   );
 
-  // Non-owner cannot update social_settings without verified session
-  await assertFails(
-    otherDb.collection("public_config").doc("social_settings").update({
-      socialLinks: [],
-      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      appIconId: "default",
-      updatedAt: new Date(Date.now() - 1000),
-      updatedBy: OTHER_UID,
-    })
-  );
-
-  // Correct password hash unlocks admin_sessions/{otherUid}
+  // Correct default password hash unlocks admin_sessions/{uid} when admin_secrets/master doesn't exist yet
   await assertSucceeds(
     otherDb.collection("admin_sessions").doc(OTHER_UID).set({
       uid: OTHER_UID,
       email: OTHER_EMAIL,
-      attemptSha256: initialHash,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
       verifiedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Non-owner with verified session can update social_settings
+  // Verified session can publish valid social_settings and admin_meta
   await assertSucceeds(
-    otherDb.collection("public_config").doc("social_settings").update({
+    otherDb.collection("public_config").doc("social_settings").set({
       socialLinks: [
         { id: "tg", platform: "TELEGRAM", title: "تيليجرام", url: "https://t.me/test", isVisible: true },
       ],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
-      appIconId: "emerald_book",
-      updatedAt: new Date(Date.now() - 900),
+      appIconId: "sky_quill",
+      updatedAt: new Date(Date.now() - 1000),
       updatedBy: OTHER_UID,
     })
   );
-
-  // Approved owner rotates password in admin_secrets/master directly
   await assertSucceeds(
-    ownerDb.collection("admin_secrets").doc("master").update({
-      passcodeSha256: rotatedHash,
-      updatedBy: OWNER_UID,
-      updatedAt: new Date(Date.now() - 800),
+    otherDb.collection("public_config").doc("admin_meta").set({
+      hasPasswordConfigured: true,
+      updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Non-owner's old session automatically becomes invalid after rotation!
+  // Invalid appIconId outside allowlist must still be rejected
   await assertFails(
-    otherDb.collection("public_config").doc("social_settings").update({
+    otherDb.collection("public_config").doc("social_settings").set({
+      socialLinks: [],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "malicious_icon_id",
+      updatedAt: new Date(Date.now() - 1000),
+      updatedBy: OTHER_UID,
+    })
+  );
+});
+
+test("Rotating password into admin_secrets/master overrides default hash and invalidates old sessions", async () => {
+  const rotatedHash = sha256Hex("NewPassCode2027");
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  const otherDb = testEnv.authenticatedContext(OTHER_UID, {
+    email: OTHER_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  // Both start with default password sessions
+  await assertSucceeds(
+    adminDb.collection("admin_sessions").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
+      verifiedAt: new Date(Date.now() - 2000),
+    })
+  );
+  await assertSucceeds(
+    otherDb.collection("admin_sessions").doc(OTHER_UID).set({
+      uid: OTHER_UID,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
+      verifiedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Verified admin creates admin_secrets/master with rotated hash
+  await assertSucceeds(
+    adminDb.collection("admin_secrets").doc("master").set({
+      passcodeSha256: rotatedHash,
+      updatedBy: ADMIN_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Old default password hash can NO longer create a session
+  await assertFails(
+    otherDb.collection("admin_sessions").doc(OTHER_UID).set({
+      uid: OTHER_UID,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
+      verifiedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Old session can NO longer write social_settings
+  await assertFails(
+    otherDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
       appIconId: "crimson_crest",
@@ -260,43 +230,42 @@ test("Verified owner email has direct admin access; non-owner requires SHA-256 s
     })
   );
 
-  // Approved owner retains direct access even after password rotation
+  // Refreshing session with rotated hash succeeds and restores access
   await assertSucceeds(
-    ownerDb.collection("public_config").doc("social_settings").update({
+    adminDb.collection("admin_sessions").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      attemptSha256: rotatedHash,
+      verifiedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
       appIconId: "royal_indigo",
-      updatedAt: new Date(Date.now() - 400),
-      updatedBy: OWNER_UID,
+      updatedAt: new Date(Date.now() - 300),
+      updatedBy: ADMIN_UID,
     })
   );
 });
 
-test("Cross-user session hijack and unverified email are rejected", async () => {
-  const secretHash = sha256Hex("KnownSecret");
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore().collection("admin_secrets").doc("master").set({
-      passcodeSha256: secretHash,
-      updatedBy: OWNER_UID,
-    });
-  });
-
-  const unverifiedOwnerDb = testEnv.authenticatedContext(OWNER_UID, {
-    email: OWNER_EMAIL,
+test("Cross-user session hijack, unverified email, and legacy admin_access probe are rejected", async () => {
+  const unverifiedDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
     email_verified: false,
   }).firestore();
   await assertFails(
-    unverifiedOwnerDb.collection("admin_sessions").doc(OWNER_UID).set({
-      uid: OWNER_UID,
-      attemptSha256: secretHash,
+    unverifiedDb.collection("admin_sessions").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
     })
   );
   await assertFails(
-    unverifiedOwnerDb.collection("public_config").doc("social_settings").set({
+    unverifiedDb.collection("public_config").doc("social_settings").set({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
       appIconId: "default",
-      updatedBy: OWNER_UID,
+      updatedBy: ADMIN_UID,
     })
   );
 
@@ -304,14 +273,23 @@ test("Cross-user session hijack and unverified email are rejected", async () => 
     email: OTHER_EMAIL,
     email_verified: true,
   }).firestore();
-  // Bob cannot read or overwrite owner's session
-  await assertFails(bobDb.collection("admin_sessions").doc(OWNER_UID).get());
+  // Bob cannot read or overwrite another user's session
+  await assertFails(bobDb.collection("admin_sessions").doc(ADMIN_UID).get());
   await assertFails(
-    bobDb.collection("admin_sessions").doc(OWNER_UID).set({
-      uid: OWNER_UID,
-      attemptSha256: secretHash,
+    bobDb.collection("admin_sessions").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      attemptSha256: DEFAULT_PASSWORD_HASH,
     })
   );
+
+  // Removed legacy admin_access probe is strictly denied
+  const verifiedDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  await assertFails(verifiedDb.collection("admin_access").doc("status").get());
+  await assertFails(bobDb.collection("admin_access").doc("status").get());
+
   // Arbitrary collection denied
   await assertFails(bobDb.collection("other_collection").doc("x").get());
 });
