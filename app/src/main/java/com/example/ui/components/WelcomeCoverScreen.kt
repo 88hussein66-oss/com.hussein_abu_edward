@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,6 +84,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.repository.DeveloperSettingsState
 import com.example.ui.theme.CairoFontFamily
+import com.example.util.AppIconPreset
 import com.example.util.UpdateCheckResult
 import kotlin.math.PI
 import kotlin.math.cos
@@ -392,6 +394,9 @@ fun WelcomeCoverScreen(
                         .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val activeIconPreset = remember(devState.appIconId) {
+                        AppIconPreset.fromId(devState.appIconId)
+                    }
                     Box(
                         modifier = Modifier
                             .size(92.dp)
@@ -401,14 +406,16 @@ fun WelcomeCoverScreen(
                                     colors = listOf(Color.White, Color(0xFFE0F2FE))
                                 )
                             )
-                            .border(2.2.dp, Color(0xFF0EA5E9), CircleShape),
+                            .border(2.5.dp, Color(0xFF0EA5E9), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MenuBook,
-                            contentDescription = null,
-                            tint = Color(0xFF0284C7),
-                            modifier = Modifier.size(46.dp)
+                        Image(
+                            painter = painterResource(activeIconPreset.previewResId),
+                            contentDescription = activeIconPreset.titleAr,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
                         )
                     }
 

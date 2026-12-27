@@ -3,6 +3,8 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.R
+import com.example.util.AppIconManager
+import com.example.util.AppIconPreset
 import com.example.util.OperationType
 import com.example.util.handleFirestoreError
 import com.example.util.sha256Hex
@@ -51,6 +53,7 @@ const val DEFAULT_GITHUB_REPO = "88hussein66-oss/com.hussein_abu_edward"
 data class DeveloperSettingsState(
     val socialLinks: List<SocialLinkItem> = emptyList(),
     val githubRepo: String = DEFAULT_GITHUB_REPO,
+    val appIconId: String = AppIconPreset.DEFAULT.id,
     val isCloudSynced: Boolean = false,
     val cloudStatusMessage: String? = null
 )
@@ -107,9 +110,11 @@ class DeveloperSettingsManager(
         }
         val savedRepo = prefs.getString("github_repo", null)
         val githubRepo = if (savedRepo.isNullOrBlank()) DEFAULT_GITHUB_REPO else savedRepo
+        val savedIconId = AppIconPreset.fromId(prefs.getString("app_icon_id", AppIconPreset.DEFAULT.id)).id
         return DeveloperSettingsState(
             socialLinks = links,
             githubRepo = githubRepo,
+            appIconId = savedIconId,
             isCloudSynced = false
         )
     }
@@ -156,10 +161,18 @@ class DeveloperSettingsManager(
         }
 
         val finalLinks = parsedRemote ?: _state.value.socialLinks
-        cacheLocalState(finalLinks, remoteRepo)
+        val remoteIconRaw = snapshot.getString("appIconId")
+        val finalIconId = if (!remoteIconRaw.isNullOrBlank()) {
+            AppIconPreset.fromId(remoteIconRaw).id
+        } else {
+            _state.value.appIconId
+        }
+        cacheLocalState(finalLinks, remoteRepo, finalIconId)
+        AppIconManager.scheduleIconUpdate(appContext, finalIconId)
         _state.value = _state.value.copy(
             socialLinks = finalLinks,
             githubRepo = remoteRepo,
+            appIconId = finalIconId,
             isCloudSynced = true
         )
     }
@@ -189,7 +202,11 @@ class DeveloperSettingsManager(
         }
     }
 
-    private fun cacheLocalState(links: List<SocialLinkItem>, githubRepo: String) {
+    private fun cacheLocalState(
+        links: List<SocialLinkItem>,
+        githubRepo: String,
+        appIconId: String = _state.value.appIconId
+    ) {
         val arr = JSONArray()
         for (item in links) {
             val obj = JSONObject()
@@ -203,11 +220,12 @@ class DeveloperSettingsManager(
         prefs.edit()
             .putString("social_links_json", arr.toString())
             .putString("github_repo", githubRepo)
+            .putString("app_icon_id", AppIconPreset.fromId(appIconId).id)
             .apply()
     }
 
     private fun saveLinks(links: List<SocialLinkItem>) {
-        cacheLocalState(links, _state.value.githubRepo)
+        cacheLocalState(links, _state.value.githubRepo, _state.value.appIconId)
         _state.value = _state.value.copy(socialLinks = links)
         syncSocialSettingsAsync()
     }
@@ -257,9 +275,17 @@ class DeveloperSettingsManager(
             .removeSuffix("/")
             .removeSuffix(".git")
             .take(200)
-        cacheLocalState(_state.value.socialLinks, cleaned)
+        cacheLocalState(_state.value.socialLinks, cleaned, _state.value.appIconId)
         _state.value = _state.value.copy(githubRepo = cleaned)
         syncSocialSettingsAsync()
+    }
+
+    suspend fun publishAppIconUpdate(iconId: String): Result<Unit> {
+        val preset = AppIconPreset.fromId(iconId)
+        cacheLocalState(_state.value.socialLinks, _state.value.githubRepo, preset.id)
+        AppIconManager.scheduleIconUpdate(appContext, preset.id)
+        _state.value = _state.value.copy(appIconId = preset.id)
+        return publishSocialSettingsToCloud()
     }
 
     private fun syncSocialSettingsAsync() {
@@ -293,6 +319,7 @@ class DeveloperSettingsManager(
             val payload = mapOf(
                 "socialLinks" to linksPayload,
                 "githubRepo" to _state.value.githubRepo.take(200),
+                "appIconId" to AppIconPreset.fromId(_state.value.appIconId).id,
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )

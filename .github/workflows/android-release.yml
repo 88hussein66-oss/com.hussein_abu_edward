@@ -42,6 +42,31 @@ jobs:
             touch .env.example
           fi
 
+      - name: Setup google-services.json (from secret or CI fallback)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n' | base64 -d > app/google-services.json 2>/dev/null || true
+            fi
+          fi
+          if [ -f app/google-services.json ]; then
+            echo "google-services.json is configured."
+            rm -f app/src/main/res/values/ci_google_services_fallback.xml
+          else
+            echo "::warning::app/google-services.json is missing; creating CI fallback resource for compilation. Add GOOGLE_SERVICES_JSON secret in GitHub for Firebase Auth/Firestore."
+            cat << 'EOF' > app/src/main/res/values/ci_google_services_fallback.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="default_web_client_id" translatable="false"></string>
+          </resources>
+          EOF
+            echo "HAS_GS_MISSING=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Setup debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
@@ -100,4 +125,8 @@ jobs:
             echo "⬇️ **[اضغط هنا لتحميل ملف ExamPrinter-hussein_abu1_edward.apk مباشرة](https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.name }}/ExamPrinter-hussein_abu1_edward.apk)**"
             echo ""
             echo "📌 ملاحظة: بعد تثبيت هذا الإصدار، ستصل جميع التحديثات القادمة وتُنزَّل وتُثبَّت تلقائياً من داخل التطبيق دون الحاجة للدخول إلى GitHub."
+            if [ "${HAS_GS_MISSING:-false}" = "true" ]; then
+              echo ""
+              echo "⚠️ تنبيه: لم يتم العثور على Secret باسم \`GOOGLE_SERVICES_JSON\` في إعدادات المستودع. تم بناء التطبيق بنجاح، ولتفعيل المزامنة السحابية وتحديث الأيقونة عن بُعد من نسخة GitHub أضف محتوى \`app/google-services.json\` كـ Secret باسم \`GOOGLE_SERVICES_JSON\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

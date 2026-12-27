@@ -36,6 +36,7 @@ import com.example.ui.components.DeveloperSettingsDialog
 import com.example.ui.components.InAppUpdateDialog
 import com.example.ui.components.WelcomeCoverScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.AppIconManager
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
 import com.example.util.configureAppCheck
@@ -55,6 +56,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Apply any remote admin launcher icon update safely when leaving foreground
+        AppIconManager.applyPendingIconIfNeeded(this)
     }
 }
 
@@ -165,6 +172,9 @@ fun ExamWriterRootApp(
             },
             onSaveGithubRepo = { repo ->
                 devManager.updateGithubRepo(repo)
+            },
+            onSelectAppIcon = { iconId ->
+                devManager.publishAppIconUpdate(iconId)
             },
             onChangePin = { newPin ->
                 devManager.updateRemotePin(newPin)

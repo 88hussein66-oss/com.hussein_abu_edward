@@ -24,6 +24,10 @@
           "type": "string",
           "description": "GitHub owner/repo identifier for update checks."
         },
+        "appIconId": {
+          "type": "string",
+          "description": "Selected built-in adaptive launcher icon preset ID broadcast to all installed apps."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"

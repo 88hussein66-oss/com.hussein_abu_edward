@@ -36,13 +36,19 @@ service cloud.firestore {
       return value is string && value.matches('^[0-9a-f]{64}$');
     }
 
+    function isValidAppIconId(value) {
+      return value is string &&
+        value in ['default', 'sky_quill', 'emerald_book', 'crimson_crest', 'royal_indigo', 'school_gold'];
+    }
+
     function isValidSocialSettings(data) {
       return data.keys().hasAll(['socialLinks', 'githubRepo']) &&
-        data.keys().hasOnly(['socialLinks', 'githubRepo', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['socialLinks', 'githubRepo', 'appIconId', 'updatedAt', 'updatedBy']) &&
         data.socialLinks is list &&
         data.socialLinks.size() <= 30 &&
         data.githubRepo is string &&
         data.githubRepo.size() <= 200 &&
+        (!('appIconId' in data) || isValidAppIconId(data.appIconId)) &&
         (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy == request.auth.uid));
     }
 

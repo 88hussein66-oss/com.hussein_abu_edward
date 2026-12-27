@@ -193,13 +193,25 @@ test("Server-side SHA-256 verification gates admin_sessions and public_config wr
     })
   );
 
-  // Verified admin can now publish social_settings
+  // Verified admin can now publish social_settings including valid appIconId
   await assertSucceeds(
     ownerDb.collection("public_config").doc("social_settings").set({
       socialLinks: [
         { id: "tg", platform: "TELEGRAM", title: "تيليجرام", url: "https://t.me/test", isVisible: true },
       ],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "sky_quill",
+      updatedAt: new Date(Date.now() - 1000),
+      updatedBy: OWNER_UID,
+    })
+  );
+
+  // Invalid appIconId outside allowlist must be rejected
+  await assertFails(
+    ownerDb.collection("public_config").doc("social_settings").set({
+      socialLinks: [],
+      githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "malicious_icon_id",
       updatedAt: new Date(Date.now() - 1000),
       updatedBy: OWNER_UID,
     })
@@ -219,6 +231,7 @@ test("Server-side SHA-256 verification gates admin_sessions and public_config wr
     ownerDb.collection("public_config").doc("social_settings").update({
       socialLinks: [],
       githubRepo: "88hussein66-oss/com.hussein_abu_edward",
+      appIconId: "emerald_book",
       updatedAt: new Date(Date.now() - 500),
       updatedBy: OWNER_UID,
     })

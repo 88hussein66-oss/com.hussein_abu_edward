@@ -26,12 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -95,11 +99,15 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.repository.DeveloperSettingsState
 import com.example.data.repository.SocialLinkItem
 import com.example.data.repository.SocialPlatform
+import com.example.util.AppIconPreset
 import com.example.util.GitHubUpdateChecker
 import com.example.util.UpdateCheckResult
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -129,7 +137,13 @@ private fun attemptAutoSignIn(
     scope: CoroutineScope,
     onDone: () -> Unit
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = try {
+        Firebase.auth
+    } catch (_: Exception) {
+        onDone()
+        return
+    }
+    if (auth.currentUser != null) {
         onDone()
         return
     }
@@ -138,8 +152,11 @@ private fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim()
     } catch (_: Exception) {
+        ""
+    }
+    if (clientId.isBlank()) {
         onDone()
         return
     }
@@ -183,9 +200,12 @@ private fun onGoogleSignInClicked(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim()
     } catch (_: Exception) {
-        onAuthError("تعذر قراءة إعدادات تسجيل الدخول Google")
+        ""
+    }
+    if (clientId.isBlank()) {
+        onAuthError("إعدادات Firebase (google-services.json) غير مضافة في نسخة البناء هذه.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -230,7 +250,9 @@ private fun signOutAdmin(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Exception) {}
                 onComplete()
             }
         }
@@ -249,13 +271,24 @@ fun DeveloperPinDialog(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    val firebaseAuth = remember {
+        try {
+            Firebase.auth
+        } catch (_: Exception) {
+            null
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        }
     }
 
     var isSigningIn by remember { mutableStateOf(false) }
@@ -269,10 +302,10 @@ fun DeveloperPinDialog(
     var errorText by remember { mutableStateOf<String?>(null) }
 
     // Silent sign-in probe when dialog opens
-    LaunchedEffect(Unit) {
-        if (currentUser == null) {
+    LaunchedEffect(firebaseAuth) {
+        if (currentUser == null && firebaseAuth != null) {
             attemptAutoSignIn(context, credentialManager, scope) {
-                currentUser = Firebase.auth.currentUser
+                currentUser = firebaseAuth.currentUser
             }
         }
     }
@@ -626,6 +659,7 @@ fun DeveloperSettingsDialog(
     onAddCustomLink: (platform: SocialPlatform, title: String, url: String) -> Unit,
     onRemoveLink: (id: String) -> Unit,
     onSaveGithubRepo: (String) -> Unit,
+    onSelectAppIcon: suspend (String) -> Result<Unit>,
     onChangePin: suspend (String) -> Result<Unit>,
     onDismiss: () -> Unit
 ) {
@@ -634,6 +668,11 @@ fun DeveloperSettingsDialog(
     var githubRepoInput by remember(state.githubRepo) { mutableStateOf(state.githubRepo) }
     var updateStatus by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
+
+    var selectedIconId by remember(state.appIconId) { mutableStateOf(state.appIconId) }
+    var isPublishingIcon by remember { mutableStateOf(false) }
+    var iconStatusMessage by remember { mutableStateOf<String?>(null) }
+    var iconStatusIsError by remember { mutableStateOf(false) }
 
     var showAddCustomForm by remember { mutableStateOf(false) }
     var customPlatform by remember { mutableStateOf(SocialPlatform.OTHER) }
@@ -851,6 +890,169 @@ fun DeveloperSettingsDialog(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // Section 1B: Remote Automatic App Icon Updater
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "تغيير أيقونة البرنامج وإرسالها كتحديث تلقائي",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = "اختر الأيقونة الجديدة واضغط إرسال؛ ستتغير تلقائياً على جميع الأجهزة عند الخروج من التطبيق دون حاجة لإعادة التثبيت.",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 17.sp
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AppIconPreset.entries.forEach { preset ->
+                                    val isSelected = selectedIconId == preset.id
+                                    val isPublished = state.appIconId == preset.id
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isSelected) 2.2.dp else 1.dp,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .width(96.dp)
+                                            .clickable {
+                                                selectedIconId = preset.id
+                                                iconStatusMessage = null
+                                            }
+                                            .testTag("admin_icon_preset_${preset.id}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.TopEnd) {
+                                                Image(
+                                                    painter = painterResource(preset.previewResId),
+                                                    contentDescription = preset.titleAr,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(56.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                )
+                                                if (isPublished) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "الأيقونة المفعلة",
+                                                        tint = Color(0xFF059669),
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color.White)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = preset.titleAr,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (!isPublishingIcon) {
+                                        isPublishingIcon = true
+                                        iconStatusMessage = null
+                                        iconStatusIsError = false
+                                        scope.launch {
+                                            onSelectAppIcon(selectedIconId)
+                                                .onSuccess {
+                                                    isPublishingIcon = false
+                                                    iconStatusIsError = false
+                                                    val label = AppIconPreset.fromId(selectedIconId).titleAr
+                                                    iconStatusMessage = "تم إرسال تحديث الأيقونة ($label) سحابياً — ستتغير تلقائياً على الشاشة الرئيسية."
+                                                }
+                                                .onFailure { err ->
+                                                    isPublishingIcon = false
+                                                    iconStatusIsError = true
+                                                    iconStatusMessage = "تعذر إرسال التحديث السحابي: ${err.localizedMessage ?: "تأكد من الاتصال"}"
+                                                }
+                                        }
+                                    }
+                                },
+                                enabled = !isPublishingIcon,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_publish_icon_button")
+                            ) {
+                                if (isPublishingIcon) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text("تطبيق وإرسال تحديث الأيقونة للجميع", fontSize = 12.5.sp)
+                            }
+
+                            iconStatusMessage?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    fontSize = 11.5.sp,
+                                    color = if (iconStatusIsError) MaterialTheme.colorScheme.error else Color(0xFF059669),
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
