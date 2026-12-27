@@ -289,6 +289,18 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
+        // Word-like behavior: if user erased the content of a secondary page so it's now empty,
+        // automatically remove that page and move focus back to the end of the previous page.
+        if (idx > 0 &&
+            newText.length < oldText.length &&
+            processedText.isEmpty() &&
+            page.items.isEmpty() &&
+            state.document.pages.size > 1
+        ) {
+            removeEmptySecondaryPageAndFocusPrev(idx)
+            return
+        }
+
         updatePageAt(idx) { it.copy(wordBody = processedText, wordSpans = updatedSpans) }
         _uiState.update {
             it.copy(
@@ -453,6 +465,33 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 )
             }
+        }
+    }
+
+    fun removeEmptySecondaryPageAndFocusPrev(pageIndex: Int) {
+        val state = _uiState.value
+        val pages = state.document.pages
+        if (pageIndex <= 0 || pageIndex !in pages.indices || pages.size <= 1) return
+        val targetPage = pages[pageIndex]
+        if (targetPage.wordBody.isNotEmpty() || targetPage.items.isNotEmpty()) return
+
+        keyboardGeminiJob?.cancel()
+        val newPages = pages.toMutableList().apply { removeAt(pageIndex) }
+        val prevIdx = (pageIndex - 1).coerceIn(0, newPages.lastIndex)
+        val prevEndCursor = newPages[prevIdx].wordBody.length
+
+        persistActive(state.document.copy(pages = newPages))
+        _uiState.update { st ->
+            st.copy(
+                currentPageIndex = prevIdx,
+                selectedItemId = null,
+                wordPageFocused = true,
+                wordSelection = TextRange(prevEndCursor),
+                preservedWordSelection = TextRange.Zero,
+                wordFocusRequestToken = st.wordFocusRequestToken + 1,
+                scrollToPageTarget = prevIdx,
+                scrollToPageToken = st.scrollToPageToken + 1
+            )
         }
     }
 

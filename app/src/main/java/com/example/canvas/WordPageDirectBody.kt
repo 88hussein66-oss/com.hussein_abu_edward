@@ -23,6 +23,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -70,7 +75,8 @@ fun WordPageDirectBody(
     onBodyTextChange: (newText: String, newSelection: TextRange) -> Unit,
     onAdjustFractionGap: (deltaPt: Float) -> Unit = {},
     onConvertFractionToFloating: (updatedWordBody: String, numerator: String, denominator: String) -> Unit = { _, _, _ -> },
-    onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit
+    onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit,
+    onDeleteEmptyPageAndFocusPrev: () -> Unit = {}
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -164,10 +170,11 @@ fun WordPageDirectBody(
                                 .onSizeChanged { measured ->
                                     val body = page.wordBody
                                     if (measured.height > availableBodyHeightPx &&
-                                        lastOverflowDispatchedFor != body &&
-                                        body.contains('\n')
+                                        lastOverflowDispatchedFor != body
                                     ) {
-                                        val splitIdx = body.lastIndexOf('\n')
+                                        val splitIdx = body.lastIndexOf('\n').takeIf { it in 1 until body.length - 1 }
+                                            ?: body.lastIndexOf(' ').takeIf { it in 1 until body.length - 1 }
+                                            ?: -1
                                         if (splitIdx > 0 && splitIdx < body.length - 1) {
                                             val keep = body.substring(0, splitIdx).trimEnd('\n')
                                             val overflow = body.substring(splitIdx + 1)
@@ -285,17 +292,22 @@ fun WordPageDirectBody(
                                             break
                                         }
                                     }
-                                    val splitOffset = layout.getLineEnd(lastFittingLine)
+                                    val rawSplit = layout.getLineEnd(lastFittingLine)
                                         .coerceIn(1, (body.length - 1).coerceAtLeast(1))
+                                    val splitOffset = run {
+                                        val lineStart = layout.getLineStart(lastFittingLine)
+                                        val lastBreak = body.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit)
+                                        if (lastBreak > lineStart && lastBreak < body.length) lastBreak else rawSplit
+                                    }
                                     val keepText = body.substring(0, splitOffset).trimEnd('\n')
                                     val overflowRaw = body.substring(splitOffset)
-                                    val leadingNewlines = overflowRaw.indexOfFirst { it != '\n' }
+                                    val leadingTrim = overflowRaw.indexOfFirst { it != '\n' && it != ' ' }
                                         .let { if (it < 0) overflowRaw.length else it }
-                                    val overflowText = overflowRaw.substring(leadingNewlines)
+                                    val overflowText = overflowRaw.substring(leadingTrim)
                                     if (keepText.isNotEmpty() && keepText.length < body.length) {
                                         val cursorPos = tfv.selection.start
                                         val cursorInOverflow = if (cursorPos >= splitOffset) {
-                                            (cursorPos - splitOffset - leadingNewlines).coerceAtLeast(0)
+                                            (cursorPos - splitOffset - leadingTrim).coerceAtLeast(0)
                                         } else {
                                             -1
                                         }
@@ -309,6 +321,18 @@ fun WordPageDirectBody(
                             .fillMaxWidth()
                             .weight(1f)
                             .focusRequester(focusRequester)
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (!isFirstPage &&
+                                    keyEvent.type == KeyEventType.KeyDown &&
+                                    keyEvent.key == Key.Backspace &&
+                                    tfv.text.isEmpty()
+                                ) {
+                                    onDeleteEmptyPageAndFocusPrev()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             .onFocusChanged { focusState ->
                                 if (focusState.isFocused) {
                                     onFocusChange(true)

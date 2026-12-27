@@ -646,10 +646,6 @@ private fun EditableFractionInline(
 
     Column(
         modifier = modifier
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent,
-                RoundedCornerShape(6.dp)
-            )
             .padding(horizontal = 3.dp, vertical = 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(gapPt.coerceIn(-6f, 14f).dp)
@@ -678,15 +674,6 @@ private fun EditableFractionInline(
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (numerator.isEmpty() || isSelected) {
-                                Modifier.border(
-                                    0.7.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                    RoundedCornerShape(4.dp)
-                                )
-                            } else Modifier
-                        )
                         .padding(horizontal = 3.dp, vertical = 0.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -730,15 +717,6 @@ private fun EditableFractionInline(
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (denominator.isEmpty() || isSelected) {
-                                Modifier.border(
-                                    0.7.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                    RoundedCornerShape(4.dp)
-                                )
-                            } else Modifier
-                        )
                         .padding(horizontal = 3.dp, vertical = 0.dp),
                     contentAlignment = Alignment.Center
                 ) {

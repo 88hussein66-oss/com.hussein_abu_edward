@@ -701,32 +701,33 @@ fun ExamCanvasScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Optional update banner strip when a newer GitHub release is detected
+            // Minimal update logo banner when a newer release is available
             if (availableUpdate != null) {
                 Surface(
-                    color = Color(0xFFFEF3C7),
+                    color = Color(0xFF0284C7),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenUpdateDialog() }
+                        .testTag("editor_update_banner")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                     ) {
                         Icon(
                             imageVector = Icons.Default.SystemUpdate,
-                            contentDescription = null,
-                            tint = Color(0xFF92400E),
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "تحديث",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "يتوفر تحديث جديد (${availableUpdate.latestVersion}) — اضغط للتنزيل والتثبيت",
-                            fontSize = 12.sp,
+                            text = "تحديث",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF92400E),
+                            color = Color.White,
                             maxLines = 1
                         )
                     }
@@ -1237,6 +1238,9 @@ fun ExamCanvasScreen(
                                         },
                                         onPageOverflow = { keepText, overflowText, cursorInOverflow ->
                                             viewModel.handlePageWordOverflow(pageIndex, keepText, overflowText, cursorInOverflow)
+                                        },
+                                        onDeleteEmptyPageAndFocusPrev = {
+                                            viewModel.removeEmptySecondaryPageAndFocusPrev(pageIndex)
                                         }
                                     )
 

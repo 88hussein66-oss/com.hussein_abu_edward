@@ -280,19 +280,12 @@ fun HomeScreen(
                                     tint = Color(0xFFB45309),
                                     modifier = Modifier.size(26.dp)
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "شعار تحديث: يتوفر إصدار جديد (v${availableUpdateBanner.latestVersion})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF92400E)
-                                    )
-                                    Text(
-                                        text = "نسختك الحالية (v${BuildConfig.VERSION_NAME}) قديمة • اضغط للتنزيل والتثبيت الداخلي",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF78350F)
-                                    )
-                                }
+                                Text(
+                                    text = "تحديث",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E)
+                                )
                             }
                         }
                     }

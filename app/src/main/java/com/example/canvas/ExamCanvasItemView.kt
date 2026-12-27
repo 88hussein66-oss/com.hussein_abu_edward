@@ -149,7 +149,7 @@ fun ExamCanvasItemView(
                 )
             }
             .then(
-                if (isSelected) {
+                if (isSelected && item.type != ExamItemType.FRACTION) {
                     Modifier
                         .border(1.2.dp, SelectionBlue, RoundedCornerShape(3.dp))
                         .background(SelectionBlue.copy(alpha = 0.04f), RoundedCornerShape(3.dp))

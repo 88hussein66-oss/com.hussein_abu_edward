@@ -142,19 +142,12 @@ fun WelcomeScreen(
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "يتوفر تحديث جديد للبرنامج (v${availableUpdate.latestVersion})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "نسختك قديمة • اضغط هنا للتحديث الداخلي الآن",
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.9f)
-                            )
-                        }
+                        Text(
+                            text = "تحديث",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = Color.White
+                        )
                     }
                 }
             } else {
