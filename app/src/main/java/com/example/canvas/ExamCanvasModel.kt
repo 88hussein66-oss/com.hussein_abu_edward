@@ -105,7 +105,7 @@ enum class HeaderOrnament(val labelAr: String) {
 
 data class ExamHeaderFooter(
     val showHeader: Boolean = true,
-    val showFooter: Boolean = false,
+    val showFooter: Boolean = true,
     val borderStyle: PageBorderStyle = PageBorderStyle.DASH_DOT,
     val headerRibbonStyle: HeaderRibbonStyle = HeaderRibbonStyle.SWALLOW_TAIL,
     val headerDividerStyle: HeaderDividerStyle = HeaderDividerStyle.DOUBLE_LINE,
@@ -498,7 +498,7 @@ object ExamCanvasJson {
         }
         return ExamHeaderFooter(
             showHeader = obj.optBoolean("showHeader", true),
-            showFooter = obj.optBoolean("showFooter", false),
+            showFooter = obj.optBoolean("showFooter", true),
             borderStyle = border,
             headerRibbonStyle = ribbon,
             headerDividerStyle = divider,

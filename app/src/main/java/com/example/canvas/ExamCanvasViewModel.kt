@@ -407,12 +407,12 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val nextCursorTarget: Int
         if (!isCreatingNewPageBelow) {
             val existingNext = newPages[nextIdx]
-            val mergedNextBody = if (existingNext.wordBody.isBlank()) {
-                overflowText
-            } else {
-                "$overflowText\n${existingNext.wordBody}"
+            val mergedNextBody = when {
+                existingNext.wordBody.isBlank() -> overflowText
+                overflowText.isEmpty() -> existingNext.wordBody
+                else -> "$overflowText\n${existingNext.wordBody}"
             }
-            val existingShift = if (existingNext.wordBody.isBlank()) 0 else overflowText.length + 1
+            val existingShift = if (existingNext.wordBody.isBlank() || overflowText.isEmpty()) 0 else overflowText.length + 1
             val shiftedExistingSpans = existingNext.wordSpans.map { sp ->
                 sp.copy(
                     start = (sp.start + existingShift).coerceIn(0, mergedNextBody.length),
@@ -1624,7 +1624,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 DocxImporter.importFromUri(getApplication(), uri, repository)
             }
             val importedDoc = result.document?.let { doc ->
-                doc.copy(headerFooter = doc.headerFooter.copy(showFooter = false))
+                doc.copy(headerFooter = doc.headerFooter.copy(showHeader = true, showFooter = true))
             }
             if (importedDoc == null) {
                 _uiState.update {

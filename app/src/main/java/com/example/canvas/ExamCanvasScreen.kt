@@ -73,6 +73,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -167,6 +168,7 @@ fun ExamCanvasScreen(
 
     LaunchedEffect(state.scrollToPageToken) {
         if (state.scrollToPageToken > 0) {
+            withFrameNanos { }
             val target = state.scrollToPageTarget.coerceIn(0, (state.document.pages.size - 1).coerceAtLeast(0))
             pagesListState.animateScrollToItem(target)
         }

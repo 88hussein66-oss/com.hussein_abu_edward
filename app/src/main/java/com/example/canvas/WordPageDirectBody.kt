@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -13,9 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -33,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.components.WordRichTextEditor
 import com.example.ui.theme.CairoFontFamily
 import com.example.util.MathExpressionEngine
+import kotlinx.coroutines.delay
 
 /**
  * Direct Word-like editable paper body inside an A4 sheet.
@@ -98,9 +104,11 @@ fun WordPageDirectBody(
     val bottomPadDp = (margins.bottomMarginFromEdgePt * scale).coerceAtLeast(2f).dp
     val sideDp = (sidePt * scale).dp
 
-    val availableBodyHeightPx = with(density) {
+    val fallbackBodyHeightPx = with(density) {
         (paperHeightPx - topDp.toPx() - bottomPadDp.toPx()).coerceAtLeast(36f)
     }
+    var measuredBodyHeightPx by remember(page.id) { mutableFloatStateOf(0f) }
+    val availableBodyHeightPx = if (measuredBodyHeightPx > 36f) measuredBodyHeightPx else fallbackBodyHeightPx
 
     val scaledFontSp = (page.wordFontSizeSp.coerceIn(1f, 72f) * scale).coerceAtLeast(1f)
     val scaledLineHeightSp = (scaledFontSp * page.wordLineSpacing.coerceIn(0.85f, 3.0f))
@@ -134,9 +142,14 @@ fun WordPageDirectBody(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequestToken, isFocused) {
         if (focusRequestToken > 0 && isFocused) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Exception) {
+            repeat(4) { attempt ->
+                try {
+                    withFrameNanos { }
+                    focusRequester.requestFocus()
+                    return@LaunchedEffect
+                } catch (_: Exception) {
+                    if (attempt < 3) delay(60L)
+                }
             }
         }
     }
@@ -158,7 +171,15 @@ fun WordPageDirectBody(
             .clipToBounds()
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { measured ->
+                        if (measured.height > 0) {
+                            measuredBodyHeightPx = measured.height.toFloat()
+                        }
+                    }
+            ) {
                 if (MathExpressionEngine.containsMathMarkup(page.wordBody)) {
                     Box(
                         modifier = Modifier
@@ -166,26 +187,40 @@ fun WordPageDirectBody(
                             .weight(1f)
                             .clipToBounds()
                     ) {
+                        var mathMeasuredHeightPx by remember(page.id) { mutableFloatStateOf(0f) }
+                        LaunchedEffect(mathMeasuredHeightPx, page.wordBody, availableBodyHeightPx) {
+                            val body = page.wordBody
+                            if (body.length >= 2 &&
+                                mathMeasuredHeightPx > availableBodyHeightPx - 1f &&
+                                lastOverflowDispatchedFor != body
+                            ) {
+                                val trailingNewlineSplit = if (body.endsWith('\n')) body.length - 1 else -1
+                                val splitIdx = when {
+                                    trailingNewlineSplit > 0 -> trailingNewlineSplit
+                                    else -> body.lastIndexOf('\n').takeIf { it in 1 until body.length }
+                                        ?: body.lastIndexOf(' ').takeIf { it in 1 until body.length }
+                                        ?: -1
+                                }
+                                if (splitIdx > 0 && splitIdx < body.length) {
+                                    val keep = body.substring(0, splitIdx).trimEnd('\n')
+                                    val overflowRaw = body.substring(splitIdx)
+                                    val leadingTrim = overflowRaw.indexOfFirst { it != '\n' && it != ' ' }
+                                        .let { if (it < 0) overflowRaw.length else it }
+                                    val overflow = overflowRaw.substring(leadingTrim)
+                                    if (keep.isNotEmpty() && keep.length < body.length) {
+                                        lastOverflowDispatchedFor = body
+                                        onPageOverflow(keep, overflow, overflow.length)
+                                    }
+                                }
+                            }
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .wrapContentHeight(unbounded = true, align = Alignment.Top)
                                 .onSizeChanged { measured ->
-                                    val body = page.wordBody
-                                    if (measured.height > availableBodyHeightPx &&
-                                        lastOverflowDispatchedFor != body
-                                    ) {
-                                        val splitIdx = body.lastIndexOf('\n').takeIf { it in 1 until body.length - 1 }
-                                            ?: body.lastIndexOf(' ').takeIf { it in 1 until body.length - 1 }
-                                            ?: -1
-                                        if (splitIdx > 0 && splitIdx < body.length - 1) {
-                                            val keep = body.substring(0, splitIdx).trimEnd('\n')
-                                            val overflow = body.substring(splitIdx + 1)
-                                            if (keep.isNotEmpty() && keep.length < body.length) {
-                                                lastOverflowDispatchedFor = body
-                                                onPageOverflow(keep, overflow, overflow.length)
-                                            }
-                                        }
-                                    }
+                                    mathMeasuredHeightPx = measured.height.toFloat()
                                 }
                         ) {
                             WordRichTextEditor(
@@ -239,6 +274,52 @@ fun WordPageDirectBody(
                         )
                     }
 
+                    var lastTextLayout by remember(page.id) { mutableStateOf<TextLayoutResult?>(null) }
+                    LaunchedEffect(lastTextLayout, page.wordBody, availableBodyHeightPx) {
+                        val layout = lastTextLayout ?: return@LaunchedEffect
+                        val body = page.wordBody
+                        if (body.length < 2 || layout.lineCount <= 1) return@LaunchedEffect
+                        if (layout.layoutInput.text.text != body) return@LaunchedEffect
+                        if (lastOverflowDispatchedFor == body) return@LaunchedEffect
+
+                        val thresholdPx = (availableBodyHeightPx - 1f).coerceAtLeast(18f)
+                        val totalHeight = layout.getLineBottom(layout.lineCount - 1)
+                        if (totalHeight <= thresholdPx) return@LaunchedEffect
+
+                        var lastFittingLine = 0
+                        for (line in 0 until layout.lineCount) {
+                            if (layout.getLineBottom(line) <= thresholdPx) {
+                                lastFittingLine = line
+                            } else {
+                                break
+                            }
+                        }
+                        val lineEndVisible = layout.getLineEnd(lastFittingLine, visibleEnd = true)
+                        val lineEndFull = layout.getLineEnd(lastFittingLine, visibleEnd = false)
+                        val rawSplit = (if (lineEndVisible in 1 until body.length) lineEndVisible else lineEndFull)
+                            .coerceIn(1, (body.length - 1).coerceAtLeast(1))
+                        val splitOffset = run {
+                            val lineStart = layout.getLineStart(lastFittingLine)
+                            val lastBreak = body.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit)
+                            if (lastBreak > lineStart && lastBreak < body.length) lastBreak else rawSplit
+                        }
+                        val keepText = body.substring(0, splitOffset).trimEnd('\n')
+                        val overflowRaw = body.substring(splitOffset)
+                        val leadingTrim = overflowRaw.indexOfFirst { it != '\n' && it != ' ' }
+                            .let { if (it < 0) overflowRaw.length else it }
+                        val overflowText = overflowRaw.substring(leadingTrim)
+                        if (keepText.isNotEmpty() && keepText.length < body.length) {
+                            val cursorPos = (activeSelection?.start ?: tfv.selection.start).coerceIn(0, body.length)
+                            val cursorInOverflow = if (cursorPos >= splitOffset) {
+                                (cursorPos - splitOffset - leadingTrim).coerceAtLeast(0)
+                            } else {
+                                -1
+                            }
+                            lastOverflowDispatchedFor = body
+                            onPageOverflow(keepText, overflowText, cursorInOverflow)
+                        }
+                    }
+
                     val richTransformation = remember(
                         page.id,
                         page.wordBody,
@@ -279,45 +360,7 @@ fun WordPageDirectBody(
                         visualTransformation = richTransformation,
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         onTextLayout = { layout ->
-                            val body = tfv.text
-                            if (body.length >= 2 &&
-                                layout.lineCount > 1 &&
-                                lastOverflowDispatchedFor != body
-                            ) {
-                                val totalHeight = layout.getLineBottom(layout.lineCount - 1)
-                                if (totalHeight > availableBodyHeightPx - 2f) {
-                                    var lastFittingLine = 0
-                                    for (line in 0 until layout.lineCount) {
-                                        if (layout.getLineBottom(line) <= availableBodyHeightPx - 2f) {
-                                            lastFittingLine = line
-                                        } else {
-                                            break
-                                        }
-                                    }
-                                    val rawSplit = layout.getLineEnd(lastFittingLine)
-                                        .coerceIn(1, (body.length - 1).coerceAtLeast(1))
-                                    val splitOffset = run {
-                                        val lineStart = layout.getLineStart(lastFittingLine)
-                                        val lastBreak = body.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit)
-                                        if (lastBreak > lineStart && lastBreak < body.length) lastBreak else rawSplit
-                                    }
-                                    val keepText = body.substring(0, splitOffset).trimEnd('\n')
-                                    val overflowRaw = body.substring(splitOffset)
-                                    val leadingTrim = overflowRaw.indexOfFirst { it != '\n' && it != ' ' }
-                                        .let { if (it < 0) overflowRaw.length else it }
-                                    val overflowText = overflowRaw.substring(leadingTrim)
-                                    if (keepText.isNotEmpty() && keepText.length < body.length) {
-                                        val cursorPos = tfv.selection.start
-                                        val cursorInOverflow = if (cursorPos >= splitOffset) {
-                                            (cursorPos - splitOffset - leadingTrim).coerceAtLeast(0)
-                                        } else {
-                                            -1
-                                        }
-                                        lastOverflowDispatchedFor = body
-                                        onPageOverflow(keepText, overflowText, cursorInOverflow)
-                                    }
-                                }
-                            }
+                            lastTextLayout = layout
                         },
                         modifier = Modifier
                             .fillMaxWidth()
