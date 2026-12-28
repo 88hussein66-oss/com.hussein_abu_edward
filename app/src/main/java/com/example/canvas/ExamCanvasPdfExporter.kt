@@ -711,17 +711,15 @@ object ExamCanvasPdfExporter {
         isLastPage: Boolean,
         baseTypeface: Typeface
     ) {
-        val topPt = if (isFirstPage && hf.showHeader) {
-            OfficialHeaderMetrics.HEADER_DIVIDER_Y + 10f
-        } else {
-            OfficialHeaderMetrics.BORDER_INSET + 14f
-        }
-        val bottomPt = if (isLastPage && hf.showFooter) {
-            OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f
-        } else {
-            PAGE_HEIGHT - OfficialHeaderMetrics.BORDER_INSET - 6f
-        }
-        val sidePt = OfficialHeaderMetrics.BORDER_INSET + 14f
+        val margins = ExamPageMargins.resolve(
+            page = page,
+            headerFooter = hf,
+            isFirstPage = isFirstPage,
+            isLastPage = isLastPage
+        )
+        val topPt = margins.topPt
+        val bottomPt = margins.bottomYpt
+        val sidePt = margins.sidePt
         val availW = (PAGE_WIDTH - sidePt * 2f).coerceAtLeast(120f).toInt()
         val fontSizePt = page.wordFontSizeSp.coerceIn(1f, 72f)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -84,20 +84,18 @@ fun WordPageDirectBody(
     val paperWidthDp = with(density) { paperWidthPx.toDp() }
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
 
-    val topPt = if (isFirstPage && headerFooter.showHeader) {
-        OfficialHeaderMetrics.HEADER_DIVIDER_Y + 10f
-    } else {
-        OfficialHeaderMetrics.BORDER_INSET + 18f
-    }
-    val bottomPt = if (isLastPage && headerFooter.showFooter) {
-        OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f
-    } else {
-        OfficialHeaderMetrics.A4_H - OfficialHeaderMetrics.BORDER_INSET - 6f
-    }
-    val sidePt = OfficialHeaderMetrics.BORDER_INSET + 14f
+    val margins = ExamPageMargins.resolve(
+        page = page,
+        headerFooter = headerFooter,
+        isFirstPage = isFirstPage,
+        isLastPage = isLastPage
+    )
+    val topPt = margins.topPt
+    val bottomPt = margins.bottomYpt
+    val sidePt = margins.sidePt
 
     val topDp = (topPt * scale).dp
-    val bottomPadDp = ((OfficialHeaderMetrics.A4_H - bottomPt) * scale).coerceAtLeast(4f).dp
+    val bottomPadDp = (margins.bottomMarginFromEdgePt * scale).coerceAtLeast(2f).dp
     val sideDp = (sidePt * scale).dp
 
     val availableBodyHeightPx = with(density) {

@@ -31,8 +31,8 @@ data class ParsedDocxPage(
 
 object DocxImporter {
 
-    private const val MAX_LINES_PER_PAGE = 26
-    private const val MAX_CHARS_PER_PAGE = 1350
+    private const val MAX_LINES_PER_PAGE = 42
+    private const val MAX_CHARS_PER_PAGE = 2600
 
     fun importFromUri(
         context: Context,
@@ -418,7 +418,7 @@ object DocxImporter {
         }
 
         paragraphs.forEachIndexed { idx, (paraText, paraSpans) ->
-            val estimatedWrappedLines = (paraText.length / 52).coerceAtLeast(1) + paraText.count { it == '\n' }
+            val estimatedWrappedLines = (paraText.length / 64).coerceAtLeast(1) + paraText.count { it == '\n' }
             if (bodyBuilder.isNotEmpty() &&
                 (lineCount + estimatedWrappedLines > MAX_LINES_PER_PAGE ||
                     bodyBuilder.length + paraText.length > MAX_CHARS_PER_PAGE)

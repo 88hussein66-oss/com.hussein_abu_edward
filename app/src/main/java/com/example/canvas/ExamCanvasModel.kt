@@ -128,8 +128,69 @@ data class ExamPage(
     val wordUnderline: Boolean = false,
     val wordLineSpacing: Float = 1.35f,
     val wordLetterSpacingSp: Float = 0f,
-    val wordFractionGapPt: Float = -1.5f
+    val wordFractionGapPt: Float = -1.5f,
+    // Optional per-page margin overrides in PDF points (null = automatic based on header/footer)
+    val topMarginPt: Float? = null,
+    val bottomMarginPt: Float? = null,
+    val sideMarginPt: Float? = null
 )
+
+data class ResolvedPageMargins(
+    val topPt: Float,
+    val bottomMarginFromEdgePt: Float,
+    val sidePt: Float
+) {
+    val bottomYpt: Float get() = OfficialHeaderMetrics.A4_H - bottomMarginFromEdgePt
+}
+
+object ExamPageMargins {
+    const val MIN_TOP_PT = 6f
+    const val MAX_TOP_PT = 240f
+    const val MIN_BOTTOM_PT = 6f
+    const val MAX_BOTTOM_PT = 240f
+    const val MIN_SIDE_PT = 6f
+    const val MAX_SIDE_PT = 100f
+
+    fun defaultTopPt(headerFooter: ExamHeaderFooter, isFirstPage: Boolean): Float =
+        if (isFirstPage && headerFooter.showHeader) {
+            OfficialHeaderMetrics.HEADER_DIVIDER_Y + 8f
+        } else {
+            OfficialHeaderMetrics.BORDER_INSET + 14f
+        }
+
+    fun defaultBottomMarginPt(headerFooter: ExamHeaderFooter, isLastPage: Boolean): Float =
+        if (isLastPage && headerFooter.showFooter) {
+            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f)
+        } else {
+            OfficialHeaderMetrics.BORDER_INSET + 6f
+        }
+
+    fun defaultSidePt(): Float = OfficialHeaderMetrics.BORDER_INSET + 14f
+
+    fun resolve(
+        page: ExamPage,
+        headerFooter: ExamHeaderFooter,
+        isFirstPage: Boolean,
+        isLastPage: Boolean
+    ): ResolvedPageMargins {
+        val top = (page.topMarginPt ?: defaultTopPt(headerFooter, isFirstPage))
+            .coerceIn(MIN_TOP_PT, MAX_TOP_PT)
+        val bottom = (page.bottomMarginPt ?: defaultBottomMarginPt(headerFooter, isLastPage))
+            .coerceIn(MIN_BOTTOM_PT, MAX_BOTTOM_PT)
+        val side = (page.sideMarginPt ?: defaultSidePt())
+            .coerceIn(MIN_SIDE_PT, MAX_SIDE_PT)
+        return ResolvedPageMargins(
+            topPt = top,
+            bottomMarginFromEdgePt = bottom,
+            sidePt = side
+        )
+    }
+
+    fun ptToCmLabel(pt: Float): String {
+        val cm = pt / 28.3465f
+        return "${"%.1f".format(cm)} سم"
+    }
+}
 
 data class ExamDocument(
     val id: String = UUID.randomUUID().toString(),
@@ -177,6 +238,9 @@ object ExamCanvasJson {
             pObj.put("wordLineSpacing", page.wordLineSpacing.toDouble())
             pObj.put("wordLetterSpacingSp", page.wordLetterSpacingSp.toDouble())
             pObj.put("wordFractionGapPt", page.wordFractionGapPt.toDouble())
+            page.topMarginPt?.let { pObj.put("topMarginPt", it.toDouble()) }
+            page.bottomMarginPt?.let { pObj.put("bottomMarginPt", it.toDouble()) }
+            page.sideMarginPt?.let { pObj.put("sideMarginPt", it.toDouble()) }
             val itemsArr = JSONArray()
             for (item in page.items) {
                 itemsArr.put(encodeItem(item))
@@ -217,7 +281,16 @@ object ExamCanvasJson {
                         wordUnderline = pObj.optBoolean("wordUnderline", false),
                         wordLineSpacing = pObj.optDouble("wordLineSpacing", 1.35).toFloat().coerceIn(0.85f, 3.0f),
                         wordLetterSpacingSp = pObj.optDouble("wordLetterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f),
-                        wordFractionGapPt = pObj.optDouble("wordFractionGapPt", -1.5).toFloat().coerceIn(-6f, 14f)
+                        wordFractionGapPt = pObj.optDouble("wordFractionGapPt", -1.5).toFloat().coerceIn(-6f, 14f),
+                        topMarginPt = if (pObj.has("topMarginPt") && !pObj.isNull("topMarginPt")) {
+                            pObj.optDouble("topMarginPt").toFloat().coerceIn(ExamPageMargins.MIN_TOP_PT, ExamPageMargins.MAX_TOP_PT)
+                        } else null,
+                        bottomMarginPt = if (pObj.has("bottomMarginPt") && !pObj.isNull("bottomMarginPt")) {
+                            pObj.optDouble("bottomMarginPt").toFloat().coerceIn(ExamPageMargins.MIN_BOTTOM_PT, ExamPageMargins.MAX_BOTTOM_PT)
+                        } else null,
+                        sideMarginPt = if (pObj.has("sideMarginPt") && !pObj.isNull("sideMarginPt")) {
+                            pObj.optDouble("sideMarginPt").toFloat().coerceIn(ExamPageMargins.MIN_SIDE_PT, ExamPageMargins.MAX_SIDE_PT)
+                        } else null
                     )
                 )
             }

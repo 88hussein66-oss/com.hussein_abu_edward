@@ -602,6 +602,43 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(statusMessage = "تم حفظ الهامشة والإطار والتوقيع") }
     }
 
+    fun updatePageMargins(
+        pageIndex: Int,
+        topMarginPt: Float?,
+        bottomMarginPt: Float?,
+        sideMarginPt: Float?,
+        applyToAllPages: Boolean,
+        showHeader: Boolean,
+        showFooter: Boolean
+    ) {
+        val doc = _uiState.value.document
+        val normTop = topMarginPt?.coerceIn(ExamPageMargins.MIN_TOP_PT, ExamPageMargins.MAX_TOP_PT)
+        val normBottom = bottomMarginPt?.coerceIn(ExamPageMargins.MIN_BOTTOM_PT, ExamPageMargins.MAX_BOTTOM_PT)
+        val normSide = sideMarginPt?.coerceIn(ExamPageMargins.MIN_SIDE_PT, ExamPageMargins.MAX_SIDE_PT)
+        val updatedPages = doc.pages.mapIndexed { idx, p ->
+            if (applyToAllPages || idx == pageIndex) {
+                p.copy(
+                    topMarginPt = normTop,
+                    bottomMarginPt = normBottom,
+                    sideMarginPt = normSide
+                )
+            } else {
+                p
+            }
+        }
+        val updatedDoc = doc.copy(
+            headerFooter = doc.headerFooter.copy(showHeader = showHeader, showFooter = showFooter),
+            pages = updatedPages
+        )
+        persistActive(updatedDoc)
+        val msg = if (applyToAllPages) {
+            "تم تطبيق الهوامش على جميع الصفحات"
+        } else {
+            "تم تحديث هوامش الصفحة ${pageIndex + 1}"
+        }
+        _uiState.update { it.copy(statusMessage = msg) }
+    }
+
     fun setPageBorderStyle(style: PageBorderStyle) {
         val curr = _uiState.value.document.headerFooter
         persistActive(_uiState.value.document.copy(headerFooter = curr.copy(borderStyle = style)))

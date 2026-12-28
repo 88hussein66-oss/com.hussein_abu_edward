@@ -108,6 +108,7 @@ import androidx.compose.material.icons.filled.Superscript
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -117,6 +118,7 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.theme.CairoFontFamily
 import com.example.util.UpdateCheckResult
@@ -139,6 +141,7 @@ private sealed class ActiveCanvasDialog {
     data object FontSizePicker : ActiveCanvasDialog()
     data object TextSpacing : ActiveCanvasDialog()
     data object PageBorders : ActiveCanvasDialog()
+    data class PageMargins(val pageIndex: Int) : ActiveCanvasDialog()
     data object Watermark : ActiveCanvasDialog()
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
@@ -327,6 +330,29 @@ fun ExamCanvasScreen(
             PageBorderPickerDialog(
                 currentStyle = state.document.headerFooter.borderStyle,
                 onSelectStyle = { style -> viewModel.setPageBorderStyle(style) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        is ActiveCanvasDialog.PageMargins -> {
+            val targetIdx = dialog.pageIndex.coerceIn(0, state.document.pages.lastIndex.coerceAtLeast(0))
+            val targetPage = state.document.pages.getOrElse(targetIdx) { state.currentPage }
+            PageMarginsDialog(
+                pageIndex = targetIdx,
+                totalPages = state.document.pages.size,
+                page = targetPage,
+                headerFooter = state.document.headerFooter,
+                onApply = { topPt, bottomPt, sidePt, applyAll, showHeader, showFooter ->
+                    viewModel.updatePageMargins(
+                        pageIndex = targetIdx,
+                        topMarginPt = topPt,
+                        bottomMarginPt = bottomPt,
+                        sideMarginPt = sidePt,
+                        applyToAllPages = applyAll,
+                        showHeader = showHeader,
+                        showFooter = showFooter
+                    )
+                },
                 onDismiss = { activeDialog = null }
             )
         }
@@ -890,6 +916,12 @@ fun ExamCanvasScreen(
                         { activeDialog = ActiveCanvasDialog.Watermark }
                     )
                     CanvasToolButton(
+                        Icons.Default.Tune,
+                        "الهوامش",
+                        "tool_page_margins",
+                        { activeDialog = ActiveCanvasDialog.PageMargins(state.currentPageIndex) }
+                    )
+                    CanvasToolButton(
                         Icons.Default.Title,
                         "الهامشة",
                         "tool_header_footer",
@@ -1135,23 +1167,49 @@ fun ExamCanvasScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
+                                    .padding(bottom = 2.dp, start = 4.dp, end = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = buildString {
                                         append("صفحة ${pageIndex + 1} من ${state.document.pages.size}")
-                                        if (isFirstPage && isLastPage) append(" • الرأس والتذييل")
-                                        else if (isFirstPage) append(" • الرأس فقط")
-                                        else if (isLastPage) append(" • التذييل فقط")
-                                        else append(" • تكملة")
+                                        val hasH = isFirstPage && state.document.headerFooter.showHeader
+                                        val hasF = isLastPage && state.document.headerFooter.showFooter
+                                        when {
+                                            hasH && hasF -> append(" • الترويسة والتذييل")
+                                            hasH -> append(" • الترويسة")
+                                            hasF -> append(" • التذييل")
+                                        }
+                                        if (page.topMarginPt != null || page.bottomMarginPt != null || page.sideMarginPt != null) {
+                                            append(" • هوامش مخصصة")
+                                        }
                                     },
                                     fontFamily = CairoFontFamily,
                                     fontSize = 11.sp,
                                     fontWeight = if (isActivePage) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isActivePage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isActivePage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                TextButton(
+                                    onClick = { activeDialog = ActiveCanvasDialog.PageMargins(pageIndex) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("page_margins_chip_$pageIndex")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = "هوامش الصفحة ${pageIndex + 1}",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "الهوامش",
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
 
                             // LTR coordinate space so (x, y) match PDF coordinates 1:1
