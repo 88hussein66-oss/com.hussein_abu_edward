@@ -55,10 +55,47 @@ data class WatermarkConfig(
     val bold: Boolean = true
 )
 
+enum class HeaderRibbonStyle(val labelAr: String) {
+    SWALLOW_TAIL("شريط مطوي"),
+    DOUBLE_FRAME("إطار مزدوج"),
+    ARCH_CREST("قوس ملكي"),
+    ROUNDED_PILL("كبسولة أنيقة"),
+    DIAMOND_TAG("وسام ماسي"),
+    NONE("بدون إطار")
+}
+
+enum class HeaderDividerStyle(val labelAr: String) {
+    DOUBLE_LINE("خط مزدوج"),
+    SINGLE_LINE("خط مفرد"),
+    ORNATE_DIAMOND("معين زخرفي"),
+    WAVE("متموج أنيق"),
+    DASHED("متقطع"),
+    NONE("بدون خط")
+}
+
+enum class HeaderOrnament(val labelAr: String) {
+    NONE("بدون شكل"),
+    STARS("نجوم"),
+    CRESCENT_STAR("هلال ونجمة"),
+    ROSETTE("وردة زخرفية"),
+    DIAMONDS("معينات"),
+    LAUREL_CREST("إكليل"),
+    CROWN("تاج التفوق"),
+    CORNER_FLOURISH("زوايا مزخرفة")
+}
+
 data class ExamHeaderFooter(
     val showHeader: Boolean = true,
     val showFooter: Boolean = false,
     val borderStyle: PageBorderStyle = PageBorderStyle.DASH_DOT,
+    val headerRibbonStyle: HeaderRibbonStyle = HeaderRibbonStyle.SWALLOW_TAIL,
+    val headerDividerStyle: HeaderDividerStyle = HeaderDividerStyle.DOUBLE_LINE,
+    val headerOrnament: HeaderOrnament = HeaderOrnament.NONE,
+    val headerAccentColorHex: String = "#000000",
+    val showFooterDivider: Boolean = true,
+    val repeatHeaderOnAllPages: Boolean = false,
+    val repeatFooterOnAllPages: Boolean = false,
+    val allowWriteInFooterMargin: Boolean = false,
     val basmalah: String = "بسم الله الرحمن الرحيم",
     val rightLine1: String = "إدارة",
     val rightLine2: String = "مدرسة ............",
@@ -152,14 +189,16 @@ object ExamPageMargins {
     const val MAX_SIDE_PT = 100f
 
     fun defaultTopPt(headerFooter: ExamHeaderFooter, isFirstPage: Boolean): Float =
-        if (isFirstPage && headerFooter.showHeader) {
+        if ((isFirstPage || headerFooter.repeatHeaderOnAllPages) && headerFooter.showHeader) {
             OfficialHeaderMetrics.HEADER_DIVIDER_Y + 8f
         } else {
             OfficialHeaderMetrics.BORDER_INSET + 14f
         }
 
     fun defaultBottomMarginPt(headerFooter: ExamHeaderFooter, isLastPage: Boolean): Float =
-        if (isLastPage && headerFooter.showFooter) {
+        if (headerFooter.allowWriteInFooterMargin) {
+            OfficialHeaderMetrics.BORDER_INSET + 6f
+        } else if ((isLastPage || headerFooter.repeatFooterOnAllPages) && headerFooter.showFooter) {
             OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f)
         } else {
             OfficialHeaderMetrics.BORDER_INSET + 6f
@@ -337,6 +376,14 @@ object ExamCanvasJson {
         put("showHeader", hf.showHeader)
         put("showFooter", hf.showFooter)
         put("borderStyle", hf.borderStyle.name)
+        put("headerRibbonStyle", hf.headerRibbonStyle.name)
+        put("headerDividerStyle", hf.headerDividerStyle.name)
+        put("headerOrnament", hf.headerOrnament.name)
+        put("headerAccentColorHex", hf.headerAccentColorHex)
+        put("showFooterDivider", hf.showFooterDivider)
+        put("repeatHeaderOnAllPages", hf.repeatHeaderOnAllPages)
+        put("repeatFooterOnAllPages", hf.repeatFooterOnAllPages)
+        put("allowWriteInFooterMargin", hf.allowWriteInFooterMargin)
         put("basmalah", hf.basmalah)
         put("rightLine1", hf.rightLine1)
         put("rightLine2", hf.rightLine2)
@@ -359,10 +406,33 @@ object ExamCanvasJson {
         } catch (_: Exception) {
             PageBorderStyle.DASH_DOT
         }
+        val ribbon = try {
+            HeaderRibbonStyle.valueOf(obj.optString("headerRibbonStyle", HeaderRibbonStyle.SWALLOW_TAIL.name))
+        } catch (_: Exception) {
+            HeaderRibbonStyle.SWALLOW_TAIL
+        }
+        val divider = try {
+            HeaderDividerStyle.valueOf(obj.optString("headerDividerStyle", HeaderDividerStyle.DOUBLE_LINE.name))
+        } catch (_: Exception) {
+            HeaderDividerStyle.DOUBLE_LINE
+        }
+        val ornament = try {
+            HeaderOrnament.valueOf(obj.optString("headerOrnament", HeaderOrnament.NONE.name))
+        } catch (_: Exception) {
+            HeaderOrnament.NONE
+        }
         return ExamHeaderFooter(
             showHeader = obj.optBoolean("showHeader", true),
             showFooter = obj.optBoolean("showFooter", false),
             borderStyle = border,
+            headerRibbonStyle = ribbon,
+            headerDividerStyle = divider,
+            headerOrnament = ornament,
+            headerAccentColorHex = obj.optString("headerAccentColorHex", "#000000").ifBlank { "#000000" },
+            showFooterDivider = obj.optBoolean("showFooterDivider", true),
+            repeatHeaderOnAllPages = obj.optBoolean("repeatHeaderOnAllPages", false),
+            repeatFooterOnAllPages = obj.optBoolean("repeatFooterOnAllPages", false),
+            allowWriteInFooterMargin = obj.optBoolean("allowWriteInFooterMargin", false),
             basmalah = obj.optString("basmalah", "بسم الله الرحمن الرحيم"),
             rightLine1 = obj.optString("rightLine1", "إدارة"),
             rightLine2 = obj.optString("rightLine2", "مدرسة ............"),

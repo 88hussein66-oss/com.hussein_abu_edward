@@ -385,11 +385,12 @@ fun WelcomeCoverScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "تحديث",
+                                    text = "تحديث • الحالي ${availableUpdate.currentVersion} ← الجديد ${availableUpdate.latestVersion}",
                                     fontFamily = CairoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = Color.White
+                                    fontSize = 11.5.sp,
+                                    color = Color.White,
+                                    maxLines = 1
                                 )
                             }
                         }

@@ -1,0 +1,315 @@
+package com.example.canvas
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CairoFontFamily
+
+/**
+ * Interactive top-header designer section with a live preview,
+ * selectable ribbon shapes, decorative ornaments, divider line control (including deleting the line),
+ * print-safe accent colors, and multi-page margin/footer persistence toggles.
+ */
+@Composable
+fun HeaderDesignSection(
+    hf: ExamHeaderFooter,
+    onChange: (ExamHeaderFooter) -> Unit
+) {
+    val accent = HeaderAccentPalette.parseComposeColor(hf.headerAccentColorHex)
+    val density = LocalDensity.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Live mini preview of the top header
+        Text("معاينة مباشرة للهامش العلوي:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(82.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+        ) {
+            if (hf.showHeader) {
+                val pxPerPt = density.density * 0.52f
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (hf.headerOrnament != HeaderOrnament.NONE) {
+                        drawHeaderOrnamentCompose(
+                            ornament = hf.headerOrnament,
+                            insetPx = 4f * density.density,
+                            headerTopPx = 6f * density.density,
+                            headerHeightPx = size.height - 20f * density.density,
+                            pxPerPt = pxPerPt,
+                            accent = accent
+                        )
+                    }
+                    if (hf.headerDividerStyle != HeaderDividerStyle.NONE) {
+                        drawHeaderDividerCompose(
+                            style = hf.headerDividerStyle,
+                            startX = 10f * density.density,
+                            endX = size.width - 10f * density.density,
+                            y = size.height - 10f * density.density,
+                            pxPerPt = pxPerPt,
+                            accent = accent
+                        )
+                    }
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = hf.rightLine2.ifBlank { "المدرسة" },
+                            fontFamily = CairoFontFamily,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1.5f)
+                                .height(46.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawHeaderRibbonCompose(
+                                    style = hf.headerRibbonStyle,
+                                    w = size.width,
+                                    h = size.height,
+                                    pxPerPt = pxPerPt * 1.35f,
+                                    accent = accent
+                                )
+                            }
+                            Text(
+                                text = hf.centerTitle.ifBlank { "عنوان الامتحان" },
+                                fontFamily = CairoFontFamily,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                        Text(
+                            text = hf.leftLine1.ifBlank { "الصف" },
+                            fontFamily = CairoFontFamily,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "الترويسة مخفية — مساحة كاملة للكتابة",
+                        fontFamily = CairoFontFamily,
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            }
+        }
+
+        // Ribbon shapes picker (6 styles)
+        Text("شكل إطار العنوان بالوسط:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HeaderRibbonStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = hf.headerRibbonStyle == style,
+                    onClick = { onChange(hf.copy(headerRibbonStyle = style)) },
+                    label = { Text(style.labelAr, fontSize = 11.5.sp) },
+                    modifier = Modifier.testTag("header_ribbon_${style.name.lowercase()}")
+                )
+            }
+        }
+
+        // Decorative shapes / ornaments (8 attractive shapes)
+        Text("إضافة أشكال وزخارف للهامش العلوي:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HeaderOrnament.entries.forEach { ornament ->
+                FilterChip(
+                    selected = hf.headerOrnament == ornament,
+                    onClick = { onChange(hf.copy(headerOrnament = ornament)) },
+                    label = { Text(ornament.labelAr, fontSize = 11.5.sp) },
+                    modifier = Modifier.testTag("header_ornament_${ornament.name.lowercase()}")
+                )
+            }
+        }
+
+        // Divider line beneath top header (including NONE to delete the line)
+        Text("الخط أسفل الهامش العلوي (أو حذفه):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HeaderDividerStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = hf.headerDividerStyle == style,
+                    onClick = { onChange(hf.copy(headerDividerStyle = style)) },
+                    label = { Text(style.labelAr, fontSize = 11.5.sp) },
+                    modifier = Modifier.testTag("header_divider_${style.name.lowercase()}")
+                )
+            }
+        }
+
+        // Print-safe header accent colors
+        Text("لون تصميم الهامش العلوي:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeaderAccentPalette.options.forEach { (hex, label) ->
+                val swatch = HeaderAccentPalette.parseComposeColor(hex)
+                val selected = hf.headerAccentColorHex.equals(hex, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable { onChange(hf.copy(headerAccentColorHex = hex)) }
+                        .testTag("header_color_${hex.removePrefix("#").lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFCBD5E1),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = label,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Multi-page & writable margin toggles
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            ToggleOptionRow(
+                label = "تكرار الهامش العلوي في كل الصفحات",
+                checked = hf.repeatHeaderOnAllPages,
+                testTag = "toggle_repeat_header",
+                onToggle = { onChange(hf.copy(repeatHeaderOnAllPages = it)) }
+            )
+            ToggleOptionRow(
+                label = "تكرار الهامش السفلي في كل الصفحات",
+                checked = hf.repeatFooterOnAllPages,
+                testTag = "toggle_repeat_footer",
+                onToggle = { onChange(hf.copy(repeatFooterOnAllPages = it)) }
+            )
+            ToggleOptionRow(
+                label = "إظهار الخط أسفل/أعلى التوقيع",
+                checked = hf.showFooterDivider,
+                testTag = "toggle_footer_divider",
+                onToggle = { onChange(hf.copy(showFooterDivider = it)) }
+            )
+            ToggleOptionRow(
+                label = "السماح بالكتابة في مكان الهامش السفلي",
+                checked = hf.allowWriteInFooterMargin,
+                testTag = "toggle_write_in_footer",
+                onToggle = { onChange(hf.copy(allowWriteInFooterMargin = it)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToggleOptionRow(
+    label: String,
+    checked: Boolean,
+    testTag: String,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { onToggle(!checked) }
+            .testTag(testTag)
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onToggle)
+        Text(
+            text = label,
+            fontFamily = CairoFontFamily,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

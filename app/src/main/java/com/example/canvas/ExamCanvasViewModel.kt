@@ -437,7 +437,10 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 wordBold = page.wordBold,
                 wordUnderline = page.wordUnderline,
                 wordLineSpacing = page.wordLineSpacing,
-                wordLetterSpacingSp = page.wordLetterSpacingSp
+                wordLetterSpacingSp = page.wordLetterSpacingSp,
+                topMarginPt = if (state.document.headerFooter.repeatHeaderOnAllPages) page.topMarginPt else null,
+                bottomMarginPt = page.bottomMarginPt,
+                sideMarginPt = page.sideMarginPt
             )
             newPages.add(newPageBelow)
             nextCursorTarget = if (cursorInOverflow >= 0) {
@@ -580,7 +583,10 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             wordBold = state.currentPage.wordBold,
             wordUnderline = state.currentPage.wordUnderline,
             wordLineSpacing = state.currentPage.wordLineSpacing,
-            wordLetterSpacingSp = state.currentPage.wordLetterSpacingSp
+            wordLetterSpacingSp = state.currentPage.wordLetterSpacingSp,
+            topMarginPt = if (state.document.headerFooter.repeatHeaderOnAllPages) state.currentPage.topMarginPt else null,
+            bottomMarginPt = state.currentPage.bottomMarginPt,
+            sideMarginPt = state.currentPage.sideMarginPt
         )
         val updatedPages = state.document.pages + newPage
         val newIndex = updatedPages.lastIndex

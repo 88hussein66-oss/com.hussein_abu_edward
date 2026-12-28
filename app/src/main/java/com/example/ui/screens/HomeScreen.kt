@@ -281,10 +281,11 @@ fun HomeScreen(
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Text(
-                                    text = "تحديث",
+                                    text = "تحديث • الحالي ${availableUpdateBanner.currentVersion} ← الجديد ${availableUpdateBanner.latestVersion}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF92400E)
+                                    color = Color(0xFF92400E),
+                                    maxLines = 1
                                 )
                             }
                         }

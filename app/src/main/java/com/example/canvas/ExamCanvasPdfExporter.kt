@@ -405,10 +405,14 @@ object ExamCanvasPdfExporter {
             drawPageBorderPdf(canvas, hf.borderStyle, inset)
         }
 
+        val accentColor = HeaderAccentPalette.parseAndroidColor(hf.headerAccentColorHex)
+        val shouldShowHeader = hf.showHeader && (isFirstPage || hf.repeatHeaderOnAllPages)
+        val shouldShowFooter = hf.showFooter && (isLastPage || hf.repeatFooterOnAllPages)
+
         // 2. Basmalah sitting cleanly across the top border line with white cutout
-        if (isFirstPage && hf.showHeader && hf.basmalah.isNotBlank()) {
+        if (shouldShowHeader && hf.basmalah.isNotBlank()) {
             val basPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 15f
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
@@ -424,8 +428,20 @@ object ExamCanvasPdfExporter {
             canvas.drawText(hf.basmalah, centerX, inset - (fm.ascent + fm.descent) / 2f, basPaint)
         }
 
-        // 3. Official 3-Column Header with folded swallow-tail banner ribbon
-        if (isFirstPage && hf.showHeader) {
+        // 3. Official 3-Column Header with selectable shape, ornament, color, and divider
+        if (shouldShowHeader) {
+            if (hf.headerOrnament != HeaderOrnament.NONE) {
+                HeaderDesignPdfRenderer.drawOrnament(
+                    canvas = canvas,
+                    ornament = hf.headerOrnament,
+                    pageWidth = PAGE_WIDTH.toFloat(),
+                    inset = inset,
+                    headerTop = OfficialHeaderMetrics.HEADER_TOP,
+                    headerHeight = OfficialHeaderMetrics.HEADER_HEIGHT,
+                    accent = accentColor
+                )
+            }
+
             val sideInset = inset + 12f
             val totalW = PAGE_WIDTH - sideInset * 2f
             val leftColW = totalW * (1.05f / 3.45f)
@@ -436,7 +452,7 @@ object ExamCanvasPdfExporter {
 
             // Left side (صف / مادة / وقت) — matching RTL row End
             val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 11f
                 typeface = boldTf
                 textAlign = Paint.Align.RIGHT
@@ -444,17 +460,17 @@ object ExamCanvasPdfExporter {
             val leftAnchorX = sideInset + leftColW - 4f
             drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint)
 
-            // Center folded swallow-tail ribbon
+            // Center customizable ribbon shape
             val ribbonLeft = sideInset + leftColW
             val ribbonH = 68f
             val ribbonTop = centerY - ribbonH / 2f
             canvas.save()
             canvas.translate(ribbonLeft, ribbonTop)
-            drawSwallowTailRibbonPdf(canvas, centerColW, ribbonH)
+            HeaderDesignPdfRenderer.drawRibbon(canvas, hf.headerRibbonStyle, centerColW, ribbonH, accentColor)
             canvas.restore()
 
             val ribbonTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 11.2f
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
@@ -467,7 +483,7 @@ object ExamCanvasPdfExporter {
 
             // Right side (إدارة / مدرسة / الابتدائية) — matching RTL row Start
             val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 11f
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
@@ -475,52 +491,56 @@ object ExamCanvasPdfExporter {
             val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f
             drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY, rightPaint)
 
-            // Double horizontal divider below header
-            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                style = Paint.Style.STROKE
-                strokeWidth = 1.1f
+            // Customizable divider below header (can be deleted by choosing NONE)
+            if (hf.headerDividerStyle != HeaderDividerStyle.NONE) {
+                val divX1 = inset + 8f
+                val divX2 = PAGE_WIDTH - inset - 8f
+                HeaderDesignPdfRenderer.drawDivider(
+                    canvas = canvas,
+                    style = hf.headerDividerStyle,
+                    startX = divX1,
+                    endX = divX2,
+                    y = OfficialHeaderMetrics.HEADER_DIVIDER_Y,
+                    accent = accentColor
+                )
             }
-            val divX1 = inset + 8f
-            val divX2 = PAGE_WIDTH - inset - 8f
-            val divY = OfficialHeaderMetrics.HEADER_DIVIDER_Y
-            canvas.drawLine(divX1, divY, divX2, divY, divPaint)
-            canvas.drawLine(divX1, divY + 2.6f, divX2, divY + 2.6f, divPaint)
         }
 
-        // 4. Bottom signature divider & editable teachers — ONLY on last page
-        if (isLastPage && hf.showFooter) {
-            val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                style = Paint.Style.STROKE
-                strokeWidth = 1.2f
+        // 4. Bottom signature divider & editable teachers — last page or repeated on all pages
+        if (shouldShowFooter) {
+            if (hf.showFooterDivider) {
+                val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.2f
+                }
+                val divX1 = inset + 8f
+                val divX2 = PAGE_WIDTH - inset - 8f
+                canvas.drawLine(divX1, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divX2, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divPaint)
             }
-            val divX1 = inset + 8f
-            val divX2 = PAGE_WIDTH - inset - 8f
-            canvas.drawLine(divX1, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divX2, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divPaint)
 
             val footerCenterY = OfficialHeaderMetrics.FOOTER_TOP + OfficialHeaderMetrics.FOOTER_HEIGHT / 2f
             val sidePad = inset + 18f
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 11.2f
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
             }
             val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
+                color = accentColor
                 textSize = 10.8f
                 typeface = regularTf
                 textAlign = Paint.Align.CENTER
             }
 
             // Left: معلم المادة
-            val leftSigX = sidePad + 90f
+            val leftSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.25f
             canvas.drawText(hf.subjectTeacherTitle, leftSigX, footerCenterY - 4f, titlePaint)
             canvas.drawText(hf.subjectTeacherName, leftSigX, footerCenterY + 13f, namePaint)
 
             // Right: المعلم العضو
-            val rightSigX = PAGE_WIDTH - sidePad - 90f
+            val rightSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.75f
             canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - 4f, titlePaint)
             canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + 13f, namePaint)
         }

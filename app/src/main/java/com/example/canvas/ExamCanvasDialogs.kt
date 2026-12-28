@@ -939,6 +939,12 @@ fun HeaderFooterEditorDialog(
                 }
 
                 HorizontalDivider()
+                HeaderDesignSection(
+                    hf = hf,
+                    onChange = { hf = it }
+                )
+
+                HorizontalDivider()
                 OutlinedTextField(
                     value = hf.basmalah,
                     onValueChange = { hf = hf.copy(basmalah = it) },

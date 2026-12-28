@@ -25,7 +25,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -46,9 +49,9 @@ object OfficialHeaderMetrics {
     const val HEADER_TOP = 38f
     const val HEADER_HEIGHT = 82f
     const val HEADER_DIVIDER_Y = 128f
-    const val FOOTER_DIVIDER_Y = 780f
-    const val FOOTER_TOP = 784f
-    const val FOOTER_HEIGHT = 36f
+    const val FOOTER_DIVIDER_Y = 766f
+    const val FOOTER_TOP = 770f
+    const val FOOTER_HEIGHT = 50f
 }
 
 @Composable
@@ -66,6 +69,10 @@ fun ExamCanvasOfficialFrameOverlay(
     val density = LocalDensity.current
     val paperWidthDp = with(density) { paperWidthPx.toDp() }
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
+
+    val accentColor = HeaderAccentPalette.parseComposeColor(headerFooter.headerAccentColorHex)
+    val shouldShowHeader = headerFooter.showHeader && (isFirstPage || headerFooter.repeatHeaderOnAllPages)
+    val shouldShowFooter = headerFooter.showFooter && (isLastPage || headerFooter.repeatFooterOnAllPages)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 0. Optional Watermark behind frame content & body text on every page
@@ -86,7 +93,7 @@ fun ExamCanvasOfficialFrameOverlay(
         }
 
         // 2. Top center Basmalah sitting cleanly across the top border line
-        if (isFirstPage && headerFooter.showHeader && headerFooter.basmalah.isNotBlank()) {
+        if (shouldShowHeader && headerFooter.basmalah.isNotBlank()) {
             val basmalahY = ((OfficialHeaderMetrics.BORDER_INSET - 11f) * scale * density.density).roundToInt()
             Box(
                 modifier = Modifier
@@ -105,7 +112,7 @@ fun ExamCanvasOfficialFrameOverlay(
                         fontFamily = CairoFontFamily,
                         fontSize = (15f * scale).coerceAtLeast(8f).sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.Black,
+                        color = accentColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1
                     )
@@ -113,9 +120,24 @@ fun ExamCanvasOfficialFrameOverlay(
             }
         }
 
-        // 3. Official 3-Column Header with folded swallow-tail center ribbon (clickable to edit)
-        if (isFirstPage && headerFooter.showHeader) {
-            val topPx = (OfficialHeaderMetrics.HEADER_TOP * scale * density.density).roundToInt()
+        // 3. Official 3-Column Header with selectable shape, ornament, color, and divider (clickable to edit)
+        if (shouldShowHeader) {
+            val pxPerPt = scale * density.density
+            // Decorative shapes / ornaments flanking the header
+            if (headerFooter.headerOrnament != HeaderOrnament.NONE) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawHeaderOrnamentCompose(
+                        ornament = headerFooter.headerOrnament,
+                        insetPx = OfficialHeaderMetrics.BORDER_INSET * pxPerPt,
+                        headerTopPx = OfficialHeaderMetrics.HEADER_TOP * pxPerPt,
+                        headerHeightPx = OfficialHeaderMetrics.HEADER_HEIGHT * pxPerPt,
+                        pxPerPt = pxPerPt,
+                        accent = accentColor
+                    )
+                }
+            }
+
+            val topPx = (OfficialHeaderMetrics.HEADER_TOP * pxPerPt).roundToInt()
             val sideInsetDp = (OfficialHeaderMetrics.BORDER_INSET + 12f).times(scale).dp
             val headerHeightDp = (OfficialHeaderMetrics.HEADER_HEIGHT * scale).dp
 
@@ -138,12 +160,12 @@ fun ExamCanvasOfficialFrameOverlay(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            HeaderLineText(headerFooter.rightLine1, scale, bold = true)
-                            HeaderLineText(headerFooter.rightLine2, scale, bold = true)
-                            HeaderLineText(headerFooter.rightLine3, scale, bold = true)
+                            HeaderLineText(headerFooter.rightLine1, scale, bold = true, color = accentColor)
+                            HeaderLineText(headerFooter.rightLine2, scale, bold = true, color = accentColor)
+                            HeaderLineText(headerFooter.rightLine3, scale, bold = true, color = accentColor)
                         }
 
-                        // Center folded swallow-tail banner ribbon
+                        // Center customizable banner shape
                         Box(
                             modifier = Modifier
                                 .weight(1.45f)
@@ -151,14 +173,20 @@ fun ExamCanvasOfficialFrameOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawSwallowTailRibbon(size.width, size.height, scale * density.density)
+                                drawHeaderRibbonCompose(
+                                    style = headerFooter.headerRibbonStyle,
+                                    w = size.width,
+                                    h = size.height,
+                                    pxPerPt = pxPerPt,
+                                    accent = accentColor
+                                )
                             }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = (28f * scale).dp, vertical = (6f * scale).dp)
+                                    .padding(horizontal = (24f * scale).dp, vertical = (6f * scale).dp)
                             ) {
                                 Text(
                                     text = headerFooter.centerTitle,
@@ -166,7 +194,7 @@ fun ExamCanvasOfficialFrameOverlay(
                                     fontSize = (11.5f * scale).coerceAtLeast(6f).sp,
                                     lineHeight = (14f * scale).coerceAtLeast(7f).sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.Black,
+                                    color = accentColor,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -177,7 +205,7 @@ fun ExamCanvasOfficialFrameOverlay(
                                     fontSize = (10.5f * scale).coerceAtLeast(5.5f).sp,
                                     lineHeight = (13f * scale).coerceAtLeast(6.5f).sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.Black,
+                                    color = accentColor,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -191,43 +219,57 @@ fun ExamCanvasOfficialFrameOverlay(
                             horizontalAlignment = Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            HeaderLineText(headerFooter.leftLine1, scale, bold = true, align = TextAlign.Start)
-                            HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = TextAlign.Start)
-                            HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = TextAlign.Start)
+                            HeaderLineText(headerFooter.leftLine1, scale, bold = true, align = TextAlign.Start, color = accentColor)
+                            HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = TextAlign.Start, color = accentColor)
+                            HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = TextAlign.Start, color = accentColor)
                         }
                     }
                 }
             }
 
-            // Double wavy decorative divider right beneath the header
-            val divY = (OfficialHeaderMetrics.HEADER_DIVIDER_Y * scale * density.density)
-            val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * scale * density.density
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val sw = (1.1f * scale * density.density).coerceAtLeast(0.8f)
-                val gap = 2.6f * scale * density.density
-                drawLine(Color.Black, Offset(insetPx, divY), Offset(size.width - insetPx, divY), sw)
-                drawLine(Color.Black, Offset(insetPx, divY + gap), Offset(size.width - insetPx, divY + gap), sw)
+            // Customizable divider beneath header (can be deleted by choosing NONE)
+            if (headerFooter.headerDividerStyle != HeaderDividerStyle.NONE) {
+                val divY = OfficialHeaderMetrics.HEADER_DIVIDER_Y * pxPerPt
+                val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * pxPerPt
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawHeaderDividerCompose(
+                        style = headerFooter.headerDividerStyle,
+                        startX = insetPx,
+                        endX = size.width - insetPx,
+                        y = divY,
+                        pxPerPt = pxPerPt,
+                        accent = accentColor
+                    )
+                }
             }
         }
 
-        // 4. Bottom editable signature footer — shown ONLY on the last page (carried over when adding pages)
-        if (isLastPage && headerFooter.showFooter) {
-            val footerDivY = OfficialHeaderMetrics.FOOTER_DIVIDER_Y * scale * density.density
-            val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * scale * density.density
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val sw = (1.2f * scale * density.density).coerceAtLeast(0.8f)
-                drawLine(Color.Black, Offset(insetPx, footerDivY), Offset(size.width - insetPx, footerDivY), sw)
+        // 4. Bottom editable signature footer — shown on last page, or on all pages when repeated
+        if (shouldShowFooter) {
+            val pxPerPt = scale * density.density
+            if (headerFooter.showFooterDivider) {
+                val footerDivY = OfficialHeaderMetrics.FOOTER_DIVIDER_Y * pxPerPt
+                val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * pxPerPt
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val sw = (1.2f * pxPerPt).coerceAtLeast(0.8f)
+                    drawLine(accentColor, Offset(insetPx, footerDivY), Offset(size.width - insetPx, footerDivY), sw)
+                }
             }
 
-            val footerTopPx = (OfficialHeaderMetrics.FOOTER_TOP * scale * density.density).roundToInt()
+            val footerTopPx = (OfficialHeaderMetrics.FOOTER_TOP * pxPerPt).roundToInt()
             val sideInsetDp = (OfficialHeaderMetrics.BORDER_INSET + 18f).times(scale).dp
+            val footerClickMod = if (!headerFooter.allowWriteInFooterMargin) {
+                Modifier.clickable { onEditHeaderFooter() }
+            } else {
+                Modifier
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(0, footerTopPx) }
                     .padding(horizontal = sideInsetDp)
                     .height((OfficialHeaderMetrics.FOOTER_HEIGHT * scale).dp)
-                    .clickable { onEditHeaderFooter() }
+                    .then(footerClickMod)
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Row(
@@ -235,21 +277,21 @@ fun ExamCanvasOfficialFrameOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Right side (Start in RTL): المعلم العضو
                         Column(
-                            modifier = Modifier.width((180f * scale).dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.memberTeacherTitle, scale, bold = true)
-                            HeaderLineText(headerFooter.memberTeacherName, scale, bold = false)
+                            HeaderLineText(headerFooter.memberTeacherTitle, scale, bold = true, color = accentColor)
+                            HeaderLineText(headerFooter.memberTeacherName, scale, bold = false, color = accentColor)
                         }
-                        // Left side (End in RTL): معلم المادة
                         Column(
-                            modifier = Modifier.width((180f * scale).dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.subjectTeacherTitle, scale, bold = true)
-                            HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false)
+                            HeaderLineText(headerFooter.subjectTeacherTitle, scale, bold = true, color = accentColor)
+                            HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false, color = accentColor)
                         }
                     }
                 }
@@ -263,17 +305,26 @@ private fun HeaderLineText(
     text: String,
     scale: Float,
     bold: Boolean,
-    align: TextAlign = TextAlign.Center
+    align: TextAlign = TextAlign.Center,
+    color: Color = Color.Black
 ) {
     if (text.isBlank()) return
+    val scaledSize = (11f * scale).coerceAtLeast(6f)
     Text(
         text = text,
-        fontFamily = CairoFontFamily,
-        fontSize = (11f * scale).coerceAtLeast(5.5f).sp,
-        lineHeight = (13.5f * scale).coerceAtLeast(6.5f).sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        color = Color.Black,
-        textAlign = align,
+        style = TextStyle(
+            fontFamily = CairoFontFamily,
+            fontSize = scaledSize.sp,
+            lineHeight = (scaledSize * 1.25f).sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = color,
+            textAlign = align,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None
+            )
+        ),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )

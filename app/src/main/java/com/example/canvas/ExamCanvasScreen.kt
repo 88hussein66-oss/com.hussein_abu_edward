@@ -750,8 +750,8 @@ fun ExamCanvasScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "تحديث",
-                            fontSize = 13.sp,
+                            text = "تحديث • الحالي ${availableUpdate.currentVersion} ← الجديد ${availableUpdate.latestVersion}",
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1
@@ -1174,8 +1174,9 @@ fun ExamCanvasScreen(
                                 Text(
                                     text = buildString {
                                         append("صفحة ${pageIndex + 1} من ${state.document.pages.size}")
-                                        val hasH = isFirstPage && state.document.headerFooter.showHeader
-                                        val hasF = isLastPage && state.document.headerFooter.showFooter
+                                        val hf = state.document.headerFooter
+                                        val hasH = hf.showHeader && (isFirstPage || hf.repeatHeaderOnAllPages)
+                                        val hasF = hf.showFooter && (isLastPage || hf.repeatFooterOnAllPages)
                                         when {
                                             hasH && hasF -> append(" • الترويسة والتذييل")
                                             hasH -> append(" • الترويسة")

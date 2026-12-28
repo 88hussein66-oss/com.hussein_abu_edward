@@ -194,14 +194,14 @@ fun InAppUpdateDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "المثبت",
+                                text = "الحالي",
                                 fontSize = 10.5.sp,
                                 color = Color(0xFF475569),
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "v${update.currentVersion}",
-                                fontSize = 13.sp,
+                                text = update.currentVersion,
+                                fontSize = 13.5.sp,
                                 color = Color(0xFF0F172A),
                                 fontWeight = FontWeight.Bold
                             )
@@ -232,8 +232,8 @@ fun InAppUpdateDialog(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "v${update.latestVersion}",
-                                fontSize = 13.sp,
+                                text = update.latestVersion,
+                                fontSize = 13.5.sp,
                                 color = Color(0xFF0C4A6E),
                                 fontWeight = FontWeight.ExtraBold
                             )

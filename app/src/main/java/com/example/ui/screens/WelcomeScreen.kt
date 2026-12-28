@@ -143,10 +143,11 @@ fun WelcomeScreen(
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
-                            text = "تحديث",
+                            text = "تحديث • الحالي ${availableUpdate.currentVersion} ← الجديد ${availableUpdate.latestVersion}",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = Color.White
+                            fontSize = 12.5.sp,
+                            color = Color.White,
+                            maxLines = 1
                         )
                     }
                 }
