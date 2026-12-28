@@ -1738,7 +1738,10 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val freshHf = ExamHeaderFooter.englishDefault()
         val targetDoc = if (existingEnglish != null) {
             val isOldDefault = existingEnglish.headerFooter.rightLine1 == "Ministry of Education" ||
-                existingEnglish.headerFooter.centerTitle == "Mid-Year Examination"
+                existingEnglish.headerFooter.centerTitle == "Mid-Year Examination" ||
+                existingEnglish.headerFooter.centerTitle.contains("Al-Yaraa") ||
+                existingEnglish.headerFooter.memberTeacherTitle.contains("Nada Majid") ||
+                existingEnglish.headerFooter.subjectTeacherTitle.contains("Noor Alhuda")
             if (isOldDefault) {
                 existingEnglish.copy(headerFooter = freshHf)
             } else {

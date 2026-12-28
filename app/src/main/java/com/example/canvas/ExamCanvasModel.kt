@@ -157,14 +157,14 @@ data class ExamHeaderFooter(
             rightLine1 = "6th class",
             rightLine2 = "",
             rightLine3 = "",
-            centerTitle = "Mid-Year Examination in English for Al-Yaraa",
-            centerYear = "Primary School 2025-2026",
-            leftLine1 = "Time:1:30",
-            leftLine2 = "Date: Jan/2026",
+            centerTitle = "Mid-Year Examination in English for ........",
+            centerYear = "Primary School ........",
+            leftLine1 = "Time: ........",
+            leftLine2 = "Date: ........",
             leftLine3 = "",
-            memberTeacherTitle = "Teacher of English: Nada Majid",
+            memberTeacherTitle = "Teacher of English: ........",
             memberTeacherName = "",
-            subjectTeacherTitle = "Member of Teacher: Noor Alhuda",
+            subjectTeacherTitle = "Member of Teacher: ........",
             subjectTeacherName = ""
         )
     }
