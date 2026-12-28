@@ -1244,6 +1244,9 @@ fun ExamCanvasScreen(
                                         watermark = state.document.watermark,
                                         onEditHeaderFooter = {
                                             activeDialog = ActiveCanvasDialog.EditHeaderFooter
+                                        },
+                                        onRibbonTransformChange = { wScale, hScale, offX, offY ->
+                                            viewModel.updateHeaderRibbonTransform(wScale, hScale, offX, offY)
                                         }
                                     )
 

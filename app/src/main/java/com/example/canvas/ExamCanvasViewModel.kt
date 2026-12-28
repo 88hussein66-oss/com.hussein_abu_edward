@@ -608,6 +608,22 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(statusMessage = "تم حفظ الهامشة والإطار والتوقيع") }
     }
 
+    fun updateHeaderRibbonTransform(
+        widthScale: Float,
+        heightScale: Float,
+        offsetXPt: Float,
+        offsetYPt: Float
+    ) {
+        val doc = _uiState.value.document
+        val nextHf = doc.headerFooter.copy(
+            headerRibbonWidthScale = widthScale.coerceIn(0.55f, 1.85f),
+            headerRibbonHeightScale = heightScale.coerceIn(0.60f, 1.75f),
+            headerRibbonOffsetXPt = offsetXPt.coerceIn(-160f, 160f),
+            headerRibbonOffsetYPt = offsetYPt.coerceIn(-28f, 48f)
+        )
+        persistActive(doc.copy(headerFooter = nextHf))
+    }
+
     fun updatePageMargins(
         pageIndex: Int,
         topMarginPt: Float?,

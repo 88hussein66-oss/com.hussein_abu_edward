@@ -26,6 +26,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.LineHeightSpan
 import android.text.style.UnderlineSpan
 import com.example.util.MathExpressionEngine
 import com.example.util.MathToken
@@ -156,6 +157,7 @@ object ExamCanvasPdfExporter {
             PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                 .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                 .build()
         )
     }
@@ -460,26 +462,32 @@ object ExamCanvasPdfExporter {
             val leftAnchorX = sideInset + leftColW - 4f
             drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint)
 
-            // Center customizable ribbon shape
-            val ribbonLeft = sideInset + leftColW
-            val ribbonH = 68f
-            val ribbonTop = centerY - ribbonH / 2f
+            // Center customizable, draggable, resizable ribbon shape
+            val ribbonW = centerColW * hf.headerRibbonWidthScale.coerceIn(0.55f, 1.85f)
+            val ribbonH = 68f * hf.headerRibbonHeightScale.coerceIn(0.60f, 1.75f)
+            val baseRibbonCenterX = sideInset + leftColW + centerColW / 2f
+            val ribbonCenterX = baseRibbonCenterX + hf.headerRibbonOffsetXPt.coerceIn(-160f, 160f)
+            val ribbonCenterY = centerY + hf.headerRibbonOffsetYPt.coerceIn(-28f, 48f)
+            val ribbonLeft = ribbonCenterX - ribbonW / 2f
+            val ribbonTop = ribbonCenterY - ribbonH / 2f
             canvas.save()
             canvas.translate(ribbonLeft, ribbonTop)
-            HeaderDesignPdfRenderer.drawRibbon(canvas, hf.headerRibbonStyle, centerColW, ribbonH, accentColor)
+            HeaderDesignPdfRenderer.drawRibbon(canvas, hf.headerRibbonStyle, ribbonW, ribbonH, accentColor)
             canvas.restore()
 
             val ribbonTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = 11.2f
+                textSize = 11.2f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
             }
-            val ribbonCenterX = ribbonLeft + centerColW / 2f
-            val ribbonCenterY = ribbonTop + ribbonH * 0.42f
-            canvas.drawText(hf.centerTitle, ribbonCenterX, ribbonCenterY - 4f, ribbonTitlePaint)
-            val yearPaint = Paint(ribbonTitlePaint).apply { textSize = 10.3f }
-            canvas.drawText(hf.centerYear, ribbonCenterX, ribbonCenterY + 13f, yearPaint)
+            val titleBaselineOffset = -(ribbonTitlePaint.fontMetrics.ascent + ribbonTitlePaint.fontMetrics.descent) / 2f
+            val yearPaint = Paint(ribbonTitlePaint).apply {
+                textSize = 10.3f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
+            }
+            val lineGap = 7.5f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
+            canvas.drawText(hf.centerTitle, ribbonCenterX, ribbonCenterY - lineGap + titleBaselineOffset * 0.6f, ribbonTitlePaint)
+            canvas.drawText(hf.centerYear, ribbonCenterX, ribbonCenterY + lineGap + titleBaselineOffset * 0.6f, yearPaint)
 
             // Right side (إدارة / مدرسة / الابتدائية) — matching RTL row Start
             val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -508,6 +516,19 @@ object ExamCanvasPdfExporter {
 
         // 4. Bottom signature divider & editable teachers — last page or repeated on all pages
         if (shouldShowFooter) {
+            if (!hf.allowWriteInFooterMargin) {
+                val clearPaint = Paint().apply {
+                    color = Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRect(
+                    inset + 2f,
+                    OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 1f,
+                    PAGE_WIDTH - inset - 2f,
+                    PAGE_HEIGHT - inset - 2f,
+                    clearPaint
+                )
+            }
             if (hf.showFooterDivider) {
                 val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
@@ -749,21 +770,49 @@ object ExamCanvasPdfExporter {
             letterSpacing = (page.wordLetterSpacingSp / fontSizePt).coerceIn(-0.15f, 0.5f)
         }
 
+        val targetLineHeightPt = (fontSizePt * page.wordLineSpacing.coerceIn(0.85f, 3.0f)).coerceAtLeast(fontSizePt * 0.85f)
+        val exactLineHeightSpan = object : LineHeightSpan {
+            override fun chooseHeight(
+                text: CharSequence?,
+                start: Int,
+                end: Int,
+                spanstartv: Int,
+                lineHeight: Int,
+                fm: Paint.FontMetricsInt
+            ) {
+                val originH = fm.descent - fm.ascent
+                val target = kotlin.math.ceil(targetLineHeightPt.toDouble()).toInt().coerceAtLeast(1)
+                if (originH <= 0) return
+                val diff = target - originH
+                val topAdjust = diff / 2
+                val botAdjust = diff - topAdjust
+                fm.ascent -= topAdjust
+                fm.top = fm.ascent
+                fm.descent += botAdjust
+                fm.bottom = fm.descent
+            }
+        }
+
         if (!MathExpressionEngine.containsMathMarkup(page.wordBody)) {
-            val spanned = ExamRichTextFormat.buildSpannableForPdf(
-                text = page.wordBody,
-                spans = page.wordSpans,
-                baseFontSizePt = fontSizePt,
-                baseBold = page.wordBold,
-                baseUnderline = page.wordUnderline
+            val spanned = SpannableStringBuilder(
+                ExamRichTextFormat.buildSpannableForPdf(
+                    text = page.wordBody,
+                    spans = page.wordSpans,
+                    baseFontSizePt = fontSizePt,
+                    baseBold = page.wordBold,
+                    baseUnderline = page.wordUnderline
+                )
             )
+            if (spanned.isNotEmpty()) {
+                spanned.setSpan(exactLineHeightSpan, 0, spanned.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            }
             val isRtl = page.wordBody.isBlank() || ExamCanvasDefaults.hasArabic(page.wordBody)
             val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
             val layout = StaticLayout.Builder
                 .obtain(spanned, 0, spanned.length, paint, availW)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setTextDirection(heuristic)
-                .setLineSpacing(0f, page.wordLineSpacing.coerceIn(0.85f, 3.0f))
+                .setLineSpacing(0f, 1.0f)
                 .setIncludePad(false)
                 .build()
 
@@ -783,23 +832,25 @@ object ExamCanvasPdfExporter {
         for (line in lines) {
             if (cursorY >= bottomPt) break
             if (!MathExpressionEngine.containsMathMarkup(line)) {
-                val display = line.ifEmpty { " " }
-                val isRtl = ExamCanvasDefaults.hasArabic(display)
+                val display = SpannableStringBuilder(line.ifEmpty { " " })
+                display.setSpan(exactLineHeightSpan, 0, display.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+                val isRtl = ExamCanvasDefaults.hasArabic(display.toString())
                 val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
                 val layout = StaticLayout.Builder
                     .obtain(display, 0, display.length, paint, availW)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setTextDirection(heuristic)
-                    .setLineSpacing(0f, page.wordLineSpacing.coerceIn(0.85f, 3.0f))
+                    .setLineSpacing(0f, 1.0f)
                     .setIncludePad(false)
                     .build()
+                if (cursorY + layout.height > bottomPt + 2f) break
                 canvas.save()
                 canvas.translate(sidePt, cursorY)
                 layout.draw(canvas)
                 canvas.restore()
-                cursorY += layout.height + 4f
+                cursorY += layout.height
             } else {
-                cursorY += drawInlineMathPdfLine(
+                val mathLineH = drawInlineMathPdfLine(
                     canvas = canvas,
                     line = line,
                     leftX = sidePt,
@@ -810,6 +861,7 @@ object ExamCanvasPdfExporter {
                     lineSpacingMult = page.wordLineSpacing,
                     fractionGapPt = page.wordFractionGapPt
                 )
+                cursorY += mathLineH
             }
         }
         canvas.restore()

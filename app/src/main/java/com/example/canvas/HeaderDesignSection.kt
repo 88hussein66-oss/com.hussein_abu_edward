@@ -24,7 +24,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -257,6 +259,87 @@ fun HeaderDesignSection(
                     }
                 }
             }
+        }
+
+        // Ribbon size & position controls (matches direct touch drag & resize on paper)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "حجم وموقع إطار الهامش العلوي:",
+                    fontFamily = CairoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+                TextButton(
+                    onClick = {
+                        onChange(
+                            hf.copy(
+                                headerRibbonWidthScale = 1.0f,
+                                headerRibbonHeightScale = 1.0f,
+                                headerRibbonOffsetXPt = 0f,
+                                headerRibbonOffsetYPt = 0f
+                            )
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("header_ribbon_reset")
+                ) {
+                    Text("إعادة ضبط", fontFamily = CairoFontFamily, fontSize = 11.5.sp)
+                }
+            }
+            Text(
+                text = "يمكنك أيضاً لمس الإطار على الورقة وسحبه أو تكبيره من الزاوية.",
+                fontFamily = CairoFontFamily,
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "العرض: ${(hf.headerRibbonWidthScale * 100).toInt()}%",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerRibbonWidthScale.coerceIn(0.55f, 1.85f),
+                onValueChange = { onChange(hf.copy(headerRibbonWidthScale = it)) },
+                valueRange = 0.55f..1.85f,
+                modifier = Modifier.testTag("header_ribbon_width_slider")
+            )
+            Text(
+                text = "الارتفاع: ${(hf.headerRibbonHeightScale * 100).toInt()}%",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerRibbonHeightScale.coerceIn(0.60f, 1.75f),
+                onValueChange = { onChange(hf.copy(headerRibbonHeightScale = it)) },
+                valueRange = 0.60f..1.75f,
+                modifier = Modifier.testTag("header_ribbon_height_slider")
+            )
+            Text(
+                text = "تحريك أفقي (يمين / يسار): ${hf.headerRibbonOffsetXPt.toInt()} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerRibbonOffsetXPt.coerceIn(-160f, 160f),
+                onValueChange = { onChange(hf.copy(headerRibbonOffsetXPt = it)) },
+                valueRange = -160f..160f,
+                modifier = Modifier.testTag("header_ribbon_offset_x_slider")
+            )
+            Text(
+                text = "تحريك عمودي (أعلى / أسفل): ${hf.headerRibbonOffsetYPt.toInt()} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerRibbonOffsetYPt.coerceIn(-28f, 48f),
+                onValueChange = { onChange(hf.copy(headerRibbonOffsetYPt = it)) },
+                valueRange = -28f..48f,
+                modifier = Modifier.testTag("header_ribbon_offset_y_slider")
+            )
         }
 
         // Multi-page & writable margin toggles

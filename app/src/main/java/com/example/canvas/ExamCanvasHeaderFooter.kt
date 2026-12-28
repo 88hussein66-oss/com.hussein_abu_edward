@@ -2,29 +2,44 @@ package com.example.canvas
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +77,8 @@ fun ExamCanvasOfficialFrameOverlay(
     isFirstPage: Boolean,
     isLastPage: Boolean,
     watermark: WatermarkConfig = WatermarkConfig(),
-    onEditHeaderFooter: () -> Unit
+    onEditHeaderFooter: () -> Unit,
+    onRibbonTransformChange: ((widthScale: Float, heightScale: Float, offsetXPt: Float, offsetYPt: Float) -> Unit)? = null
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -138,9 +154,11 @@ fun ExamCanvasOfficialFrameOverlay(
             }
 
             val topPx = (OfficialHeaderMetrics.HEADER_TOP * pxPerPt).roundToInt()
-            val sideInsetDp = (OfficialHeaderMetrics.BORDER_INSET + 12f).times(scale).dp
+            val sideInsetPt = OfficialHeaderMetrics.BORDER_INSET + 12f
+            val sideInsetDp = (sideInsetPt * scale).dp
             val headerHeightDp = (OfficialHeaderMetrics.HEADER_HEIGHT * scale).dp
 
+            // Side columns (Right: الإدارة/المدرسة, Left: الصف/المادة/الوقت)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,7 +172,7 @@ fun ExamCanvasOfficialFrameOverlay(
                         modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Right column (Start in RTL): إدارة / مدرسة / الابتدائية
+                        // Right column (Start in RTL)
                         Column(
                             modifier = Modifier.weight(0.95f),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -165,55 +183,10 @@ fun ExamCanvasOfficialFrameOverlay(
                             HeaderLineText(headerFooter.rightLine3, scale, bold = true, color = accentColor)
                         }
 
-                        // Center customizable banner shape
-                        Box(
-                            modifier = Modifier
-                                .weight(1.45f)
-                                .height((68f * scale).dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawHeaderRibbonCompose(
-                                    style = headerFooter.headerRibbonStyle,
-                                    w = size.width,
-                                    h = size.height,
-                                    pxPerPt = pxPerPt,
-                                    accent = accentColor
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = (24f * scale).dp, vertical = (6f * scale).dp)
-                            ) {
-                                Text(
-                                    text = headerFooter.centerTitle,
-                                    fontFamily = CairoFontFamily,
-                                    fontSize = (11.5f * scale).coerceAtLeast(6f).sp,
-                                    lineHeight = (14f * scale).coerceAtLeast(7f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentColor,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = headerFooter.centerYear,
-                                    fontFamily = CairoFontFamily,
-                                    fontSize = (10.5f * scale).coerceAtLeast(5.5f).sp,
-                                    lineHeight = (13f * scale).coerceAtLeast(6.5f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentColor,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        // Spacer matching center column width so draggable ribbon renders in exact LTR coords above
+                        Spacer(modifier = Modifier.weight(1.45f))
 
-                        // Left column (End in RTL): الصف / المادة / الوقت
+                        // Left column (End in RTL)
                         Column(
                             modifier = Modifier.weight(1.05f),
                             horizontalAlignment = Alignment.Start,
@@ -223,6 +196,159 @@ fun ExamCanvasOfficialFrameOverlay(
                             HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = TextAlign.Start, color = accentColor)
                             HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = TextAlign.Start, color = accentColor)
                         }
+                    }
+                }
+            }
+
+            // Draggable & resizable center header banner frame (1:1 synced with PDF coordinates)
+            val totalWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
+            val leftColWpt = totalWpt * (1.05f / 3.45f)
+            val centerColWpt = totalWpt * (1.45f / 3.45f)
+            val baseCenterXpt = sideInsetPt + leftColWpt + centerColWpt / 2f
+            val baseCenterYpt = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
+
+            var ribbonSelected by remember { mutableStateOf(false) }
+            var liveWScale by remember(headerFooter.headerRibbonWidthScale) {
+                mutableFloatStateOf(headerFooter.headerRibbonWidthScale.coerceIn(0.55f, 1.85f))
+            }
+            var liveHScale by remember(headerFooter.headerRibbonHeightScale) {
+                mutableFloatStateOf(headerFooter.headerRibbonHeightScale.coerceIn(0.60f, 1.75f))
+            }
+            var liveOffX by remember(headerFooter.headerRibbonOffsetXPt) {
+                mutableFloatStateOf(headerFooter.headerRibbonOffsetXPt.coerceIn(-160f, 160f))
+            }
+            var liveOffY by remember(headerFooter.headerRibbonOffsetYPt) {
+                mutableFloatStateOf(headerFooter.headerRibbonOffsetYPt.coerceIn(-28f, 48f))
+            }
+
+            val ribbonWpt = centerColWpt * liveWScale
+            val ribbonHpt = 68f * liveHScale
+            val ribbonLeftPx = ((baseCenterXpt + liveOffX - ribbonWpt / 2f) * pxPerPt).roundToInt()
+            val ribbonTopPx = ((baseCenterYpt + liveOffY - ribbonHpt / 2f) * pxPerPt).roundToInt()
+            val textScaleFactor = liveHScale.coerceIn(0.75f, 1.45f)
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(ribbonLeftPx, ribbonTopPx) }
+                    .size(width = (ribbonWpt * scale).dp, height = (ribbonHpt * scale).dp)
+                    .then(
+                        if (ribbonSelected) {
+                            Modifier.border(
+                                width = 1.4.dp,
+                                color = Color(0xFF0284C7),
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                        } else Modifier
+                    )
+                    .pointerInput(onRibbonTransformChange) {
+                        detectTapGestures(
+                            onTap = {
+                                if (onRibbonTransformChange != null) {
+                                    ribbonSelected = !ribbonSelected
+                                } else {
+                                    onEditHeaderFooter()
+                                }
+                            },
+                            onDoubleTap = {
+                                ribbonSelected = false
+                                onEditHeaderFooter()
+                            }
+                        )
+                    }
+                    .pointerInput(onRibbonTransformChange, pxPerPt) {
+                        if (onRibbonTransformChange == null) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { ribbonSelected = true },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                liveOffX = (liveOffX + dragAmount.x / pxPerPt).coerceIn(-160f, 160f)
+                                liveOffY = (liveOffY + dragAmount.y / pxPerPt).coerceIn(-28f, 48f)
+                            },
+                            onDragEnd = {
+                                onRibbonTransformChange(liveWScale, liveHScale, liveOffX, liveOffY)
+                            }
+                        )
+                    }
+                    .testTag("header_center_ribbon"),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawHeaderRibbonCompose(
+                        style = headerFooter.headerRibbonStyle,
+                        w = size.width,
+                        h = size.height,
+                        pxPerPt = pxPerPt,
+                        accent = accentColor
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = (16f * scale).dp, vertical = (4f * scale).dp)
+                ) {
+                    Text(
+                        text = headerFooter.centerTitle,
+                        style = TextStyle(
+                            fontFamily = CairoFontFamily,
+                            fontSize = (11.2f * textScaleFactor * scale).coerceAtLeast(6f).sp,
+                            lineHeight = (13.6f * textScaleFactor * scale).coerceAtLeast(7f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            textAlign = TextAlign.Center,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = headerFooter.centerYear,
+                        style = TextStyle(
+                            fontFamily = CairoFontFamily,
+                            fontSize = (10.3f * textScaleFactor * scale).coerceAtLeast(5.5f).sp,
+                            lineHeight = (12.5f * textScaleFactor * scale).coerceAtLeast(6.5f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            textAlign = TextAlign.Center,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Interactive bottom-right corner resize handle when selected
+                if (ribbonSelected && onRibbonTransformChange != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 16.dp, y = 16.dp)
+                            .size(48.dp)
+                            .pointerInput(pxPerPt, centerColWpt) {
+                                detectDragGestures(
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val dxPt = dragAmount.x / pxPerPt
+                                        val dyPt = dragAmount.y / pxPerPt
+                                        liveWScale = (liveWScale + (dxPt * 2f) / centerColWpt).coerceIn(0.55f, 1.85f)
+                                        liveHScale = (liveHScale + (dyPt * 2f) / 68f).coerceIn(0.60f, 1.75f)
+                                    },
+                                    onDragEnd = {
+                                        onRibbonTransformChange(liveWScale, liveHScale, liveOffX, liveOffY)
+                                    }
+                                )
+                            }
+                            .testTag("header_ribbon_resize_handle"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0284C7))
+                                .border(2.dp, Color.White, CircleShape)
+                        )
                     }
                 }
             }

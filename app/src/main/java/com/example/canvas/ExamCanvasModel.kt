@@ -96,6 +96,11 @@ data class ExamHeaderFooter(
     val repeatHeaderOnAllPages: Boolean = false,
     val repeatFooterOnAllPages: Boolean = false,
     val allowWriteInFooterMargin: Boolean = false,
+    // Draggable / resizable top header center ribbon frame controls
+    val headerRibbonWidthScale: Float = 1.0f,
+    val headerRibbonHeightScale: Float = 1.0f,
+    val headerRibbonOffsetXPt: Float = 0f,
+    val headerRibbonOffsetYPt: Float = 0f,
     val basmalah: String = "بسم الله الرحمن الرحيم",
     val rightLine1: String = "إدارة",
     val rightLine2: String = "مدرسة ............",
@@ -214,8 +219,15 @@ object ExamPageMargins {
     ): ResolvedPageMargins {
         val top = (page.topMarginPt ?: defaultTopPt(headerFooter, isFirstPage))
             .coerceIn(MIN_TOP_PT, MAX_TOP_PT)
-        val bottom = (page.bottomMarginPt ?: defaultBottomMarginPt(headerFooter, isLastPage))
+        val rawBottom = (page.bottomMarginPt ?: defaultBottomMarginPt(headerFooter, isLastPage))
             .coerceIn(MIN_BOTTOM_PT, MAX_BOTTOM_PT)
+        val footerShowingHere = headerFooter.showFooter && (isLastPage || headerFooter.repeatFooterOnAllPages)
+        val minSafeFooterMargin = if (footerShowingHere && !headerFooter.allowWriteInFooterMargin) {
+            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 10f)
+        } else {
+            MIN_BOTTOM_PT
+        }
+        val bottom = rawBottom.coerceAtLeast(minSafeFooterMargin).coerceIn(MIN_BOTTOM_PT, MAX_BOTTOM_PT)
         val side = (page.sideMarginPt ?: defaultSidePt())
             .coerceIn(MIN_SIDE_PT, MAX_SIDE_PT)
         return ResolvedPageMargins(
@@ -384,6 +396,10 @@ object ExamCanvasJson {
         put("repeatHeaderOnAllPages", hf.repeatHeaderOnAllPages)
         put("repeatFooterOnAllPages", hf.repeatFooterOnAllPages)
         put("allowWriteInFooterMargin", hf.allowWriteInFooterMargin)
+        put("headerRibbonWidthScale", hf.headerRibbonWidthScale.toDouble())
+        put("headerRibbonHeightScale", hf.headerRibbonHeightScale.toDouble())
+        put("headerRibbonOffsetXPt", hf.headerRibbonOffsetXPt.toDouble())
+        put("headerRibbonOffsetYPt", hf.headerRibbonOffsetYPt.toDouble())
         put("basmalah", hf.basmalah)
         put("rightLine1", hf.rightLine1)
         put("rightLine2", hf.rightLine2)
@@ -433,6 +449,10 @@ object ExamCanvasJson {
             repeatHeaderOnAllPages = obj.optBoolean("repeatHeaderOnAllPages", false),
             repeatFooterOnAllPages = obj.optBoolean("repeatFooterOnAllPages", false),
             allowWriteInFooterMargin = obj.optBoolean("allowWriteInFooterMargin", false),
+            headerRibbonWidthScale = obj.optDouble("headerRibbonWidthScale", 1.0).toFloat().coerceIn(0.55f, 1.85f),
+            headerRibbonHeightScale = obj.optDouble("headerRibbonHeightScale", 1.0).toFloat().coerceIn(0.60f, 1.75f),
+            headerRibbonOffsetXPt = obj.optDouble("headerRibbonOffsetXPt", 0.0).toFloat().coerceIn(-160f, 160f),
+            headerRibbonOffsetYPt = obj.optDouble("headerRibbonOffsetYPt", 0.0).toFloat().coerceIn(-28f, 48f),
             basmalah = obj.optString("basmalah", "بسم الله الرحمن الرحيم"),
             rightLine1 = obj.optString("rightLine1", "إدارة"),
             rightLine2 = obj.optString("rightLine2", "مدرسة ............"),
