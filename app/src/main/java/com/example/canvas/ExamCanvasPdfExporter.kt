@@ -446,11 +446,15 @@ object ExamCanvasPdfExporter {
 
             val sideInset = inset + 12f
             val totalW = PAGE_WIDTH - sideInset * 2f
-            val startColW = totalW * (0.95f / 3.45f)
-            val leftColW = totalW * (1.05f / 3.45f)
-            val centerColW = totalW * (1.45f / 3.45f)
-            val rightColW = totalW * (0.95f / 3.45f)
             val isEnglish = hf.isEnglishTemplate
+            val startWeight = if (isEnglish) 0.68f else 0.95f
+            val centerWeight = if (isEnglish) 2.20f else 1.45f
+            val endWeight = if (isEnglish) 0.84f else 1.05f
+            val totalWeight = startWeight + centerWeight + endWeight
+            val startColW = totalW * (startWeight / totalWeight)
+            val leftColW = totalW * (endWeight / totalWeight)
+            val centerColW = totalW * (centerWeight / totalWeight)
+            val rightColW = totalW * (startWeight / totalWeight)
             val sideFontPt = hf.headerFontSizeSp.coerceIn(7f, 20f)
             val titleFontBasePt = hf.headerTitleFontSizeSp.coerceIn(8f, 22f)
             val colStep = (sideFontPt * 1.4f).coerceAtLeast(11f)
@@ -458,14 +462,17 @@ object ExamCanvasPdfExporter {
             val centerY = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
 
             if (isEnglish) {
-                // LTR English: Ministry/School on LEFT, Grade/Subject/Time on RIGHT
+                // LTR English: Class on LEFT, Time/Date on RIGHT (matching Al-Yaraa sample top alignment)
                 val engStartPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
                     textSize = sideFontPt
                     typeface = boldTf
                     textAlign = Paint.Align.LEFT
                 }
-                drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), sideInset + 4f, centerY, engStartPaint, colStep)
+                val engTopY = OfficialHeaderMetrics.HEADER_TOP + 18f
+                listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3).filter { it.isNotBlank() }.forEachIndexed { idx, line ->
+                    canvas.drawText(line, sideInset + 4f, engTopY + idx * colStep, engStartPaint)
+                }
 
                 val engEndPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
@@ -473,7 +480,9 @@ object ExamCanvasPdfExporter {
                     typeface = boldTf
                     textAlign = Paint.Align.RIGHT
                 }
-                drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), PAGE_WIDTH - sideInset - 4f, centerY, engEndPaint, colStep)
+                listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3).filter { it.isNotBlank() }.forEachIndexed { idx, line ->
+                    canvas.drawText(line, PAGE_WIDTH - sideInset - 4f, engTopY + idx * colStep, engEndPaint)
+                }
             } else {
                 // RTL Arabic: Grade/Subject/Time on LEFT, School/Admin on RIGHT
                 val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -590,7 +599,14 @@ object ExamCanvasPdfExporter {
 
             val leftSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.25f
             val rightSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.75f
-            if (hf.isEnglishTemplate) {
+            if (hf.isEnglishTemplate && hf.memberTeacherName.isBlank() && hf.subjectTeacherName.isBlank()) {
+                // Single bold horizontal row matching Al-Yaraa English sample
+                val baselineY = footerCenterY - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
+                val leftAligned = Paint(titlePaint).apply { textAlign = Paint.Align.LEFT }
+                val rightAligned = Paint(titlePaint).apply { textAlign = Paint.Align.RIGHT }
+                canvas.drawText(hf.memberTeacherTitle, sidePad, baselineY, leftAligned)
+                canvas.drawText(hf.subjectTeacherTitle, PAGE_WIDTH - sidePad, baselineY, rightAligned)
+            } else if (hf.isEnglishTemplate) {
                 // LTR English: Committee Member on LEFT, Subject Teacher on RIGHT
                 canvas.drawText(hf.memberTeacherTitle, leftSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
                 canvas.drawText(hf.memberTeacherName, leftSigX, footerCenterY + lineOffset * 1.45f, namePaint)

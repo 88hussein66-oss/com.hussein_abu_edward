@@ -171,7 +171,11 @@ fun ExamCanvasOfficialFrameOverlay(
 
             val isEnglish = headerFooter.isEnglishTemplate
             val headerSideFontSp = headerFooter.headerFontSizeSp.coerceIn(7f, 20f)
-            // Side columns (RTL: right=School, left=Grade; LTR English: left=Ministry/School, right=Grade/Subject)
+            val startWeight = if (isEnglish) 0.68f else 0.95f
+            val centerWeight = if (isEnglish) 2.20f else 1.45f
+            val endWeight = if (isEnglish) 0.84f else 1.05f
+            val totalWeight = startWeight + centerWeight + endWeight
+            // Side columns (RTL: right=School, left=Grade; LTR English: left=6th class, right=Time/Date)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,11 +189,13 @@ fun ExamCanvasOfficialFrameOverlay(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = if (isEnglish) Alignment.Top else Alignment.CenterVertically
                     ) {
                         // Start column (Right in RTL, Left in LTR English)
                         Column(
-                            modifier = Modifier.weight(0.95f),
+                            modifier = Modifier
+                                .weight(startWeight)
+                                .then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
                             horizontalAlignment = if (isEnglish) Alignment.Start else Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
@@ -200,11 +206,13 @@ fun ExamCanvasOfficialFrameOverlay(
                         }
 
                         // Spacer matching center column width so draggable ribbon renders in exact LTR coords above
-                        Spacer(modifier = Modifier.weight(1.45f))
+                        Spacer(modifier = Modifier.weight(centerWeight))
 
                         // End column (Left in RTL, Right in LTR English)
                         Column(
-                            modifier = Modifier.weight(1.05f),
+                            modifier = Modifier
+                                .weight(endWeight)
+                                .then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
                             horizontalAlignment = if (isEnglish) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
@@ -219,9 +227,9 @@ fun ExamCanvasOfficialFrameOverlay(
 
             // Draggable & resizable center header banner frame (1:1 synced with PDF coordinates)
             val totalWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
-            val startColWpt = totalWpt * (0.95f / 3.45f)
-            val leftColWpt = totalWpt * (1.05f / 3.45f)
-            val centerColWpt = totalWpt * (1.45f / 3.45f)
+            val startColWpt = totalWpt * (startWeight / totalWeight)
+            val leftColWpt = totalWpt * (endWeight / totalWeight)
+            val centerColWpt = totalWpt * (centerWeight / totalWeight)
             val baseCenterXpt = if (isEnglish) {
                 sideInsetPt + startColWpt + centerColWpt / 2f
             } else {
@@ -428,6 +436,9 @@ fun ExamCanvasOfficialFrameOverlay(
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (headerFooter.isEnglishTemplate) LayoutDirection.Ltr else LayoutDirection.Rtl
                 ) {
+                    val engSingleRow = headerFooter.isEnglishTemplate &&
+                        headerFooter.memberTeacherName.isBlank() &&
+                        headerFooter.subjectTeacherName.isBlank()
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -435,18 +446,32 @@ fun ExamCanvasOfficialFrameOverlay(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            horizontalAlignment = if (engSingleRow) Alignment.Start else Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.memberTeacherTitle, scale, bold = true, color = accentColor, baseFontSp = footerFontSp)
+                            HeaderLineText(
+                                headerFooter.memberTeacherTitle,
+                                scale,
+                                bold = true,
+                                align = if (engSingleRow) TextAlign.Start else TextAlign.Center,
+                                color = accentColor,
+                                baseFontSp = footerFontSp
+                            )
                             HeaderLineText(headerFooter.memberTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            horizontalAlignment = if (engSingleRow) Alignment.End else Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.subjectTeacherTitle, scale, bold = true, color = accentColor, baseFontSp = footerFontSp)
+                            HeaderLineText(
+                                headerFooter.subjectTeacherTitle,
+                                scale,
+                                bold = true,
+                                align = if (engSingleRow) TextAlign.End else TextAlign.Center,
+                                color = accentColor,
+                                baseFontSp = footerFontSp
+                            )
                             HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
                         }
                     }

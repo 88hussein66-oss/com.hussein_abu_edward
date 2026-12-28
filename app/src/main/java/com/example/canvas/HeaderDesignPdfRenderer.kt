@@ -190,6 +190,102 @@ object HeaderDesignPdfRenderer {
                 }
                 canvas.drawPath(inner, Paint(stroke).apply { strokeWidth = 0.65f; alpha = 145 })
             }
+
+            HeaderRibbonStyle.OCTAGON_PLAQUE -> {
+                val cut = minOf(w * 0.08f, h * 0.24f)
+                val padX = w * 0.03f; val padY = h * 0.08f
+                val l = padX; val r = w - padX; val t = padY; val b = h - padY
+                val path = Path().apply {
+                    moveTo(l + cut, t); lineTo(r - cut, t)
+                    lineTo(r, t + cut); lineTo(r, b - cut)
+                    lineTo(r - cut, b); lineTo(l + cut, b)
+                    lineTo(l, b - cut); lineTo(l, t + cut)
+                    close()
+                }
+                canvas.drawPath(path, fill)
+                canvas.drawPath(path, Paint(stroke).apply { strokeWidth = 1.45f })
+                val g = 3.2f
+                val gc = (cut * 0.72f).coerceAtLeast(2f)
+                val inner = Path().apply {
+                    moveTo(l + g + gc, t + g); lineTo(r - g - gc, t + g)
+                    lineTo(r - g, t + g + gc); lineTo(r - g, b - g - gc)
+                    lineTo(r - g - gc, b - g); lineTo(l + g + gc, b - g)
+                    lineTo(l + g, b - g - gc); lineTo(l + g, t + g + gc)
+                    close()
+                }
+                canvas.drawPath(inner, Paint(stroke).apply { strokeWidth = 0.7f; alpha = 155 })
+            }
+
+            HeaderRibbonStyle.HEXAGON_BADGE -> {
+                val tip = w * 0.085f
+                val t = h * 0.09f; val b = h * 0.89f; val mid = (t + b) / 2f
+                val path = Path().apply {
+                    moveTo(tip, t); lineTo(w - tip, t)
+                    lineTo(w - 2f, mid); lineTo(w - tip, b)
+                    lineTo(tip, b); lineTo(2f, mid)
+                    close()
+                }
+                canvas.drawPath(path, fill)
+                canvas.drawPath(path, Paint(stroke).apply { strokeWidth = 1.5f })
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                canvas.drawCircle(tip * 0.52f, mid, 2.0f, dotP)
+                canvas.drawCircle(w - tip * 0.52f, mid, 2.0f, dotP)
+            }
+
+            HeaderRibbonStyle.CLOUD_BANNER -> {
+                val l = w * 0.04f; val r = w - w * 0.04f
+                val t = h * 0.14f; val b = h * 0.86f
+                val rad = (h * 0.16f).coerceAtLeast(4f)
+                val path = Path().apply {
+                    moveTo(l + rad, t)
+                    quadTo(w * 0.28f, t - rad * 0.85f, w * 0.5f, t - rad * 0.35f)
+                    quadTo(w * 0.72f, t - rad * 0.85f, r - rad, t)
+                    quadTo(r + rad * 0.35f, (t + b) / 2f, r - rad, b)
+                    quadTo(w * 0.72f, b + rad * 0.75f, w * 0.5f, b + rad * 0.25f)
+                    quadTo(w * 0.28f, b + rad * 0.75f, l + rad, b)
+                    quadTo(l - rad * 0.35f, (t + b) / 2f, l + rad, t)
+                    close()
+                }
+                canvas.drawPath(path, fill)
+                canvas.drawPath(path, Paint(stroke).apply { strokeWidth = 1.35f })
+            }
+
+            HeaderRibbonStyle.BRACKET_FRAME -> {
+                val l = w * 0.03f; val r = w - w * 0.03f
+                val t = h * 0.09f; val b = h * 0.91f
+                val arm = minOf(w * 0.10f, h * 0.36f)
+                val bp = Paint(stroke).apply { strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND }
+                canvas.drawLine(l, t, l, b, bp)
+                canvas.drawLine(l, t, l + arm, t, bp)
+                canvas.drawLine(l, b, l + arm, b, bp)
+                canvas.drawLine(r, t, r, b, bp)
+                canvas.drawLine(r, t, r - arm, t, bp)
+                canvas.drawLine(r, b, r - arm, b, bp)
+                val sub = Paint(stroke).apply { strokeWidth = 0.65f; alpha = 90 }
+                canvas.drawLine(l + arm * 0.7f, t + 3f, r - arm * 0.7f, t + 3f, sub)
+                canvas.drawLine(l + arm * 0.7f, b - 3f, r - arm * 0.7f, b - 3f, sub)
+            }
+
+            HeaderRibbonStyle.SHIELD_CREST -> {
+                val l = w * 0.05f; val r = w - w * 0.05f
+                val t = h * 0.08f; val shoulder = h * 0.64f; val tipY = h * 0.94f
+                val path = Path().apply {
+                    moveTo(l, t); lineTo(r, t); lineTo(r, shoulder)
+                    quadTo(w * 0.78f, tipY - h * 0.06f, w / 2f, tipY)
+                    quadTo(w * 0.22f, tipY - h * 0.06f, l, shoulder)
+                    close()
+                }
+                canvas.drawPath(path, fill)
+                canvas.drawPath(path, Paint(stroke).apply { strokeWidth = 1.45f })
+                val g = 3.2f
+                val inner = Path().apply {
+                    moveTo(l + g, t + g); lineTo(r - g, t + g); lineTo(r - g, shoulder - g * 0.4f)
+                    quadTo(w * 0.76f, tipY - h * 0.09f - g, w / 2f, tipY - g * 1.4f)
+                    quadTo(w * 0.24f, tipY - h * 0.09f - g, l + g, shoulder - g * 0.4f)
+                    close()
+                }
+                canvas.drawPath(inner, Paint(stroke).apply { strokeWidth = 0.7f; alpha = 145 })
+            }
         }
     }
 
@@ -244,6 +340,34 @@ object HeaderDesignPdfRenderer {
                     path.lineTo(x, py)
                 }
                 canvas.drawPath(path, Paint(stroke).apply { strokeCap = Paint.Cap.ROUND })
+            }
+            HeaderDividerStyle.DOUBLE_DOTS -> {
+                val gap = 3.0f
+                canvas.drawLine(startX, y, endX, y, stroke)
+                canvas.drawLine(
+                    startX, y + gap, endX, y + gap,
+                    Paint(stroke).apply {
+                        strokeWidth = 1.25f
+                        pathEffect = DashPathEffect(floatArrayOf(2f, 4.2f), 0f)
+                    }
+                )
+            }
+            HeaderDividerStyle.TRIPLE_LINE -> {
+                val g = 2.4f
+                canvas.drawLine(startX, y - g * 0.5f, endX, y - g * 0.5f, Paint(stroke).apply { strokeWidth = 0.75f })
+                canvas.drawLine(startX, y + g * 0.5f, endX, y + g * 0.5f, Paint(stroke).apply { strokeWidth = 1.5f })
+                canvas.drawLine(startX, y + g * 1.5f, endX, y + g * 1.5f, Paint(stroke).apply { strokeWidth = 0.75f })
+            }
+            HeaderDividerStyle.STAR_CENTER -> {
+                val cx = (startX + endX) / 2f
+                val r = 5.2f
+                val gap = r * 2.1f
+                canvas.drawLine(startX, y, cx - gap, y, Paint(stroke).apply { strokeWidth = 1.2f })
+                canvas.drawLine(cx + gap, y, endX, y, Paint(stroke).apply { strokeWidth = 1.2f })
+                drawStar(canvas, cx, y, r, accent)
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                canvas.drawCircle(cx - gap * 0.68f, y, r * 0.25f, dotP)
+                canvas.drawCircle(cx + gap * 0.68f, y, r * 0.25f, dotP)
             }
         }
     }
@@ -351,6 +475,98 @@ object HeaderDesignPdfRenderer {
                 canvas.drawLine(leftX, botY, leftX, botY - arm * 0.8f, cornerPaint)
                 canvas.drawLine(rightX, botY, rightX - arm, botY, cornerPaint)
                 canvas.drawLine(rightX, botY, rightX, botY - arm * 0.8f, cornerPaint)
+            }
+
+            HeaderOrnament.FEATHER_QUILL -> {
+                val qh = 18f
+                val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent))
+                }
+                listOf(leftX + r * 0.6f to 1f, rightX - r * 0.6f to -1f).forEach { (ax, dir) ->
+                    val quill = Path().apply {
+                        moveTo(ax, midY + qh * 0.6f)
+                        quadTo(ax + dir * 10f, midY, ax + dir * 2f, midY - qh * 0.7f)
+                        quadTo(ax - dir * 5f, midY - qh * 0.1f, ax, midY + qh * 0.6f)
+                        close()
+                    }
+                    canvas.drawPath(quill, fillP)
+                    canvas.drawPath(quill, stroke)
+                    canvas.drawLine(ax, midY + qh * 0.7f, ax + dir * 2f, midY - qh * 0.65f, Paint(stroke).apply { strokeWidth = 0.85f })
+                }
+            }
+
+            HeaderOrnament.BOOK_ICON -> {
+                val bw = 14f; val bh = 9f
+                val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(38, Color.red(accent), Color.green(accent), Color.blue(accent))
+                }
+                val sP = Paint(stroke).apply { strokeWidth = 0.9f }
+                listOf(leftX + bw * 0.5f, rightX - bw * 0.5f).forEach { cx ->
+                    val cy = topY + bh * 0.75f
+                    val lp = Path().apply {
+                        moveTo(cx, cy + bh * 0.35f)
+                        quadTo(cx - bw * 0.3f, cy + bh * 0.15f, cx - bw * 0.55f, cy + bh * 0.32f)
+                        lineTo(cx - bw * 0.55f, cy - bh * 0.45f)
+                        quadTo(cx - bw * 0.3f, cy - bh * 0.60f, cx, cy - bh * 0.35f)
+                        close()
+                    }
+                    val rp = Path().apply {
+                        moveTo(cx, cy + bh * 0.35f)
+                        quadTo(cx + bw * 0.3f, cy + bh * 0.15f, cx + bw * 0.55f, cy + bh * 0.32f)
+                        lineTo(cx + bw * 0.55f, cy - bh * 0.45f)
+                        quadTo(cx + bw * 0.3f, cy - bh * 0.60f, cx, cy - bh * 0.35f)
+                        close()
+                    }
+                    canvas.drawPath(lp, fillP)
+                    canvas.drawPath(rp, fillP)
+                    canvas.drawPath(lp, sP)
+                    canvas.drawPath(rp, sP)
+                }
+            }
+
+            HeaderOrnament.FLORAL_ARCH -> {
+                val cx = pageWidth / 2f
+                val arcW = pageWidth * 0.34f
+                val archTop = headerTop + 1.5f
+                val arch = Path().apply {
+                    moveTo(cx - arcW / 2f, archTop + 7f)
+                    quadTo(cx, archTop - 4f, cx + arcW / 2f, archTop + 7f)
+                }
+                canvas.drawPath(arch, Paint(stroke).apply { alpha = 190 })
+                drawRosette(canvas, cx, archTop + 2f, r * 0.65f, accent)
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                canvas.drawCircle(cx - arcW / 2f, archTop + 7f, 2f, dotP)
+                canvas.drawCircle(cx + arcW / 2f, archTop + 7f, 2f, dotP)
+            }
+
+            HeaderOrnament.TRIPLE_DOTS -> {
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                listOf(leftX + r, rightX - r).forEach { cx ->
+                    drawDiamond(canvas, cx, topY + r * 0.6f, r * 0.55f, accent, filled = true)
+                    canvas.drawCircle(cx, midY, 2.1f, dotP)
+                    drawDiamond(canvas, cx, botY - r * 0.6f, r * 0.55f, accent, filled = true)
+                }
+            }
+
+            HeaderOrnament.SPARKLES -> {
+                val spP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                fun drawSparkle(sx: Float, sy: Float, sr: Float) {
+                    val p = Path().apply {
+                        moveTo(sx, sy - sr)
+                        quadTo(sx, sy, sx + sr, sy)
+                        quadTo(sx, sy, sx, sy + sr)
+                        quadTo(sx, sy, sx - sr, sy)
+                        quadTo(sx, sy, sx, sy - sr)
+                        close()
+                    }
+                    canvas.drawPath(p, spP)
+                }
+                drawSparkle(leftX + r * 0.8f, topY + r * 0.8f, r * 1.1f)
+                drawSparkle(leftX + r * 2.1f, topY + r * 0.25f, r * 0.55f)
+                drawSparkle(rightX - r * 0.8f, topY + r * 0.8f, r * 1.1f)
+                drawSparkle(rightX - r * 2.1f, topY + r * 0.25f, r * 0.55f)
+                drawSparkle(leftX + r * 0.8f, botY - r * 0.6f, r * 0.7f)
+                drawSparkle(rightX - r * 0.8f, botY - r * 0.6f, r * 0.7f)
             }
         }
     }

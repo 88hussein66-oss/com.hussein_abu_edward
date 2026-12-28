@@ -174,68 +174,192 @@ fun HeaderDesignSection(
             FilterChip(
                 selected = !hf.isEnglishTemplate,
                 onClick = { onChange(hf.copy(isEnglishTemplate = false)) },
-                label = { Text("هوامش عربية (يمين ← يسار)", fontFamily = CairoFontFamily, fontSize = 11.5.sp) },
+                label = { Text("هوامش عربية (يمين ← يسار)", fontFamily = CairoFontFamily, fontSize = 11.sp) },
                 modifier = Modifier.testTag("header_lang_ar")
             )
             FilterChip(
                 selected = hf.isEnglishTemplate,
                 onClick = { onChange(hf.copy(isEnglishTemplate = true)) },
-                label = { Text("هوامش إنكليزية (يسار ← يمين)", fontFamily = CairoFontFamily, fontSize = 11.5.sp) },
+                label = { Text("هوامش إنكليزية (يسار ← يمين)", fontFamily = CairoFontFamily, fontSize = 11.sp) },
                 modifier = Modifier.testTag("header_lang_en")
             )
         }
+        if (hf.isEnglishTemplate) {
+            TextButton(
+                onClick = { onChange(ExamHeaderFooter.englishDefault()) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("restore_english_default_hf")
+            ) {
+                Text("استعادة نموذج الهوامش الإنكليزي المعتمد", fontFamily = CairoFontFamily, fontSize = 11.5.sp)
+            }
+        }
 
-        // Ribbon shapes picker (6 styles)
-        Text("شكل إطار العنوان بالوسط:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        // Visual ribbon shapes picker (11 frames with live mini Canvas preview)
+        Text("شكل إطار العنوان بالوسط (${HeaderRibbonStyle.entries.size} إطارات):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             HeaderRibbonStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = hf.headerRibbonStyle == style,
-                    onClick = { onChange(hf.copy(headerRibbonStyle = style)) },
-                    label = { Text(style.labelAr, fontSize = 11.5.sp) },
-                    modifier = Modifier.testTag("header_ribbon_${style.name.lowercase()}")
-                )
+                val selected = hf.headerRibbonStyle == style
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.White)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFCBD5E1),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onChange(hf.copy(headerRibbonStyle = style)) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("header_ribbon_${style.name.lowercase()}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 74.dp, height = 34.dp)
+                            .background(Color.White, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (style == HeaderRibbonStyle.NONE) {
+                            Text("بدون", fontFamily = CairoFontFamily, fontSize = 9.5.sp, color = Color(0xFF94A3B8))
+                        } else {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
+                                drawHeaderRibbonCompose(
+                                    style = style,
+                                    w = size.width,
+                                    h = size.height,
+                                    pxPerPt = density.density * 0.55f,
+                                    accent = accent
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = style.labelAr,
+                        fontFamily = CairoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
             }
         }
 
-        // Decorative shapes / ornaments (8 attractive shapes)
-        Text("إضافة أشكال وزخارف للهامش العلوي:", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        // Visual decorative shapes / ornaments (13 attractive shapes with mini Canvas preview)
+        Text("إضافة أشكال وزخارف للهامش العلوي (${HeaderOrnament.entries.size} أشكال):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             HeaderOrnament.entries.forEach { ornament ->
-                FilterChip(
-                    selected = hf.headerOrnament == ornament,
-                    onClick = { onChange(hf.copy(headerOrnament = ornament)) },
-                    label = { Text(ornament.labelAr, fontSize = 11.5.sp) },
-                    modifier = Modifier.testTag("header_ornament_${ornament.name.lowercase()}")
-                )
+                val selected = hf.headerOrnament == ornament
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.White)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFCBD5E1),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onChange(hf.copy(headerOrnament = ornament)) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("header_ornament_${ornament.name.lowercase()}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 74.dp, height = 34.dp)
+                            .background(Color.White, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (ornament == HeaderOrnament.NONE) {
+                            Text("بدون", fontFamily = CairoFontFamily, fontSize = 9.5.sp, color = Color(0xFF94A3B8))
+                        } else {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawHeaderOrnamentCompose(
+                                    ornament = ornament,
+                                    insetPx = 1f * density.density,
+                                    headerTopPx = 3f * density.density,
+                                    headerHeightPx = size.height - 6f * density.density,
+                                    pxPerPt = density.density * 0.42f,
+                                    accent = accent
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = ornament.labelAr,
+                        fontFamily = CairoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
             }
         }
 
-        // Divider line beneath top header (including NONE to delete the line)
-        Text("الخط أسفل الهامش العلوي (أو حذفه):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        // Visual divider line picker beneath top header (9 options including NONE to delete line)
+        Text("الخط أسفل الهامش العلوي (${HeaderDividerStyle.entries.size} أنماط):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             HeaderDividerStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = hf.headerDividerStyle == style,
-                    onClick = { onChange(hf.copy(headerDividerStyle = style)) },
-                    label = { Text(style.labelAr, fontSize = 11.5.sp) },
-                    modifier = Modifier.testTag("header_divider_${style.name.lowercase()}")
-                )
+                val selected = hf.headerDividerStyle == style
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.White)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFCBD5E1),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onChange(hf.copy(headerDividerStyle = style)) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("header_divider_${style.name.lowercase()}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 74.dp, height = 26.dp)
+                            .background(Color.White, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (style == HeaderDividerStyle.NONE) {
+                            Text("بدون خط", fontFamily = CairoFontFamily, fontSize = 9.sp, color = Color(0xFF94A3B8))
+                        } else {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawHeaderDividerCompose(
+                                    style = style,
+                                    startX = 4f * density.density,
+                                    endX = size.width - 4f * density.density,
+                                    y = size.height / 2f,
+                                    pxPerPt = density.density * 0.55f,
+                                    accent = accent
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = style.labelAr,
+                        fontFamily = CairoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
             }
         }
 

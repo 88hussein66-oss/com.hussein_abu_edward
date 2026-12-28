@@ -777,14 +777,33 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetCurrentPage() {
-        updateCurrentPage {
-            ExamPage(items = ExamCanvasDefaults.defaultStarterItems(), wordBody = "")
+        val state = _uiState.value
+        val pageIdx = state.currentPageIndex.coerceIn(state.document.pages.indices)
+        val restoredHf = if (state.document.headerFooter.isEnglishTemplate) {
+            ExamHeaderFooter.englishDefault()
+        } else {
+            ExamHeaderFooter()
         }
+        val newPages = state.document.pages.toMutableList()
+        newPages[pageIdx] = ExamPage(
+            items = ExamCanvasDefaults.defaultStarterItems(),
+            wordBody = "",
+            topMarginPt = null,
+            bottomMarginPt = null,
+            sideMarginPt = null
+        )
+        persistActive(
+            state.document.copy(
+                headerFooter = restoredHf,
+                pages = newPages
+            )
+        )
         _uiState.update {
             it.copy(
                 selectedItemId = null,
                 wordSelection = TextRange.Zero,
-                statusMessage = "تمت إعادة تعيين الصفحة"
+                preservedWordSelection = TextRange.Zero,
+                statusMessage = "تمت إعادة تعيين الصفحة واستعادة الهوامش الافتراضية"
             )
         }
     }
@@ -1716,12 +1735,23 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val existingEnglish = _uiState.value.savedDocuments.firstOrNull {
             it.headerFooter.isEnglishTemplate
         }
-        val targetDoc = existingEnglish ?: ExamDocument(
-            id = UUID.randomUUID().toString(),
-            title = "English Exam Paper",
-            headerFooter = ExamHeaderFooter.englishDefault(),
-            pages = defaultStarterPages()
-        )
+        val freshHf = ExamHeaderFooter.englishDefault()
+        val targetDoc = if (existingEnglish != null) {
+            val isOldDefault = existingEnglish.headerFooter.rightLine1 == "Ministry of Education" ||
+                existingEnglish.headerFooter.centerTitle == "Mid-Year Examination"
+            if (isOldDefault) {
+                existingEnglish.copy(headerFooter = freshHf)
+            } else {
+                existingEnglish
+            }
+        } else {
+            ExamDocument(
+                id = UUID.randomUUID().toString(),
+                title = "English Exam Paper",
+                headerFooter = freshHf,
+                pages = defaultStarterPages()
+            )
+        }
         persistActive(targetDoc)
         _uiState.update {
             it.copy(

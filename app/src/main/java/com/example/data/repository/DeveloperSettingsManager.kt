@@ -119,7 +119,7 @@ class DeveloperSettingsManager(
         val links = defaultPresetLinks()
         val savedRepo = prefs.getString("github_repo", null)
         val githubRepo = if (savedRepo.isNullOrBlank()) DEFAULT_GITHUB_REPO else savedRepo
-        val savedIconId = AppIconPreset.fromId(prefs.getString("app_icon_id", AppIconPreset.DEFAULT.id)).id
+        val savedIconId = AppIconPreset.DEFAULT.id
         return DeveloperSettingsState(
             socialLinks = links,
             githubRepo = githubRepo,
@@ -170,12 +170,7 @@ class DeveloperSettingsManager(
         }
 
         val finalLinks = defaultPresetLinks()
-        val remoteIconRaw = snapshot.getString("appIconId")
-        val finalIconId = if (!remoteIconRaw.isNullOrBlank()) {
-            AppIconPreset.fromId(remoteIconRaw).id
-        } else {
-            _state.value.appIconId
-        }
+        val finalIconId = AppIconPreset.DEFAULT.id
         cacheLocalState(finalLinks, remoteRepo, finalIconId)
         AppIconManager.scheduleIconUpdate(appContext, finalIconId)
         _state.value = _state.value.copy(

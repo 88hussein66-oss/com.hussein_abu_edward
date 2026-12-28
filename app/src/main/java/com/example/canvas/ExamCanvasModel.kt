@@ -67,6 +67,11 @@ enum class HeaderRibbonStyle(val labelAr: String) {
     ARCH_CREST("قوس ملكي"),
     ROUNDED_PILL("كبسولة أنيقة"),
     DIAMOND_TAG("وسام ماسي"),
+    OCTAGON_PLAQUE("لوحة مثمنة"),
+    HEXAGON_BADGE("شارة سداسية"),
+    CLOUD_BANNER("سحابة مزخرفة"),
+    BRACKET_FRAME("إطار أقواس"),
+    SHIELD_CREST("درع رسمي"),
     NONE("بدون إطار")
 }
 
@@ -76,6 +81,9 @@ enum class HeaderDividerStyle(val labelAr: String) {
     ORNATE_DIAMOND("معين زخرفي"),
     WAVE("متموج أنيق"),
     DASHED("متقطع"),
+    DOUBLE_DOTS("مزدوج بنقاط"),
+    TRIPLE_LINE("خط ثلاثي"),
+    STAR_CENTER("نجمة وسطية"),
     NONE("بدون خط")
 }
 
@@ -87,7 +95,12 @@ enum class HeaderOrnament(val labelAr: String) {
     DIAMONDS("معينات"),
     LAUREL_CREST("إكليل"),
     CROWN("تاج التفوق"),
-    CORNER_FLOURISH("زوايا مزخرفة")
+    CORNER_FLOURISH("زوايا مزخرفة"),
+    FEATHER_QUILL("ريشة قلم"),
+    BOOK_ICON("كتاب مفتوح"),
+    FLORAL_ARCH("قوس زهري"),
+    TRIPLE_DOTS("نقاط ماسية"),
+    SPARKLES("بريق ونجوم")
 }
 
 data class ExamHeaderFooter(
@@ -130,25 +143,29 @@ data class ExamHeaderFooter(
     companion object {
         fun englishDefault(): ExamHeaderFooter = ExamHeaderFooter(
             showHeader = true,
-            showFooter = false,
-            borderStyle = PageBorderStyle.DOUBLE_ORNATE_DIAMOND,
-            headerRibbonStyle = HeaderRibbonStyle.DOUBLE_FRAME,
-            headerDividerStyle = HeaderDividerStyle.DOUBLE_LINE,
+            showFooter = true,
+            borderStyle = PageBorderStyle.NONE,
+            headerRibbonStyle = HeaderRibbonStyle.NONE,
+            headerDividerStyle = HeaderDividerStyle.NONE,
             headerOrnament = HeaderOrnament.NONE,
+            showFooterDivider = false,
             isEnglishTemplate = true,
             basmalah = "",
-            rightLine1 = "Ministry of Education",
-            rightLine2 = "School: ............",
-            rightLine3 = "Primary / Secondary",
-            centerTitle = "Mid-Year Examination",
-            centerYear = "Academic Year 2025-2026",
-            leftLine1 = "Grade: 5th",
-            leftLine2 = "Subject: English",
-            leftLine3 = "Time: 2 Hours",
-            memberTeacherTitle = "Committee Member",
-            memberTeacherName = "....................",
-            subjectTeacherTitle = "Subject Teacher",
-            subjectTeacherName = "...................."
+            headerFontSizeSp = 11.2f,
+            headerTitleFontSizeSp = 12.2f,
+            footerFontSizeSp = 11.2f,
+            rightLine1 = "6th class",
+            rightLine2 = "",
+            rightLine3 = "",
+            centerTitle = "Mid-Year Examination in English for Al-Yaraa",
+            centerYear = "Primary School 2025-2026",
+            leftLine1 = "Time:1:30",
+            leftLine2 = "Date: Jan/2026",
+            leftLine3 = "",
+            memberTeacherTitle = "Teacher of English: Nada Majid",
+            memberTeacherName = "",
+            subjectTeacherTitle = "Member of Teacher: Noor Alhuda",
+            subjectTeacherName = ""
         )
     }
 }
