@@ -415,7 +415,7 @@ object ExamCanvasPdfExporter {
         if (shouldShowHeader && hf.basmalah.isNotBlank()) {
             val basPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = 15f
+                textSize = hf.basmalahFontSizeSp.coerceIn(10f, 28f)
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
             }
@@ -446,26 +446,63 @@ object ExamCanvasPdfExporter {
 
             val sideInset = inset + 12f
             val totalW = PAGE_WIDTH - sideInset * 2f
+            val startColW = totalW * (0.95f / 3.45f)
             val leftColW = totalW * (1.05f / 3.45f)
             val centerColW = totalW * (1.45f / 3.45f)
             val rightColW = totalW * (0.95f / 3.45f)
+            val isEnglish = hf.isEnglishTemplate
+            val sideFontPt = hf.headerFontSizeSp.coerceIn(7f, 20f)
+            val titleFontBasePt = hf.headerTitleFontSizeSp.coerceIn(8f, 22f)
+            val colStep = (sideFontPt * 1.4f).coerceAtLeast(11f)
 
             val centerY = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
 
-            // Left side (صف / مادة / وقت) — matching RTL row End
-            val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = accentColor
-                textSize = 11f
-                typeface = boldTf
-                textAlign = Paint.Align.RIGHT
+            if (isEnglish) {
+                // LTR English: Ministry/School on LEFT, Grade/Subject/Time on RIGHT
+                val engStartPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    textSize = sideFontPt
+                    typeface = boldTf
+                    textAlign = Paint.Align.LEFT
+                }
+                drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), sideInset + 4f, centerY, engStartPaint, colStep)
+
+                val engEndPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    textSize = sideFontPt
+                    typeface = boldTf
+                    textAlign = Paint.Align.RIGHT
+                }
+                drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), PAGE_WIDTH - sideInset - 4f, centerY, engEndPaint, colStep)
+            } else {
+                // RTL Arabic: Grade/Subject/Time on LEFT, School/Admin on RIGHT
+                val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    textSize = sideFontPt
+                    typeface = boldTf
+                    textAlign = Paint.Align.RIGHT
+                }
+                val leftAnchorX = sideInset + leftColW - 4f
+                drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint, colStep)
+
+                val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accentColor
+                    textSize = sideFontPt
+                    typeface = boldTf
+                    textAlign = Paint.Align.CENTER
+                }
+                val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f
+                drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY, rightPaint, colStep)
             }
-            val leftAnchorX = sideInset + leftColW - 4f
-            drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint)
 
             // Center customizable, draggable, resizable ribbon shape
             val ribbonW = centerColW * hf.headerRibbonWidthScale.coerceIn(0.55f, 1.85f)
             val ribbonH = 68f * hf.headerRibbonHeightScale.coerceIn(0.60f, 1.75f)
-            val baseRibbonCenterX = sideInset + leftColW + centerColW / 2f
+            val baseRibbonCenterX = if (isEnglish) {
+                sideInset + startColW + centerColW / 2f
+            } else {
+                sideInset + leftColW + centerColW / 2f
+            }
             val ribbonCenterX = baseRibbonCenterX + hf.headerRibbonOffsetXPt.coerceIn(-160f, 160f)
             val ribbonCenterY = centerY + hf.headerRibbonOffsetYPt.coerceIn(-28f, 48f)
             val ribbonLeft = ribbonCenterX - ribbonW / 2f
@@ -475,29 +512,20 @@ object ExamCanvasPdfExporter {
             HeaderDesignPdfRenderer.drawRibbon(canvas, hf.headerRibbonStyle, ribbonW, ribbonH, accentColor)
             canvas.restore()
 
+            val hTextScale = hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
             val ribbonTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = 11.2f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
+                textSize = titleFontBasePt * hTextScale
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
             }
             val titleBaselineOffset = -(ribbonTitlePaint.fontMetrics.ascent + ribbonTitlePaint.fontMetrics.descent) / 2f
             val yearPaint = Paint(ribbonTitlePaint).apply {
-                textSize = 10.3f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
+                textSize = (titleFontBasePt * 0.92f).coerceAtLeast(7f) * hTextScale
             }
-            val lineGap = 7.5f * hf.headerRibbonHeightScale.coerceIn(0.75f, 1.45f)
+            val lineGap = (titleFontBasePt * 0.68f).coerceAtLeast(6.5f) * hTextScale
             canvas.drawText(hf.centerTitle, ribbonCenterX, ribbonCenterY - lineGap + titleBaselineOffset * 0.6f, ribbonTitlePaint)
             canvas.drawText(hf.centerYear, ribbonCenterX, ribbonCenterY + lineGap + titleBaselineOffset * 0.6f, yearPaint)
-
-            // Right side (إدارة / مدرسة / الابتدائية) — matching RTL row Start
-            val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = accentColor
-                textSize = 11f
-                typeface = boldTf
-                textAlign = Paint.Align.CENTER
-            }
-            val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f
-            drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY, rightPaint)
 
             // Customizable divider below header (can be deleted by choosing NONE)
             if (hf.headerDividerStyle != HeaderDividerStyle.NONE) {
@@ -516,6 +544,11 @@ object ExamCanvasPdfExporter {
 
         // 4. Bottom signature divider & editable teachers — last page or repeated on all pages
         if (shouldShowFooter) {
+            val footerDivY = OfficialHeaderMetrics.footerDividerY(hf)
+            val footerTop = OfficialHeaderMetrics.footerTop(hf)
+            val footerH = OfficialHeaderMetrics.footerHeight(hf)
+            val footerFontPt = hf.footerFontSizeSp.coerceIn(7f, 20f)
+            val lineOffset = (footerFontPt * 0.72f).coerceAtLeast(6f)
             if (!hf.allowWriteInFooterMargin) {
                 val clearPaint = Paint().apply {
                     color = Color.WHITE
@@ -523,7 +556,7 @@ object ExamCanvasPdfExporter {
                 }
                 canvas.drawRect(
                     inset + 2f,
-                    OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 1f,
+                    footerDivY - 1f,
                     PAGE_WIDTH - inset - 2f,
                     PAGE_HEIGHT - inset - 2f,
                     clearPaint
@@ -537,33 +570,39 @@ object ExamCanvasPdfExporter {
                 }
                 val divX1 = inset + 8f
                 val divX2 = PAGE_WIDTH - inset - 8f
-                canvas.drawLine(divX1, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divX2, OfficialHeaderMetrics.FOOTER_DIVIDER_Y, divPaint)
+                canvas.drawLine(divX1, footerDivY, divX2, footerDivY, divPaint)
             }
 
-            val footerCenterY = OfficialHeaderMetrics.FOOTER_TOP + OfficialHeaderMetrics.FOOTER_HEIGHT / 2f
+            val footerCenterY = footerTop + footerH / 2f
             val sidePad = inset + 18f
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = 11.2f
+                textSize = footerFontPt
                 typeface = boldTf
                 textAlign = Paint.Align.CENTER
             }
             val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = 10.8f
+                textSize = (footerFontPt * 0.96f).coerceAtLeast(6.5f)
                 typeface = regularTf
                 textAlign = Paint.Align.CENTER
             }
 
-            // Left: معلم المادة
             val leftSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.25f
-            canvas.drawText(hf.subjectTeacherTitle, leftSigX, footerCenterY - 4f, titlePaint)
-            canvas.drawText(hf.subjectTeacherName, leftSigX, footerCenterY + 13f, namePaint)
-
-            // Right: المعلم العضو
             val rightSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.75f
-            canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - 4f, titlePaint)
-            canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + 13f, namePaint)
+            if (hf.isEnglishTemplate) {
+                // LTR English: Committee Member on LEFT, Subject Teacher on RIGHT
+                canvas.drawText(hf.memberTeacherTitle, leftSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.memberTeacherName, leftSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+                canvas.drawText(hf.subjectTeacherTitle, rightSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.subjectTeacherName, rightSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+            } else {
+                // RTL Arabic: معلم المادة on LEFT, المعلم العضو on RIGHT
+                canvas.drawText(hf.subjectTeacherTitle, leftSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.subjectTeacherName, leftSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+                canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+            }
         }
     }
 
@@ -623,13 +662,105 @@ object ExamCanvasPdfExporter {
                 canvas.drawRoundRect(RectF(inset, inset, right, bottom), rad, rad, strokePaint(2.2f))
                 canvas.drawRoundRect(RectF(inset + gap, inset + gap, right - gap, bottom - gap), rad - 2f, rad - 2f, strokePaint(0.9f))
             }
+            PageBorderStyle.DOUBLE_ORNATE_DIAMOND -> {
+                val gap = 4.2f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(2.0f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(1.0f))
+                val dR = 8.5f
+                val whiteFill = Paint().apply { color = Color.WHITE; this.style = Paint.Style.FILL }
+                val blackFill = Paint().apply { color = Color.BLACK; this.style = Paint.Style.FILL }
+                val dStroke = strokePaint(1.3f)
+                val corners = listOf(
+                    (inset + gap * 0.5f) to (inset + gap * 0.5f),
+                    (right - gap * 0.5f) to (inset + gap * 0.5f),
+                    (inset + gap * 0.5f) to (bottom - gap * 0.5f),
+                    (right - gap * 0.5f) to (bottom - gap * 0.5f)
+                )
+                for ((cx, cy) in corners) {
+                    val p = Path().apply {
+                        moveTo(cx, cy - dR)
+                        lineTo(cx + dR, cy)
+                        lineTo(cx, cy + dR)
+                        lineTo(cx - dR, cy)
+                        close()
+                    }
+                    canvas.drawPath(p, whiteFill)
+                    canvas.drawPath(p, dStroke)
+                    canvas.drawCircle(cx, cy, dR * 0.28f, blackFill)
+                }
+            }
+            PageBorderStyle.TRIPLE_CLASSIC -> {
+                val g1 = 3.4f
+                val g2 = 6.8f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(2.2f))
+                canvas.drawRect(inset + g1, inset + g1, right - g1, bottom - g1, strokePaint(0.9f))
+                canvas.drawRect(inset + g2, inset + g2, right - g2, bottom - g2, strokePaint(1.5f))
+            }
+            PageBorderStyle.SCALLOPED_CORNERS -> {
+                val gap = 4.0f
+                val r = 14f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(2.0f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(0.9f))
+                val whiteFill = Paint().apply { color = Color.WHITE; this.style = Paint.Style.FILL }
+                val outerArc = strokePaint(1.6f)
+                val innerArc = strokePaint(0.9f)
+                val corners = listOf(
+                    Triple(inset, inset, 0f),
+                    Triple(right, inset, 90f),
+                    Triple(inset, bottom, 270f),
+                    Triple(right, bottom, 180f)
+                )
+                for ((cx, cy, startAngle) in corners) {
+                    val outerRect = RectF(cx - r, cy - r, cx + r, cy + r)
+                    canvas.drawArc(outerRect, startAngle, 90f, true, whiteFill)
+                    canvas.drawArc(outerRect, startAngle, 90f, false, outerArc)
+                    val ir = r * 0.58f
+                    val innerRect = RectF(cx - ir, cy - ir, cx + ir, cy + ir)
+                    canvas.drawArc(innerRect, startAngle, 90f, false, innerArc)
+                }
+            }
+            PageBorderStyle.BRAIDED_DASH -> {
+                val gap = 4.2f
+                val outer = strokePaint(2.4f, floatArrayOf(10f, 5f))
+                val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = 1.6f
+                    pathEffect = DashPathEffect(floatArrayOf(10f, 5f), 7.5f)
+                }
+                canvas.drawRect(inset, inset, right, bottom, outer)
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, inner)
+            }
+            PageBorderStyle.INNER_DOTS -> {
+                val gap = 5.0f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(2.2f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(1.8f, floatArrayOf(2f, 4.5f)))
+            }
+            PageBorderStyle.BOOK_FRAME -> {
+                val gap = 5.5f
+                val bar = 14f
+                canvas.drawRect(inset, inset, right, bottom, strokePaint(1.4f))
+                canvas.drawRect(inset + gap, inset + gap, right - gap, bottom - gap, strokePaint(2.4f))
+                val br = strokePaint(2.6f)
+                val x1 = inset - 1.5f
+                val y1 = inset - 1.5f
+                val x2 = right + 1.5f
+                val y2 = bottom + 1.5f
+                canvas.drawLine(x1, y1, x1 + bar, y1, br)
+                canvas.drawLine(x1, y1, x1, y1 + bar, br)
+                canvas.drawLine(x2, y1, x2 - bar, y1, br)
+                canvas.drawLine(x2, y1, x2, y1 + bar, br)
+                canvas.drawLine(x1, y2, x1 + bar, y2, br)
+                canvas.drawLine(x1, y2, x1, y2 - bar, br)
+                canvas.drawLine(x2, y2, x2 - bar, y2, br)
+                canvas.drawLine(x2, y2, x2, y2 - bar, br)
+            }
         }
     }
 
-    private fun drawHeaderColumnPdf(canvas: Canvas, lines: List<String>, x: Float, centerY: Float, paint: Paint) {
+    private fun drawHeaderColumnPdf(canvas: Canvas, lines: List<String>, x: Float, centerY: Float, paint: Paint, step: Float = 15.5f) {
         val visible = lines.filter { it.isNotBlank() }
         if (visible.isEmpty()) return
-        val step = 15.5f
         val startY = centerY - ((visible.size - 1) * step) / 2f + 4f
         visible.forEachIndexed { idx, line ->
             canvas.drawText(line, x, startY + idx * step, paint)
@@ -806,7 +937,11 @@ object ExamCanvasPdfExporter {
             if (spanned.isNotEmpty()) {
                 spanned.setSpan(exactLineHeightSpan, 0, spanned.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             }
-            val isRtl = page.wordBody.isBlank() || ExamCanvasDefaults.hasArabic(page.wordBody)
+            val isRtl = if (page.wordBody.isBlank()) {
+                !hf.isEnglishTemplate
+            } else {
+                ExamCanvasDefaults.hasArabic(page.wordBody)
+            }
             val heuristic = if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
             val layout = StaticLayout.Builder
                 .obtain(spanned, 0, spanned.length, paint, availW)

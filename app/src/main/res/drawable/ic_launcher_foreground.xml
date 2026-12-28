@@ -3,6 +3,6 @@
     <item
         android:width="72dp"
         android:height="72dp"
-        android:drawable="@drawable/school_emblem"
+        android:drawable="@drawable/ic_custom_emblem"
         android:gravity="center" />
 </layer-list>

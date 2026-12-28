@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -75,8 +76,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,8 +115,28 @@ fun WelcomeCoverScreen(
     availableUpdate: UpdateCheckResult.UpdateAvailable?,
     onOpenUpdateDialog: () -> Unit,
     onEnterEditor: () -> Unit,
+    onEnterEnglishEditor: () -> Unit,
     onImportWordClick: () -> Unit
 ) {
+    val bubbleTextMeasurer = rememberTextMeasurer()
+    val bubbleWordStyle = remember {
+        TextStyle(
+            fontFamily = CairoFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textDirection = TextDirection.Rtl
+        )
+    }
+    val bubbleWordLayouts = remember(bubbleTextMeasurer, bubbleWordStyle) {
+        DeveloperCreditBubbleWords.map { word ->
+            bubbleTextMeasurer.measure(
+                text = word,
+                style = bubbleWordStyle,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.sky_exam_bg_1798369275050)
@@ -339,7 +363,8 @@ fun WelcomeCoverScreen(
                 originY = bubbleTopY,
                 bubbleLoopProgress = bubbleLoopProgress,
                 burstBubbles = creditBurstBubbles,
-                frameNowMs = now
+                frameNowMs = now,
+                wordLayouts = bubbleWordLayouts
             )
         }
 
@@ -477,13 +502,13 @@ fun WelcomeCoverScreen(
                         elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp)
+                            .heightIn(min = 54.dp)
                             .testTag("welcome_enter_editor_button")
                     ) {
                         Text(
-                            text = "دخول محرر الأسئلة والكتابة",
+                            text = "دخول محرر الأسئلة والكتابة (عربي)",
                             fontFamily = CairoFontFamily,
-                            fontSize = 16.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -494,7 +519,36 @@ fun WelcomeCoverScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = onEnterEnglishEditor,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0F766E),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("welcome_enter_english_editor_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "دخول محرر الأسئلة (نموذج إنكليزي)",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedButton(
                         onClick = onImportWordClick,
@@ -566,10 +620,10 @@ fun WelcomeCoverScreen(
                                             startMs = nowMs + (idx * 35L),
                                             driftX = (frac - 0.5f) * 140f,
                                             riseHeight = 260f + (idx % 4) * 95f,
-                                            baseRadiusPx = 12f + (idx % 5) * 5.5f,
+                                            baseRadiusPx = 21f + (idx % 4) * 3.5f,
                                             wobblePhase = idx * 1.1f,
                                             color = BubbleRimPalette[idx % BubbleRimPalette.size],
-                                            durationMs = 1900L + (idx % 3) * 450L
+                                            durationMs = 2200L + (idx % 3) * 450L
                                         )
                                     )
                                 }

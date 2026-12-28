@@ -107,7 +107,11 @@ fun WordPageDirectBody(
         .coerceAtLeast(scaledFontSp * 0.85f)
     val scaledLetterSpacing = (page.wordLetterSpacingSp * scale).sp
 
-    val hasArabic = page.wordBody.isBlank() || ExamCanvasDefaults.hasArabic(page.wordBody)
+    val hasArabic = if (page.wordBody.isBlank()) {
+        !headerFooter.isEnglishTemplate
+    } else {
+        ExamCanvasDefaults.hasArabic(page.wordBody)
+    }
     val textDir = if (hasArabic) TextDirection.Rtl else TextDirection.Ltr
     val layoutDir = if (hasArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
 

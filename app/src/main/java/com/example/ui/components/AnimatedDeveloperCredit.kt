@@ -236,9 +236,18 @@ private fun lerpColor(start: Color, end: Color, fraction: Float): Color {
     )
 }
 
+val DeveloperCreditBubbleWords = listOf(
+    "تصميم",
+    "وتطوير",
+    "أستاذ",
+    "حسين",
+    "أبو",
+    "إدوارد"
+)
+
 /**
  * Draws a continuous stream of translucent iridescent bubbles rising upward from the ticker banner,
- * plus any interactive burst bubbles created when the user taps the banner.
+ * each carrying one word from the developer credit phrase, plus interactive burst bubbles.
  */
 fun DrawScope.drawDeveloperCreditBubbles(
     originLeft: Float,
@@ -246,53 +255,79 @@ fun DrawScope.drawDeveloperCreditBubbles(
     originY: Float,
     bubbleLoopProgress: Float,
     burstBubbles: List<FloatingBubbleBurst>,
-    frameNowMs: Long
+    frameNowMs: Long,
+    wordLayouts: List<androidx.compose.ui.text.TextLayoutResult> = emptyList()
 ) {
     val span = (originRight - originLeft).coerceAtLeast(120f)
-    val maxRise = (originY * 0.68f).coerceIn(180.dp.toPx(), 480.dp.toPx())
+    val maxRise = (originY * 0.72f).coerceIn(220.dp.toPx(), 540.dp.toPx())
 
-    // 1. Continuous ambient bubbles emerging along the full width of the ticker banner
-    val ambientCount = 14
+    // 1. Continuous ambient word-bearing bubbles emerging along the full width of the ticker banner
+    val ambientCount = 12
     for (i in 0 until ambientCount) {
         val stagger = i.toFloat() / ambientCount.toFloat()
         val life = (bubbleLoopProgress + stagger) % 1f
-        val xNorm = ((i * 37 + 13) % 100) / 100f
+        val xNorm = (0.08f + ((i * 29 + 11) % 85) / 100f).coerceIn(0.08f, 0.92f)
         val startX = originLeft + span * xNorm
         val swayAmp = (10f + (i % 4) * 5f).dp.toPx()
-        val swayFreq = 2f + (i % 3) * 0.8f
+        val swayFreq = 1.6f + (i % 3) * 0.5f
         val x = startX + sin((life * swayFreq * 2f * PI + i).toDouble()).toFloat() * swayAmp
-        val y = originY - life * maxRise * (0.65f + (i % 3) * 0.18f)
+        val y = originY - life * maxRise * (0.72f + (i % 3) * 0.14f)
 
-        val baseRad = (5.5f + (i % 5) * 2.8f).dp.toPx()
-        val radius = baseRad * (0.55f + life * 0.65f)
+        val wordLayout = if (wordLayouts.isNotEmpty()) {
+            wordLayouts[i % wordLayouts.size]
+        } else null
+        val minWordRad = wordLayout?.let {
+            (maxOf(it.size.width, it.size.height) * 0.62f) + 6.dp.toPx()
+        } ?: 20.dp.toPx()
+        val baseRad = maxOf(minWordRad, (19f + (i % 4) * 2.6f).dp.toPx())
+        val radius = baseRad * (0.78f + life * 0.28f)
         val alpha = when {
-            life < 0.12f -> (life / 0.12f) * 0.85f
-            life > 0.82f -> ((1f - life) / 0.18f) * 0.85f
-            else -> 0.85f
+            life < 0.10f -> (life / 0.10f) * 0.94f
+            life > 0.84f -> ((1f - life) / 0.16f) * 0.94f
+            else -> 0.94f
         }.coerceIn(0f, 1f)
 
         val rimColor = BubbleRimPalette[i % BubbleRimPalette.size]
-        drawGlossyBubble(center = Offset(x, y), radius = radius, rimColor = rimColor, alpha = alpha)
+        drawGlossyBubble(
+            center = Offset(x, y),
+            radius = radius,
+            rimColor = rimColor,
+            alpha = alpha,
+            wordLayout = wordLayout
+        )
     }
 
-    // 2. Interactive burst bubbles triggered when tapping the ticker banner
-    burstBubbles.forEach { bubble ->
+    // 2. Interactive burst word-bearing bubbles triggered when tapping the ticker banner
+    burstBubbles.forEachIndexed { idx, bubble ->
         val ageMs = (frameNowMs - bubble.startMs).coerceAtLeast(0L)
         val life = (ageMs.toFloat() / bubble.durationMs.toFloat()).coerceIn(0f, 1f)
-        if (life >= 1f) return@forEach
+        if (life >= 1f) return@forEachIndexed
 
         val easedRise = 1f - (1f - life) * (1f - life)
-        val sway = sin((life * 3.5f * PI + bubble.wobblePhase).toDouble()).toFloat() * 14.dp.toPx()
+        val sway = sin((life * 3.0f * PI + bubble.wobblePhase).toDouble()).toFloat() * 14.dp.toPx()
         val x = bubble.origin.x + bubble.driftX * easedRise + sway
         val y = bubble.origin.y - bubble.riseHeight * easedRise
-        val radius = bubble.baseRadiusPx * (0.65f + life * 0.7f)
+
+        val wordLayout = if (wordLayouts.isNotEmpty()) {
+            wordLayouts[idx % wordLayouts.size]
+        } else null
+        val minWordRad = wordLayout?.let {
+            (maxOf(it.size.width, it.size.height) * 0.64f) + 6.dp.toPx()
+        } ?: 22.dp.toPx()
+        val radius = maxOf(bubble.baseRadiusPx * (0.85f + life * 0.35f), minWordRad * (0.88f + life * 0.18f))
         val alpha = when {
-            life < 0.1f -> life / 0.1f
-            life > 0.75f -> (1f - life) / 0.25f
+            life < 0.10f -> life / 0.10f
+            life > 0.78f -> (1f - life) / 0.22f
             else -> 1f
         }.coerceIn(0f, 1f)
 
-        drawGlossyBubble(center = Offset(x, y), radius = radius, rimColor = bubble.color, alpha = alpha * 0.92f)
+        drawGlossyBubble(
+            center = Offset(x, y),
+            radius = radius,
+            rimColor = bubble.color,
+            alpha = alpha * 0.96f,
+            wordLayout = wordLayout
+        )
     }
 }
 
@@ -300,19 +335,20 @@ private fun DrawScope.drawGlossyBubble(
     center: Offset,
     radius: Float,
     rimColor: Color,
-    alpha: Float
+    alpha: Float,
+    wordLayout: androidx.compose.ui.text.TextLayoutResult? = null
 ) {
     if (radius <= 1f || alpha <= 0.02f) return
 
-    // Soft iridescent interior fill
+    // Soft iridescent interior fill (bright enough inside so Arabic words stay crisp)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
+                Color.White.copy(alpha = 0.78f * alpha),
                 Color.White.copy(alpha = 0.42f * alpha),
-                rimColor.copy(alpha = 0.18f * alpha),
-                rimColor.copy(alpha = 0.05f * alpha)
+                rimColor.copy(alpha = 0.24f * alpha)
             ),
-            center = Offset(center.x - radius * 0.28f, center.y - radius * 0.28f),
+            center = Offset(center.x - radius * 0.22f, center.y - radius * 0.24f),
             radius = radius * 1.15f
         ),
         radius = radius,
@@ -321,23 +357,41 @@ private fun DrawScope.drawGlossyBubble(
 
     // Crisp colored outer rim
     drawCircle(
-        color = rimColor.copy(alpha = 0.72f * alpha),
+        color = rimColor.copy(alpha = 0.85f * alpha),
         radius = radius,
         center = center,
-        style = Stroke(width = 1.4.dp.toPx())
+        style = Stroke(width = 1.6.dp.toPx())
     )
+
+    // Centered single Arabic word inside the bubble
+    if (wordLayout != null) {
+        val textTopLeft = Offset(
+            x = center.x - wordLayout.size.width / 2f,
+            y = center.y - wordLayout.size.height / 2f
+        )
+        drawText(
+            textLayoutResult = wordLayout,
+            color = rimColor.copy(alpha = alpha),
+            topLeft = textTopLeft,
+            shadow = Shadow(
+                color = Color.White.copy(alpha = 0.95f * alpha),
+                offset = Offset(0f, 0f),
+                blurRadius = 3f
+            )
+        )
+    }
 
     // Glossy white specular highlight dot (gives realistic soap bubble shine)
     drawCircle(
-        color = Color.White.copy(alpha = 0.88f * alpha),
-        radius = (radius * 0.22f).coerceAtLeast(1.5f),
-        center = Offset(center.x - radius * 0.34f, center.y - radius * 0.34f)
+        color = Color.White.copy(alpha = 0.90f * alpha),
+        radius = (radius * 0.16f).coerceAtLeast(2.0f),
+        center = Offset(center.x - radius * 0.42f, center.y - radius * 0.42f)
     )
-    if (radius > 9.dp.toPx()) {
+    if (radius > 14.dp.toPx()) {
         drawCircle(
-            color = Color.White.copy(alpha = 0.55f * alpha),
-            radius = radius * 0.10f,
-            center = Offset(center.x + radius * 0.32f, center.y + radius * 0.30f)
+            color = Color.White.copy(alpha = 0.58f * alpha),
+            radius = radius * 0.08f,
+            center = Offset(center.x + radius * 0.38f, center.y + radius * 0.38f)
         )
     }
 }

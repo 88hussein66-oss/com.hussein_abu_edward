@@ -34,6 +34,12 @@ enum class PageBorderStyle(val labelAr: String) {
     THICK_INNER_THIN("عريض خارجي ورفيع داخلي"),
     ORNATE_CORNERS("إطار بزوايا مزخرفة"),
     ROUNDED_FRAME("إطار بزوايا دائرية"),
+    DOUBLE_ORNATE_DIAMOND("إطار مزدوج معينات"),
+    TRIPLE_CLASSIC("إطار ثلاثي كلاسيكي"),
+    SCALLOPED_CORNERS("زوايا مقوّسة فاخرة"),
+    BRAIDED_DASH("إطار متقطع مزدوج"),
+    INNER_DOTS("إطار منقط داخلي"),
+    BOOK_FRAME("إطار كتاب أكاديمي"),
     NONE("بدون إطار")
 }
 
@@ -96,6 +102,12 @@ data class ExamHeaderFooter(
     val repeatHeaderOnAllPages: Boolean = false,
     val repeatFooterOnAllPages: Boolean = false,
     val allowWriteInFooterMargin: Boolean = false,
+    val isEnglishTemplate: Boolean = false,
+    // Adjustable font sizes (pt/sp on 595pt A4 sheet) for top & bottom margins
+    val basmalahFontSizeSp: Float = 15f,
+    val headerFontSizeSp: Float = 11f,
+    val headerTitleFontSizeSp: Float = 11.2f,
+    val footerFontSizeSp: Float = 11f,
     // Draggable / resizable top header center ribbon frame controls
     val headerRibbonWidthScale: Float = 1.0f,
     val headerRibbonHeightScale: Float = 1.0f,
@@ -114,7 +126,32 @@ data class ExamHeaderFooter(
     val memberTeacherName: String = "....................",
     val subjectTeacherTitle: String = "معلم المادة",
     val subjectTeacherName: String = "...................."
-)
+) {
+    companion object {
+        fun englishDefault(): ExamHeaderFooter = ExamHeaderFooter(
+            showHeader = true,
+            showFooter = false,
+            borderStyle = PageBorderStyle.DOUBLE_ORNATE_DIAMOND,
+            headerRibbonStyle = HeaderRibbonStyle.DOUBLE_FRAME,
+            headerDividerStyle = HeaderDividerStyle.DOUBLE_LINE,
+            headerOrnament = HeaderOrnament.NONE,
+            isEnglishTemplate = true,
+            basmalah = "",
+            rightLine1 = "Ministry of Education",
+            rightLine2 = "School: ............",
+            rightLine3 = "Primary / Secondary",
+            centerTitle = "Mid-Year Examination",
+            centerYear = "Academic Year 2025-2026",
+            leftLine1 = "Grade: 5th",
+            leftLine2 = "Subject: English",
+            leftLine3 = "Time: 2 Hours",
+            memberTeacherTitle = "Committee Member",
+            memberTeacherName = "....................",
+            subjectTeacherTitle = "Subject Teacher",
+            subjectTeacherName = "...................."
+        )
+    }
+}
 
 data class ExamItem(
     val id: String = UUID.randomUUID().toString(),
@@ -204,7 +241,7 @@ object ExamPageMargins {
         if (headerFooter.allowWriteInFooterMargin) {
             OfficialHeaderMetrics.BORDER_INSET + 6f
         } else if ((isLastPage || headerFooter.repeatFooterOnAllPages) && headerFooter.showFooter) {
-            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 4f)
+            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.footerDividerY(headerFooter) - 4f)
         } else {
             OfficialHeaderMetrics.BORDER_INSET + 6f
         }
@@ -223,7 +260,7 @@ object ExamPageMargins {
             .coerceIn(MIN_BOTTOM_PT, MAX_BOTTOM_PT)
         val footerShowingHere = headerFooter.showFooter && (isLastPage || headerFooter.repeatFooterOnAllPages)
         val minSafeFooterMargin = if (footerShowingHere && !headerFooter.allowWriteInFooterMargin) {
-            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.FOOTER_DIVIDER_Y - 10f)
+            OfficialHeaderMetrics.A4_H - (OfficialHeaderMetrics.footerDividerY(headerFooter) - 10f)
         } else {
             MIN_BOTTOM_PT
         }
@@ -396,6 +433,11 @@ object ExamCanvasJson {
         put("repeatHeaderOnAllPages", hf.repeatHeaderOnAllPages)
         put("repeatFooterOnAllPages", hf.repeatFooterOnAllPages)
         put("allowWriteInFooterMargin", hf.allowWriteInFooterMargin)
+        put("isEnglishTemplate", hf.isEnglishTemplate)
+        put("basmalahFontSizeSp", hf.basmalahFontSizeSp.toDouble())
+        put("headerFontSizeSp", hf.headerFontSizeSp.toDouble())
+        put("headerTitleFontSizeSp", hf.headerTitleFontSizeSp.toDouble())
+        put("footerFontSizeSp", hf.footerFontSizeSp.toDouble())
         put("headerRibbonWidthScale", hf.headerRibbonWidthScale.toDouble())
         put("headerRibbonHeightScale", hf.headerRibbonHeightScale.toDouble())
         put("headerRibbonOffsetXPt", hf.headerRibbonOffsetXPt.toDouble())
@@ -449,6 +491,11 @@ object ExamCanvasJson {
             repeatHeaderOnAllPages = obj.optBoolean("repeatHeaderOnAllPages", false),
             repeatFooterOnAllPages = obj.optBoolean("repeatFooterOnAllPages", false),
             allowWriteInFooterMargin = obj.optBoolean("allowWriteInFooterMargin", false),
+            isEnglishTemplate = obj.optBoolean("isEnglishTemplate", false),
+            basmalahFontSizeSp = obj.optDouble("basmalahFontSizeSp", 15.0).toFloat().coerceIn(10f, 28f),
+            headerFontSizeSp = obj.optDouble("headerFontSizeSp", 11.0).toFloat().coerceIn(7f, 20f),
+            headerTitleFontSizeSp = obj.optDouble("headerTitleFontSizeSp", 11.2).toFloat().coerceIn(8f, 22f),
+            footerFontSizeSp = obj.optDouble("footerFontSizeSp", 11.0).toFloat().coerceIn(7f, 20f),
             headerRibbonWidthScale = obj.optDouble("headerRibbonWidthScale", 1.0).toFloat().coerceIn(0.55f, 1.85f),
             headerRibbonHeightScale = obj.optDouble("headerRibbonHeightScale", 1.0).toFloat().coerceIn(0.60f, 1.75f),
             headerRibbonOffsetXPt = obj.optDouble("headerRibbonOffsetXPt", 0.0).toFloat().coerceIn(-160f, 160f),

@@ -154,6 +154,172 @@ fun DrawScope.drawPageBorderCompose(
                 style = Stroke(width = (0.9f * pxPerPt).coerceAtLeast(0.5f))
             )
         }
+
+        PageBorderStyle.DOUBLE_ORNATE_DIAMOND -> {
+            val gap = (4.2f * pxPerPt).coerceAtLeast(2f)
+            drawRect(color = color, topLeft = topLeft, size = rectSize, style = Stroke((2.0f * pxPerPt).coerceAtLeast(1f)))
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + gap, inset + gap),
+                size = Size((w - gap * 2f).coerceAtLeast(1f), (h - gap * 2f).coerceAtLeast(1f)),
+                style = Stroke((1.0f * pxPerPt).coerceAtLeast(0.6f))
+            )
+            val dR = (8.5f * pxPerPt).coerceAtLeast(3.5f).coerceAtMost(minOf(w, h) * 0.16f)
+            val corners = listOf(
+                Offset(inset + gap * 0.5f, inset + gap * 0.5f),
+                Offset(inset + w - gap * 0.5f, inset + gap * 0.5f),
+                Offset(inset + gap * 0.5f, inset + h - gap * 0.5f),
+                Offset(inset + w - gap * 0.5f, inset + h - gap * 0.5f)
+            )
+            for (c in corners) {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(c.x, c.y - dR)
+                    lineTo(c.x + dR, c.y)
+                    lineTo(c.x, c.y + dR)
+                    lineTo(c.x - dR, c.y)
+                    close()
+                }
+                drawPath(p, color = Color.White)
+                drawPath(p, color = color, style = Stroke((1.3f * pxPerPt).coerceAtLeast(0.7f)))
+                drawCircle(color = color, radius = (dR * 0.28f).coerceAtLeast(1.2f), center = c)
+            }
+        }
+
+        PageBorderStyle.TRIPLE_CLASSIC -> {
+            val g1 = (3.4f * pxPerPt).coerceAtLeast(1.8f)
+            val g2 = (6.8f * pxPerPt).coerceAtLeast(3.4f)
+            drawRect(color = color, topLeft = topLeft, size = rectSize, style = Stroke((2.2f * pxPerPt).coerceAtLeast(1f)))
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + g1, inset + g1),
+                size = Size((w - g1 * 2f).coerceAtLeast(1f), (h - g1 * 2f).coerceAtLeast(1f)),
+                style = Stroke((0.9f * pxPerPt).coerceAtLeast(0.5f))
+            )
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + g2, inset + g2),
+                size = Size((w - g2 * 2f).coerceAtLeast(1f), (h - g2 * 2f).coerceAtLeast(1f)),
+                style = Stroke((1.5f * pxPerPt).coerceAtLeast(0.7f))
+            )
+        }
+
+        PageBorderStyle.SCALLOPED_CORNERS -> {
+            val gap = (4.0f * pxPerPt).coerceAtLeast(2f)
+            val r = (14f * pxPerPt).coerceAtLeast(5f).coerceAtMost(minOf(w, h) * 0.22f)
+            drawRect(color = color, topLeft = topLeft, size = rectSize, style = Stroke((2.0f * pxPerPt).coerceAtLeast(1f)))
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + gap, inset + gap),
+                size = Size((w - gap * 2f).coerceAtLeast(1f), (h - gap * 2f).coerceAtLeast(1f)),
+                style = Stroke((0.9f * pxPerPt).coerceAtLeast(0.5f))
+            )
+            val corners = listOf(
+                Offset(inset, inset),
+                Offset(inset + w, inset),
+                Offset(inset, inset + h),
+                Offset(inset + w, inset + h)
+            )
+            val sw = (1.6f * pxPerPt).coerceAtLeast(0.8f)
+            for ((idx, c) in corners.withIndex()) {
+                val startAngle = when (idx) {
+                    0 -> 0f
+                    1 -> 90f
+                    2 -> 270f
+                    else -> 180f
+                }
+                drawArc(
+                    color = Color.White,
+                    startAngle = startAngle,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = Offset(c.x - r, c.y - r),
+                    size = Size(r * 2f, r * 2f)
+                )
+                drawArc(
+                    color = color,
+                    startAngle = startAngle,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r, c.y - r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(sw)
+                )
+                val innerR = r * 0.58f
+                drawArc(
+                    color = color,
+                    startAngle = startAngle,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - innerR, c.y - innerR),
+                    size = Size(innerR * 2f, innerR * 2f),
+                    style = Stroke((0.9f * pxPerPt).coerceAtLeast(0.5f))
+                )
+            }
+        }
+
+        PageBorderStyle.BRAIDED_DASH -> {
+            val gap = (4.2f * pxPerPt).coerceAtLeast(2f)
+            val dash = (10f * pxPerPt).coerceAtLeast(4f)
+            val space = (5f * pxPerPt).coerceAtLeast(2f)
+            drawRect(
+                color = color,
+                topLeft = topLeft,
+                size = rectSize,
+                style = Stroke(
+                    width = (2.4f * pxPerPt).coerceAtLeast(1f),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, space), 0f)
+                )
+            )
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + gap, inset + gap),
+                size = Size((w - gap * 2f).coerceAtLeast(1f), (h - gap * 2f).coerceAtLeast(1f)),
+                style = Stroke(
+                    width = (1.6f * pxPerPt).coerceAtLeast(0.8f),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, space), (dash + space) * 0.5f)
+                )
+            )
+        }
+
+        PageBorderStyle.INNER_DOTS -> {
+            val gap = (5.0f * pxPerPt).coerceAtLeast(2.4f)
+            drawRect(color = color, topLeft = topLeft, size = rectSize, style = Stroke((2.2f * pxPerPt).coerceAtLeast(1f)))
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + gap, inset + gap),
+                size = Size((w - gap * 2f).coerceAtLeast(1f), (h - gap * 2f).coerceAtLeast(1f)),
+                style = Stroke(
+                    width = (1.8f * pxPerPt).coerceAtLeast(0.9f),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f * pxPerPt, 4.5f * pxPerPt), 0f)
+                )
+            )
+        }
+
+        PageBorderStyle.BOOK_FRAME -> {
+            val gap = (5.5f * pxPerPt).coerceAtLeast(2.5f)
+            val bar = (14f * pxPerPt).coerceAtLeast(5f).coerceAtMost(minOf(w, h) * 0.14f)
+            drawRect(color = color, topLeft = topLeft, size = rectSize, style = Stroke((1.4f * pxPerPt).coerceAtLeast(0.7f)))
+            drawRect(
+                color = color,
+                topLeft = Offset(inset + gap, inset + gap),
+                size = Size((w - gap * 2f).coerceAtLeast(1f), (h - gap * 2f).coerceAtLeast(1f)),
+                style = Stroke((2.4f * pxPerPt).coerceAtLeast(1.1f))
+            )
+            // Ornamental corner L-brackets
+            val sw = (2.6f * pxPerPt).coerceAtLeast(1.2f)
+            val x1 = inset - 1.5f * pxPerPt
+            val y1 = inset - 1.5f * pxPerPt
+            val x2 = inset + w + 1.5f * pxPerPt
+            val y2 = inset + h + 1.5f * pxPerPt
+            drawLine(color, Offset(x1, y1), Offset(x1 + bar, y1), sw)
+            drawLine(color, Offset(x1, y1), Offset(x1, y1 + bar), sw)
+            drawLine(color, Offset(x2, y1), Offset(x2 - bar, y1), sw)
+            drawLine(color, Offset(x2, y1), Offset(x2, y1 + bar), sw)
+            drawLine(color, Offset(x1, y2), Offset(x1 + bar, y2), sw)
+            drawLine(color, Offset(x1, y2), Offset(x1, y2 - bar), sw)
+            drawLine(color, Offset(x2, y2), Offset(x2 - bar, y2), sw)
+            drawLine(color, Offset(x2, y2), Offset(x2, y2 - bar), sw)
+        }
     }
 }
 

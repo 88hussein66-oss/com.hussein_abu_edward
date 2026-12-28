@@ -23,10 +23,10 @@ enum class AppIconPreset(
     DEFAULT(
         id = "default",
         titleAr = "الشعار الرسمي",
-        subtitleAr = "الهاشمية (أزرق داكن وذهبي)",
+        subtitleAr = "تصميم وتطوير أستاذ حسين أبو إدوارد",
         aliasClassName = "com.example.IconDefault",
-        previewResId = R.drawable.school_emblem,
-        accentColorHex = "#173652"
+        previewResId = R.drawable.ic_custom_emblem,
+        accentColorHex = "#010234"
     ),
     SKY_QUILL(
         id = "sky_quill",

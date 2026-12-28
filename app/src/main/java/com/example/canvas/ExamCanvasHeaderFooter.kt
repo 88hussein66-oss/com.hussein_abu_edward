@@ -67,6 +67,17 @@ object OfficialHeaderMetrics {
     const val FOOTER_DIVIDER_Y = 766f
     const val FOOTER_TOP = 770f
     const val FOOTER_HEIGHT = 50f
+
+    fun footerHeight(hf: ExamHeaderFooter): Float {
+        val extra = ((hf.footerFontSizeSp.coerceIn(7f, 20f) - 11f).coerceAtLeast(0f)) * 3.8f
+        return FOOTER_HEIGHT + extra
+    }
+
+    fun footerTop(hf: ExamHeaderFooter): Float =
+        (FOOTER_TOP + FOOTER_HEIGHT) - footerHeight(hf)
+
+    fun footerDividerY(hf: ExamHeaderFooter): Float =
+        footerTop(hf) - 4f
 }
 
 @Composable
@@ -126,7 +137,7 @@ fun ExamCanvasOfficialFrameOverlay(
                     Text(
                         text = headerFooter.basmalah,
                         fontFamily = CairoFontFamily,
-                        fontSize = (15f * scale).coerceAtLeast(8f).sp,
+                        fontSize = (headerFooter.basmalahFontSizeSp.coerceIn(10f, 28f) * scale).coerceAtLeast(7f).sp,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
                         textAlign = TextAlign.Center,
@@ -158,7 +169,9 @@ fun ExamCanvasOfficialFrameOverlay(
             val sideInsetDp = (sideInsetPt * scale).dp
             val headerHeightDp = (OfficialHeaderMetrics.HEADER_HEIGHT * scale).dp
 
-            // Side columns (Right: الإدارة/المدرسة, Left: الصف/المادة/الوقت)
+            val isEnglish = headerFooter.isEnglishTemplate
+            val headerSideFontSp = headerFooter.headerFontSizeSp.coerceIn(7f, 20f)
+            // Side columns (RTL: right=School, left=Grade; LTR English: left=Ministry/School, right=Grade/Subject)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,34 +180,38 @@ fun ExamCanvasOfficialFrameOverlay(
                     .height(headerHeightDp)
                     .clickable { onEditHeaderFooter() }
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
+                ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Right column (Start in RTL)
+                        // Start column (Right in RTL, Left in LTR English)
                         Column(
                             modifier = Modifier.weight(0.95f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            horizontalAlignment = if (isEnglish) Alignment.Start else Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            HeaderLineText(headerFooter.rightLine1, scale, bold = true, color = accentColor)
-                            HeaderLineText(headerFooter.rightLine2, scale, bold = true, color = accentColor)
-                            HeaderLineText(headerFooter.rightLine3, scale, bold = true, color = accentColor)
+                            val startAlign = if (isEnglish) TextAlign.Start else TextAlign.Center
+                            HeaderLineText(headerFooter.rightLine1, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            HeaderLineText(headerFooter.rightLine2, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            HeaderLineText(headerFooter.rightLine3, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
                         }
 
                         // Spacer matching center column width so draggable ribbon renders in exact LTR coords above
                         Spacer(modifier = Modifier.weight(1.45f))
 
-                        // Left column (End in RTL)
+                        // End column (Left in RTL, Right in LTR English)
                         Column(
                             modifier = Modifier.weight(1.05f),
-                            horizontalAlignment = Alignment.Start,
+                            horizontalAlignment = if (isEnglish) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            HeaderLineText(headerFooter.leftLine1, scale, bold = true, align = TextAlign.Start, color = accentColor)
-                            HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = TextAlign.Start, color = accentColor)
-                            HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = TextAlign.Start, color = accentColor)
+                            val endAlign = if (isEnglish) TextAlign.End else TextAlign.Start
+                            HeaderLineText(headerFooter.leftLine1, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
                         }
                     }
                 }
@@ -202,9 +219,14 @@ fun ExamCanvasOfficialFrameOverlay(
 
             // Draggable & resizable center header banner frame (1:1 synced with PDF coordinates)
             val totalWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
+            val startColWpt = totalWpt * (0.95f / 3.45f)
             val leftColWpt = totalWpt * (1.05f / 3.45f)
             val centerColWpt = totalWpt * (1.45f / 3.45f)
-            val baseCenterXpt = sideInsetPt + leftColWpt + centerColWpt / 2f
+            val baseCenterXpt = if (isEnglish) {
+                sideInsetPt + startColWpt + centerColWpt / 2f
+            } else {
+                sideInsetPt + leftColWpt + centerColWpt / 2f
+            }
             val baseCenterYpt = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
 
             var ribbonSelected by remember { mutableStateOf(false) }
@@ -288,12 +310,14 @@ fun ExamCanvasOfficialFrameOverlay(
                         .fillMaxWidth()
                         .padding(horizontal = (16f * scale).dp, vertical = (4f * scale).dp)
                 ) {
+                    val titleBase = headerFooter.headerTitleFontSizeSp.coerceIn(8f, 22f)
+                    val yearBase = (titleBase * 0.92f).coerceAtLeast(7f)
                     Text(
                         text = headerFooter.centerTitle,
                         style = TextStyle(
                             fontFamily = CairoFontFamily,
-                            fontSize = (11.2f * textScaleFactor * scale).coerceAtLeast(6f).sp,
-                            lineHeight = (13.6f * textScaleFactor * scale).coerceAtLeast(7f).sp,
+                            fontSize = (titleBase * textScaleFactor * scale).coerceAtLeast(6f).sp,
+                            lineHeight = (titleBase * 1.22f * textScaleFactor * scale).coerceAtLeast(7f).sp,
                             fontWeight = FontWeight.Bold,
                             color = accentColor,
                             textAlign = TextAlign.Center,
@@ -306,8 +330,8 @@ fun ExamCanvasOfficialFrameOverlay(
                         text = headerFooter.centerYear,
                         style = TextStyle(
                             fontFamily = CairoFontFamily,
-                            fontSize = (10.3f * textScaleFactor * scale).coerceAtLeast(5.5f).sp,
-                            lineHeight = (12.5f * textScaleFactor * scale).coerceAtLeast(6.5f).sp,
+                            fontSize = (yearBase * textScaleFactor * scale).coerceAtLeast(5.5f).sp,
+                            lineHeight = (yearBase * 1.22f * textScaleFactor * scale).coerceAtLeast(6.5f).sp,
                             fontWeight = FontWeight.Bold,
                             color = accentColor,
                             textAlign = TextAlign.Center,
@@ -373,8 +397,12 @@ fun ExamCanvasOfficialFrameOverlay(
         // 4. Bottom editable signature footer — shown on last page, or on all pages when repeated
         if (shouldShowFooter) {
             val pxPerPt = scale * density.density
+            val footerDivYpt = OfficialHeaderMetrics.footerDividerY(headerFooter)
+            val footerTopYpt = OfficialHeaderMetrics.footerTop(headerFooter)
+            val footerHPt = OfficialHeaderMetrics.footerHeight(headerFooter)
+            val footerFontSp = headerFooter.footerFontSizeSp.coerceIn(7f, 20f)
             if (headerFooter.showFooterDivider) {
-                val footerDivY = OfficialHeaderMetrics.FOOTER_DIVIDER_Y * pxPerPt
+                val footerDivY = footerDivYpt * pxPerPt
                 val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * pxPerPt
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val sw = (1.2f * pxPerPt).coerceAtLeast(0.8f)
@@ -382,7 +410,7 @@ fun ExamCanvasOfficialFrameOverlay(
                 }
             }
 
-            val footerTopPx = (OfficialHeaderMetrics.FOOTER_TOP * pxPerPt).roundToInt()
+            val footerTopPx = (footerTopYpt * pxPerPt).roundToInt()
             val sideInsetDp = (OfficialHeaderMetrics.BORDER_INSET + 18f).times(scale).dp
             val footerClickMod = if (!headerFooter.allowWriteInFooterMargin) {
                 Modifier.clickable { onEditHeaderFooter() }
@@ -394,10 +422,12 @@ fun ExamCanvasOfficialFrameOverlay(
                     .fillMaxWidth()
                     .offset { IntOffset(0, footerTopPx) }
                     .padding(horizontal = sideInsetDp)
-                    .height((OfficialHeaderMetrics.FOOTER_HEIGHT * scale).dp)
+                    .height((footerHPt * scale).dp)
                     .then(footerClickMod)
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (headerFooter.isEnglishTemplate) LayoutDirection.Ltr else LayoutDirection.Rtl
+                ) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -408,16 +438,16 @@ fun ExamCanvasOfficialFrameOverlay(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.memberTeacherTitle, scale, bold = true, color = accentColor)
-                            HeaderLineText(headerFooter.memberTeacherName, scale, bold = false, color = accentColor)
+                            HeaderLineText(headerFooter.memberTeacherTitle, scale, bold = true, color = accentColor, baseFontSp = footerFontSp)
+                            HeaderLineText(headerFooter.memberTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
                         }
                         Column(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                         ) {
-                            HeaderLineText(headerFooter.subjectTeacherTitle, scale, bold = true, color = accentColor)
-                            HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false, color = accentColor)
+                            HeaderLineText(headerFooter.subjectTeacherTitle, scale, bold = true, color = accentColor, baseFontSp = footerFontSp)
+                            HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
                         }
                     }
                 }
@@ -432,10 +462,11 @@ private fun HeaderLineText(
     scale: Float,
     bold: Boolean,
     align: TextAlign = TextAlign.Center,
-    color: Color = Color.Black
+    color: Color = Color.Black,
+    baseFontSp: Float = 11f
 ) {
     if (text.isBlank()) return
-    val scaledSize = (11f * scale).coerceAtLeast(6f)
+    val scaledSize = (baseFontSp * scale).coerceAtLeast(5.5f)
     Text(
         text = text,
         style = TextStyle(

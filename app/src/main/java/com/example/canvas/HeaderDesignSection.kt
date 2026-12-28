@@ -92,7 +92,9 @@ fun HeaderDesignSection(
                         )
                     }
                 }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (hf.isEnglishTemplate) LayoutDirection.Ltr else LayoutDirection.Rtl
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -101,9 +103,9 @@ fun HeaderDesignSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = hf.rightLine2.ifBlank { "المدرسة" },
+                            text = hf.rightLine2.ifBlank { if (hf.isEnglishTemplate) "School" else "المدرسة" },
                             fontFamily = CairoFontFamily,
-                            fontSize = 8.5.sp,
+                            fontSize = (hf.headerFontSizeSp * 0.72f).coerceIn(6.5f, 13f).sp,
                             fontWeight = FontWeight.Bold,
                             color = accent,
                             maxLines = 1,
@@ -127,9 +129,9 @@ fun HeaderDesignSection(
                                 )
                             }
                             Text(
-                                text = hf.centerTitle.ifBlank { "عنوان الامتحان" },
+                                text = hf.centerTitle.ifBlank { if (hf.isEnglishTemplate) "Exam Title" else "عنوان الامتحان" },
                                 fontFamily = CairoFontFamily,
-                                fontSize = 8.5.sp,
+                                fontSize = (hf.headerTitleFontSizeSp * 0.72f).coerceIn(6.5f, 14f).sp,
                                 fontWeight = FontWeight.Bold,
                                 color = accent,
                                 maxLines = 1,
@@ -139,9 +141,9 @@ fun HeaderDesignSection(
                             )
                         }
                         Text(
-                            text = hf.leftLine1.ifBlank { "الصف" },
+                            text = hf.leftLine1.ifBlank { if (hf.isEnglishTemplate) "Grade" else "الصف" },
                             fontFamily = CairoFontFamily,
-                            fontSize = 8.5.sp,
+                            fontSize = (hf.headerFontSizeSp * 0.72f).coerceIn(6.5f, 13f).sp,
                             fontWeight = FontWeight.Bold,
                             color = accent,
                             maxLines = 1,
@@ -161,6 +163,26 @@ fun HeaderDesignSection(
                     )
                 }
             }
+        }
+
+        // Template direction switch (UI instructions remain strictly in Arabic)
+        Text("اتجاه الهوامش (عربي / إنكليزي):", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = !hf.isEnglishTemplate,
+                onClick = { onChange(hf.copy(isEnglishTemplate = false)) },
+                label = { Text("هوامش عربية (يمين ← يسار)", fontFamily = CairoFontFamily, fontSize = 11.5.sp) },
+                modifier = Modifier.testTag("header_lang_ar")
+            )
+            FilterChip(
+                selected = hf.isEnglishTemplate,
+                onClick = { onChange(hf.copy(isEnglishTemplate = true)) },
+                label = { Text("هوامش إنكليزية (يسار ← يمين)", fontFamily = CairoFontFamily, fontSize = 11.5.sp) },
+                modifier = Modifier.testTag("header_lang_en")
+            )
         }
 
         // Ribbon shapes picker (6 styles)
@@ -339,6 +361,81 @@ fun HeaderDesignSection(
                 onValueChange = { onChange(hf.copy(headerRibbonOffsetYPt = it)) },
                 valueRange = -28f..48f,
                 modifier = Modifier.testTag("header_ribbon_offset_y_slider")
+            )
+        }
+
+        // Font sizes for Top & Bottom Margins
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "أحجام الخطوط في الهوامش العليا والسفلية:",
+                    fontFamily = CairoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+                TextButton(
+                    onClick = {
+                        onChange(
+                            hf.copy(
+                                basmalahFontSizeSp = 15f,
+                                headerFontSizeSp = 11f,
+                                headerTitleFontSizeSp = 11.2f,
+                                footerFontSizeSp = 11f
+                            )
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("header_fonts_reset")
+                ) {
+                    Text("افتراضي", fontFamily = CairoFontFamily, fontSize = 11.5.sp)
+                }
+            }
+            Text(
+                text = "حجم خط البسملة أعلى الصفحة: ${hf.basmalahFontSizeSp.toInt()} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.basmalahFontSizeSp.coerceIn(10f, 28f),
+                onValueChange = { onChange(hf.copy(basmalahFontSizeSp = it)) },
+                valueRange = 10f..28f,
+                modifier = Modifier.testTag("header_basmalah_font_slider")
+            )
+            Text(
+                text = "حجم خط الأطراف العلوية (المدرسة/الصف/المادة): ${"%.1f".format(hf.headerFontSizeSp)} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerFontSizeSp.coerceIn(7f, 20f),
+                onValueChange = { onChange(hf.copy(headerFontSizeSp = it)) },
+                valueRange = 7f..20f,
+                modifier = Modifier.testTag("header_side_font_slider")
+            )
+            Text(
+                text = "حجم خط عنوان الامتحان بالوسط: ${"%.1f".format(hf.headerTitleFontSizeSp)} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.headerTitleFontSizeSp.coerceIn(8f, 22f),
+                onValueChange = { onChange(hf.copy(headerTitleFontSizeSp = it)) },
+                valueRange = 8f..22f,
+                modifier = Modifier.testTag("header_title_font_slider")
+            )
+            Text(
+                text = "حجم خط الهامش السفلي (التوقيع وأسماء المعلمين): ${"%.1f".format(hf.footerFontSizeSp)} pt",
+                fontFamily = CairoFontFamily,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = hf.footerFontSizeSp.coerceIn(7f, 20f),
+                onValueChange = { onChange(hf.copy(footerFontSizeSp = it)) },
+                valueRange = 7f..20f,
+                modifier = Modifier.testTag("footer_font_slider")
             )
         }
 

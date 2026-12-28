@@ -1690,6 +1690,49 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun openArabicTemplate() {
+        if (!_uiState.value.document.headerFooter.isEnglishTemplate) return
+        val existingArabic = _uiState.value.savedDocuments.firstOrNull {
+            !it.headerFooter.isEnglishTemplate
+        }
+        val targetDoc = existingArabic ?: ExamDocument(
+            id = UUID.randomUUID().toString(),
+            title = "أسئلة امتحانات نصف السنة",
+            headerFooter = ExamHeaderFooter(),
+            pages = defaultStarterPages()
+        )
+        persistActive(targetDoc)
+        _uiState.update {
+            it.copy(
+                currentPageIndex = 0,
+                selectedItemId = null,
+                englishDigits = false,
+                statusMessage = "تم فتح نموذج الأسئلة العربي"
+            )
+        }
+    }
+
+    fun openEnglishTemplate() {
+        val existingEnglish = _uiState.value.savedDocuments.firstOrNull {
+            it.headerFooter.isEnglishTemplate
+        }
+        val targetDoc = existingEnglish ?: ExamDocument(
+            id = UUID.randomUUID().toString(),
+            title = "English Exam Paper",
+            headerFooter = ExamHeaderFooter.englishDefault(),
+            pages = defaultStarterPages()
+        )
+        persistActive(targetDoc)
+        _uiState.update {
+            it.copy(
+                currentPageIndex = 0,
+                selectedItemId = null,
+                englishDigits = true,
+                statusMessage = "تم فتح نموذج الأسئلة الإنكليزي (الهوامش بالإنكليزية والتعليمات بالعربية)"
+            )
+        }
+    }
+
     fun openDocument(doc: ExamDocument) {
         persistActive(doc)
         _uiState.update {

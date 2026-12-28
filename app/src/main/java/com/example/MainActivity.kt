@@ -147,7 +147,14 @@ fun ExamWriterRootApp(
                 devState = devState,
                 availableUpdate = latestAvailableUpdate,
                 onOpenUpdateDialog = { showUpdateDialog = true },
-                onEnterEditor = { showWelcomeCover = false },
+                onEnterEditor = {
+                    viewModel.openArabicTemplate()
+                    showWelcomeCover = false
+                },
+                onEnterEnglishEditor = {
+                    viewModel.openEnglishTemplate()
+                    showWelcomeCover = false
+                },
                 onImportWordClick = {
                     welcomeWordPickerLauncher.launch(
                         arrayOf(
