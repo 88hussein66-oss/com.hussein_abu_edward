@@ -38,6 +38,9 @@ data class ExamCanvasUiState(
     val paperZoom: Float = 1.0f,
     val scrollToPageToken: Int = 0,
     val scrollToPageTarget: Int = 0,
+    val tableDrawMode: Boolean = false,
+    val tableDrawRows: Int = 3,
+    val tableDrawCols: Int = 3,
     val savedDocuments: List<ExamDocument> = emptyList(),
     val statusMessage: String? = null
 ) {
@@ -701,13 +704,17 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         headerRow: Boolean,
         widthFraction: Float,
         fontSizeSp: Float,
-        borderPt: Float
+        borderPt: Float,
+        colWeights: List<Float> = emptyList(),
+        rowHeightsPt: List<Float> = emptyList()
     ) {
         val safeRows = rows.coerceIn(1, 12)
         val safeCols = cols.coerceIn(1, 8)
         val normalizedCells = List(safeRows) { r ->
             List(safeCols) { c -> cells.getOrNull(r)?.getOrNull(c).orEmpty() }
         }
+        val normalizedWeights = ExamTableMetrics.normalizedColWeights(safeCols, colWeights)
+        val normalizedRowHeights = ExamTableMetrics.resolvedRowMinHeightsPt(safeRows, rowHeightsPt)
         val safeW = widthFraction.coerceIn(0.25f, 0.94f)
         val safeSz = fontSizeSp.coerceIn(6f, 36f)
         val safeBorder = borderPt.coerceIn(0.4f, 4.0f)
@@ -720,6 +727,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                             tableRows = safeRows,
                             tableCols = safeCols,
                             tableCells = normalizedCells,
+                            tableColWeights = normalizedWeights,
+                            tableRowHeightsPt = normalizedRowHeights,
                             tableHeaderRow = headerRow,
                             tableWidthFraction = safeW,
                             sizeSp = safeSz,
@@ -736,6 +745,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 tableRows = safeRows,
                 tableCols = safeCols,
                 tableCells = normalizedCells,
+                tableColWeights = normalizedWeights,
+                tableRowHeightsPt = normalizedRowHeights,
                 tableHeaderRow = headerRow,
                 tableWidthFraction = safeW,
                 sizeSp = safeSz,
@@ -752,6 +763,131 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                     statusMessage = "تم إدراج جدول ($safeRows × $safeCols)"
                 )
             }
+        }
+    }
+
+    fun setTableDrawMode(enabled: Boolean, rows: Int? = null, cols: Int? = null) {
+        _uiState.update { st ->
+            st.copy(
+                tableDrawMode = enabled,
+                tableDrawRows = (rows ?: st.tableDrawRows).coerceIn(1, 12),
+                tableDrawCols = (cols ?: st.tableDrawCols).coerceIn(1, 8),
+                wordPageFocused = if (enabled) false else st.wordPageFocused,
+                selectedItemId = if (enabled) null else st.selectedItemId,
+                statusMessage = if (enabled) {
+                    "وضع رسم الجدول: اسحب بإصبعك على الورقة لتحديد حجم الجدول ومكانه"
+                } else {
+                    st.statusMessage
+                }
+            )
+        }
+    }
+
+    fun setTableDrawDimensions(rows: Int, cols: Int) {
+        _uiState.update { st ->
+            st.copy(
+                tableDrawRows = rows.coerceIn(1, 12),
+                tableDrawCols = cols.coerceIn(1, 8)
+            )
+        }
+    }
+
+    fun commitDrawnTable(
+        pageIndex: Int,
+        leftFrac: Float,
+        topFrac: Float,
+        widthFrac: Float,
+        heightFrac: Float
+    ) {
+        val state = _uiState.value
+        val idx = pageIndex.coerceIn(0, state.document.pages.lastIndex.coerceAtLeast(0))
+        val safeRows = state.tableDrawRows.coerceIn(1, 12)
+        val safeCols = state.tableDrawCols.coerceIn(1, 8)
+        val safeW = widthFrac.coerceIn(0.25f, 0.94f)
+        val safeH = heightFrac.coerceIn(0.06f, 0.72f)
+        val safeX = leftFrac.coerceIn(0.02f, (0.98f - safeW).coerceAtLeast(0.02f))
+        val safeY = topFrac.coerceIn(0.04f, (0.96f - safeH).coerceAtLeast(0.04f))
+        val totalHeightPt = safeH * OfficialHeaderMetrics.A4_H
+        val eachRowHeightPt = (totalHeightPt / safeRows).coerceIn(
+            ExamTableMetrics.MIN_ROW_HEIGHT_PT,
+            ExamTableMetrics.MAX_ROW_HEIGHT_PT
+        )
+        val rowHeights = List(safeRows) { eachRowHeightPt }
+        val colWeights = ExamTableMetrics.normalizedColWeights(safeCols, emptyList())
+        val emptyCells = List(safeRows) { List(safeCols) { "" } }
+        val targetItems = state.document.pages[idx].items
+        val newItem = ExamItem(
+            type = ExamItemType.TABLE,
+            tableRows = safeRows,
+            tableCols = safeCols,
+            tableCells = emptyCells,
+            tableColWeights = colWeights,
+            tableRowHeightsPt = rowHeights,
+            tableHeaderRow = true,
+            tableWidthFraction = safeW,
+            sizeSp = 12f,
+            tableBorderPt = 1.0f,
+            x = safeX,
+            y = safeY,
+            zIndex = nextMaxZ(targetItems)
+        )
+        updatePageAt(idx) { it.copy(items = it.items + newItem) }
+        _uiState.update {
+            it.copy(
+                currentPageIndex = idx,
+                selectedItemId = newItem.id,
+                tableDrawMode = false,
+                wordPageFocused = false,
+                statusMessage = "تم رسم جدول ($safeRows × $safeCols) — اسحب الفواصل لتعديل عرض الأعمدة وارتفاع الصفوف"
+            )
+        }
+    }
+
+    fun resizeTableColumnDivider(pageIndex: Int, itemId: String, colIndex: Int, deltaWeightFrac: Float) {
+        if (deltaWeightFrac == 0f) return
+        val state = _uiState.value
+        val idx = pageIndex.coerceIn(0, state.document.pages.lastIndex.coerceAtLeast(0))
+        updatePageAt(idx) { page ->
+            page.copy(
+                items = page.items.map { item ->
+                    if (item.id != itemId || item.type != ExamItemType.TABLE) return@map item
+                    val cols = item.tableCols.coerceIn(1, 8)
+                    if (colIndex !in 0 until cols - 1) return@map item
+                    val weights = ExamTableMetrics.normalizedColWeights(item).toMutableList()
+                    val pairSum = weights[colIndex] + weights[colIndex + 1]
+                    val minW = ExamTableMetrics.MIN_COL_WEIGHT.coerceAtMost(pairSum * 0.4f)
+                    val newLeft = (weights[colIndex] + deltaWeightFrac).coerceIn(minW, pairSum - minW)
+                    weights[colIndex] = newLeft
+                    weights[colIndex + 1] = (pairSum - newLeft).coerceAtLeast(minW)
+                    item.copy(tableColWeights = ExamTableMetrics.normalizedColWeights(cols, weights))
+                }
+            )
+        }
+    }
+
+    fun resizeTableRowHeight(pageIndex: Int, itemId: String, rowIndex: Int, deltaHeightPt: Float) {
+        if (deltaHeightPt == 0f) return
+        val state = _uiState.value
+        val idx = pageIndex.coerceIn(0, state.document.pages.lastIndex.coerceAtLeast(0))
+        updatePageAt(idx) { page ->
+            page.copy(
+                items = page.items.map { item ->
+                    if (item.id != itemId || item.type != ExamItemType.TABLE) return@map item
+                    val rows = item.tableRows.coerceIn(1, 12)
+                    if (rowIndex !in 0 until rows) return@map item
+                    val heights = ExamTableMetrics.resolvedRowMinHeightsPt(item).toMutableList()
+                    val base = if (heights[rowIndex] >= ExamTableMetrics.MIN_ROW_HEIGHT_PT) {
+                        heights[rowIndex]
+                    } else {
+                        26f
+                    }
+                    heights[rowIndex] = (base + deltaHeightPt).coerceIn(
+                        ExamTableMetrics.MIN_ROW_HEIGHT_PT,
+                        ExamTableMetrics.MAX_ROW_HEIGHT_PT
+                    )
+                    item.copy(tableRowHeightsPt = heights)
+                }
+            )
         }
     }
 

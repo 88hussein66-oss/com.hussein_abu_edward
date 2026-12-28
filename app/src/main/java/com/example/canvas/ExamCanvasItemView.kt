@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.HorizontalDivider
@@ -77,7 +81,9 @@ fun ExamCanvasItemView(
     onDoubleTap: () -> Unit,
     onMove: (newX: Float, newY: Float) -> Unit,
     onResizeImageDelta: (deltaWidthFraction: Float) -> Unit,
-    onResizeShapeDelta: (deltaWidthFraction: Float) -> Unit
+    onResizeShapeDelta: (deltaWidthFraction: Float) -> Unit,
+    onResizeTableCol: (colIndex: Int, deltaWeightFrac: Float) -> Unit = { _, _ -> },
+    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit = { _, _ -> }
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -284,7 +290,10 @@ fun ExamCanvasItemView(
                         item = item,
                         paperWidthDpValue = paperWidthDp.value,
                         scale = scale,
-                        borderColor = itemColor
+                        borderColor = itemColor,
+                        isSelected = isSelected,
+                        onResizeTableCol = onResizeTableCol,
+                        onResizeTableRow = onResizeTableRow
                     )
                     if (isSelected) {
                         ResizeCornerHandle(
@@ -306,45 +315,146 @@ private fun CanvasTableContent(
     item: ExamItem,
     paperWidthDpValue: Float,
     scale: Float,
-    borderColor: Color
+    borderColor: Color,
+    isSelected: Boolean,
+    onResizeTableCol: (colIndex: Int, deltaWeightFrac: Float) -> Unit,
+    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit
 ) {
+    val density = LocalDensity.current
     val rows = item.tableRows.coerceIn(1, 12)
     val cols = item.tableCols.coerceIn(1, 8)
+    val colWeights = remember(cols, item.tableColWeights) {
+        ExamTableMetrics.normalizedColWeights(cols, item.tableColWeights)
+    }
+    val rowMinHeightsPt = remember(rows, item.tableRowHeightsPt) {
+        ExamTableMetrics.resolvedRowMinHeightsPt(rows, item.tableRowHeightsPt)
+    }
     val tableWidthDp = (paperWidthDpValue * item.tableWidthFraction.coerceIn(0.25f, 0.94f)).dp
+    val tableWidthPx = with(density) { tableWidthDp.toPx().coerceAtLeast(24f) }
+    val pxPerPt = with(density) { scale.dp.toPx().coerceAtLeast(0.25f) }
     val strokeDp = (item.tableBorderPt * scale).coerceAtLeast(0.6f).dp
     val fontSp = (item.sizeSp.coerceIn(6f, 36f) * scale).coerceAtLeast(5.5f).sp
     val lineHSp = (item.sizeSp.coerceIn(6f, 36f) * scale * 1.25f).coerceAtLeast(7f).sp
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(
-            modifier = Modifier
-                .width(tableWidthDp)
-                .border(strokeDp, borderColor)
-        ) {
-            for (r in 0 until rows) {
-                val isHeader = r == 0 && item.tableHeaderRow
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isHeader) Color(0xFFE2E8F0) else Color.White)
-                ) {
-                    for (c in 0 until cols) {
-                        val cellText = item.tableCells.getOrNull(r)?.getOrNull(c).orEmpty()
+    val latestOnResizeCol by rememberUpdatedState(onResizeTableCol)
+    val latestOnResizeRow by rememberUpdatedState(onResizeTableRow)
+    var rowHeightsPx by remember(item.id, rows) { mutableStateOf(List(rows) { 0 }) }
+
+    Box(modifier = Modifier.width(tableWidthDp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier
+                    .width(tableWidthDp)
+                    .border(strokeDp, borderColor)
+            ) {
+                for (r in 0 until rows) {
+                    val isHeader = r == 0 && item.tableHeaderRow
+                    val minRowDp = rowMinHeightsPt[r].takeIf { it > 0f }?.let { (it * scale).dp }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (minRowDp != null) Modifier.heightIn(min = minRowDp) else Modifier)
+                            .onSizeChanged { sz ->
+                                val curr = rowHeightsPx.getOrNull(r) ?: 0
+                                if (sz.height > 0 && sz.height != curr) {
+                                    rowHeightsPx = rowHeightsPx.toMutableList().also { list ->
+                                        if (r < list.size) list[r] = sz.height
+                                    }
+                                }
+                            }
+                            .background(if (isHeader) Color(0xFFE2E8F0) else Color.White)
+                    ) {
+                        for (c in 0 until cols) {
+                            val cellText = item.tableCells.getOrNull(r)?.getOrNull(c).orEmpty()
+                            Box(
+                                modifier = Modifier
+                                    .weight(colWeights[c].coerceAtLeast(0.02f))
+                                    .then(if (minRowDp != null) Modifier.heightIn(min = minRowDp) else Modifier)
+                                    .border(strokeDp * 0.65f, borderColor)
+                                    .padding(horizontal = (5f * scale).dp, vertical = (4f * scale).dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = cellText.ifEmpty { " " },
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = fontSp,
+                                    lineHeight = lineHSp,
+                                    fontWeight = if (isHeader || item.bold) FontWeight.Bold else FontWeight.Normal,
+                                    color = borderColor,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Interactive LTR drag handles for resizing every column divider & every row height
+        if (isSelected) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                // Column divider handles along top border (col 0 is rightmost in RTL)
+                for (c in 0 until cols - 1) {
+                    val leftSumWeight = colWeights.subList(c + 1, cols).sum()
+                    val dividerXPx = (tableWidthPx * leftSumWeight).roundToInt()
+                    val hitPx = with(density) { 28.dp.roundToPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(dividerXPx - hitPx / 2, -hitPx / 2) }
+                            .size(28.dp)
+                            .semantics {
+                                contentDescription = "اسحب لتغيير عرض العمود ${c + 1}"
+                            }
+                            .pointerInput(item.id, c, tableWidthPx) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    // Moving RIGHT narrows RTL column c and widens column c+1
+                                    val deltaFrac = -(dragAmount.x / tableWidthPx)
+                                    latestOnResizeCol(c, deltaFrac)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .border(strokeDp * 0.65f, borderColor)
-                                .padding(horizontal = (5f * scale).dp, vertical = (4f * scale).dp),
+                                .width(8.dp)
+                                .height(18.dp)
+                                .background(SelectionBlue, RoundedCornerShape(4.dp))
+                                .border(1.dp, Color.White, RoundedCornerShape(4.dp))
+                        )
+                    }
+                }
+
+                // Row bottom-border drag handles along left edge
+                var runningBottomPx = 0
+                val hitPx = with(density) { 28.dp.roundToPx() }
+                for (r in 0 until rows) {
+                    val rh = rowHeightsPx.getOrNull(r) ?: 0
+                    if (rh > 0) {
+                        runningBottomPx += rh
+                        val yHandlePx = runningBottomPx
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(-hitPx / 2, yHandlePx - hitPx / 2) }
+                                .size(28.dp)
+                                .semantics {
+                                    contentDescription = "اسحب لتغيير ارتفاع الصف ${r + 1}"
+                                }
+                                .pointerInput(item.id, r, pxPerPt) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        val deltaPt = dragAmount.y / pxPerPt
+                                        latestOnResizeRow(r, deltaPt)
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = cellText.ifEmpty { " " },
-                                fontFamily = CairoFontFamily,
-                                fontSize = fontSp,
-                                lineHeight = lineHSp,
-                                fontWeight = if (isHeader || item.bold) FontWeight.Bold else FontWeight.Normal,
-                                color = borderColor,
-                                textAlign = TextAlign.Center
+                            Box(
+                                modifier = Modifier
+                                    .width(18.dp)
+                                    .height(8.dp)
+                                    .background(SelectionBlue, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color.White, RoundedCornerShape(4.dp))
                             )
                         }
                     }

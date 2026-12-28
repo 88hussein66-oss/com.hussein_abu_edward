@@ -113,16 +113,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.theme.CairoFontFamily
 import com.example.util.UpdateCheckResult
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private sealed class ActiveCanvasDialog {
@@ -311,7 +320,11 @@ fun ExamCanvasScreen(
         is ActiveCanvasDialog.EditTable -> {
             TableEditorDialog(
                 initialItem = dialog.item,
-                onSave = { rows, cols, cells, headerRow, widthFrac, fontSizeSp, borderPt ->
+                onStartDrawTable = { rows, cols ->
+                    activeDialog = null
+                    viewModel.setTableDrawMode(enabled = true, rows = rows, cols = cols)
+                },
+                onSave = { rows, cols, cells, headerRow, widthFrac, fontSizeSp, borderPt, colWeights, rowHeightsPt ->
                     viewModel.addOrUpdateTable(
                         existingId = dialog.item?.id,
                         rows = rows,
@@ -320,7 +333,9 @@ fun ExamCanvasScreen(
                         headerRow = headerRow,
                         widthFraction = widthFrac,
                         fontSizeSp = fontSizeSp,
-                        borderPt = borderPt
+                        borderPt = borderPt,
+                        colWeights = colWeights,
+                        rowHeightsPt = rowHeightsPt
                     )
                     activeDialog = null
                 },
@@ -906,6 +921,12 @@ fun ExamCanvasScreen(
                         { activeDialog = ActiveCanvasDialog.EditTable(item = null) }
                     )
                     CanvasToolButton(
+                        Icons.Default.Draw,
+                        "رسم جدول",
+                        "tool_draw_table",
+                        { viewModel.setTableDrawMode(!state.tableDrawMode) }
+                    )
+                    CanvasToolButton(
                         Icons.Default.BorderOuter,
                         "الإطارات",
                         "tool_borders",
@@ -1123,6 +1144,74 @@ fun ExamCanvasScreen(
                 }
             }
 
+            if (state.tableDrawMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("table_draw_mode_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Draw,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "اسحب على الورقة لرسم الجدول:",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        IconButton(
+                            onClick = { viewModel.setTableDrawDimensions(state.tableDrawRows - 1, state.tableDrawCols) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) { Icon(Icons.Default.Remove, contentDescription = "إنقاص صف") }
+                        Text(
+                            text = "${state.tableDrawRows} صف",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { viewModel.setTableDrawDimensions(state.tableDrawRows + 1, state.tableDrawCols) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) { Icon(Icons.Default.Add, contentDescription = "زيادة صف") }
+                        IconButton(
+                            onClick = { viewModel.setTableDrawDimensions(state.tableDrawRows, state.tableDrawCols - 1) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) { Icon(Icons.Default.Remove, contentDescription = "إنقاص عمود") }
+                        Text(
+                            text = "${state.tableDrawCols} عمود",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { viewModel.setTableDrawDimensions(state.tableDrawRows, state.tableDrawCols + 1) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) { Icon(Icons.Default.Add, contentDescription = "زيادة عمود") }
+                        TextButton(
+                            onClick = { viewModel.setTableDrawMode(false) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cancel_draw_table_button")
+                        ) {
+                            Text("إنهاء", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             // Vertically stacked A4 Word-style pages (Page 2 sits right below Page 1!)
             BoxWithConstraints(
                 modifier = Modifier
@@ -1270,7 +1359,9 @@ fun ExamCanvasScreen(
                                             },
                                             onMove = { newX, newY -> viewModel.moveItemOnPage(pageIndex, item.id, newX, newY) },
                                             onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
-                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
+                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) },
+                                            onResizeTableCol = { colIdx, delta -> viewModel.resizeTableColumnDivider(pageIndex, item.id, colIdx, delta) },
+                                            onResizeTableRow = { rowIdx, deltaPt -> viewModel.resizeTableRowHeight(pageIndex, item.id, rowIdx, deltaPt) }
                                         )
                                     }
 
@@ -1322,8 +1413,110 @@ fun ExamCanvasScreen(
                                             },
                                             onMove = { newX, newY -> viewModel.moveItemOnPage(pageIndex, item.id, newX, newY) },
                                             onResizeImageDelta = { delta -> viewModel.resizeSelectedImage(delta) },
-                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) }
+                                            onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) },
+                                            onResizeTableCol = { colIdx, delta -> viewModel.resizeTableColumnDivider(pageIndex, item.id, colIdx, delta) },
+                                            onResizeTableRow = { rowIdx, deltaPt -> viewModel.resizeTableRowHeight(pageIndex, item.id, rowIdx, deltaPt) }
                                         )
+                                    }
+
+                                    // Interactive drag-to-draw table overlay on top of the page
+                                    if (state.tableDrawMode && localPaperSize.width > 0 && localPaperSize.height > 0) {
+                                        var drawStart by remember(page.id) { mutableStateOf<Offset?>(null) }
+                                        var drawEnd by remember(page.id) { mutableStateOf<Offset?>(null) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color(0x141D4ED8))
+                                                .pointerInput(page.id, pageIndex, localPaperSize, state.tableDrawRows, state.tableDrawCols) {
+                                                    detectDragGestures(
+                                                        onDragStart = { offset ->
+                                                            drawStart = offset
+                                                            drawEnd = offset
+                                                        },
+                                                        onDrag = { change, _ ->
+                                                            change.consume()
+                                                            drawEnd = Offset(
+                                                                change.position.x.coerceIn(0f, localPaperSize.width.toFloat()),
+                                                                change.position.y.coerceIn(0f, localPaperSize.height.toFloat())
+                                                            )
+                                                        },
+                                                        onDragCancel = {
+                                                            drawStart = null
+                                                            drawEnd = null
+                                                        },
+                                                        onDragEnd = {
+                                                            val s = drawStart
+                                                            val e = drawEnd
+                                                            drawStart = null
+                                                            drawEnd = null
+                                                            if (s != null && e != null) {
+                                                                val left = minOf(s.x, e.x)
+                                                                val top = minOf(s.y, e.y)
+                                                                val w = abs(e.x - s.x)
+                                                                val h = abs(e.y - s.y)
+                                                                if (w >= 48f && h >= 28f) {
+                                                                    viewModel.commitDrawnTable(
+                                                                        pageIndex = pageIndex,
+                                                                        leftFrac = left / localPaperSize.width.toFloat(),
+                                                                        topFrac = top / localPaperSize.height.toFloat(),
+                                                                        widthFrac = w / localPaperSize.width.toFloat(),
+                                                                        heightFrac = h / localPaperSize.height.toFloat()
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                                .testTag("table_draw_overlay_$pageIndex")
+                                        ) {
+                                            val s = drawStart
+                                            val e = drawEnd
+                                            if (s != null && e != null) {
+                                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val left = minOf(s.x, e.x)
+                                                    val top = minOf(s.y, e.y)
+                                                    val w = abs(e.x - s.x)
+                                                    val h = abs(e.y - s.y)
+                                                    if (w > 4f && h > 4f) {
+                                                        val accent = Color(0xFF1D4ED8)
+                                                        drawRect(
+                                                            color = Color(0x221D4ED8),
+                                                            topLeft = Offset(left, top),
+                                                            size = Size(w, h)
+                                                        )
+                                                        drawRect(
+                                                            color = accent,
+                                                            topLeft = Offset(left, top),
+                                                            size = Size(w, h),
+                                                            style = Stroke(
+                                                                width = 2.dp.toPx(),
+                                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
+                                                            )
+                                                        )
+                                                        val rCount = state.tableDrawRows.coerceIn(1, 12)
+                                                        val cCount = state.tableDrawCols.coerceIn(1, 8)
+                                                        for (r in 1 until rCount) {
+                                                            val y = top + (h * r / rCount)
+                                                            drawLine(
+                                                                color = accent.copy(alpha = 0.75f),
+                                                                start = Offset(left, y),
+                                                                end = Offset(left + w, y),
+                                                                strokeWidth = 1.2.dp.toPx()
+                                                            )
+                                                        }
+                                                        for (c in 1 until cCount) {
+                                                            val x = left + (w * c / cCount)
+                                                            drawLine(
+                                                                color = accent.copy(alpha = 0.75f),
+                                                                start = Offset(x, top),
+                                                                end = Offset(x, top + h),
+                                                                strokeWidth = 1.2.dp.toPx()
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

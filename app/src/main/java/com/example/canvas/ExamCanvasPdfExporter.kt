@@ -312,7 +312,9 @@ object ExamCanvasPdfExporter {
         val rows = item.tableRows.coerceIn(1, 12)
         val cols = item.tableCols.coerceIn(1, 8)
         val tableW = (item.tableWidthFraction.coerceIn(0.25f, 0.94f) * PAGE_WIDTH)
-        val colW = tableW / cols
+        val colWeights = ExamTableMetrics.normalizedColWeights(cols, item.tableColWeights)
+        val colWidths = FloatArray(cols) { c -> tableW * colWeights[c] }
+        val rowMinHeightsPt = ExamTableMetrics.resolvedRowMinHeightsPt(rows, item.tableRowHeightsPt)
         val pad = 5f
         val fontSizePt = item.sizeSp.coerceIn(6f, 36f)
         val strokeW = item.tableBorderPt.coerceIn(0.4f, 4.0f)
@@ -347,7 +349,7 @@ object ExamCanvasPdfExporter {
             Array(cols) { c ->
                 // RTL column order: column 0 is on the right side
                 val txt = item.tableCells.getOrNull(r)?.getOrNull(c).orEmpty().ifEmpty { " " }
-                val innerW = (colW - pad * 2f).coerceAtLeast(16f).toInt()
+                val innerW = (colWidths[c] - pad * 2f).coerceAtLeast(14f).toInt()
                 StaticLayout.Builder
                     .obtain(txt, 0, txt.length, p, innerW)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -359,9 +361,19 @@ object ExamCanvasPdfExporter {
         }
         val rowHeights = FloatArray(rows) { r ->
             val maxH = rowLayouts[r].maxOfOrNull { it.height.toFloat() } ?: fontSizePt
-            (maxH + pad * 2f).coerceAtLeast(fontSizePt + pad * 2f)
+            val contentH = (maxH + pad * 2f).coerceAtLeast(fontSizePt + pad * 2f)
+            val customMin = rowMinHeightsPt.getOrNull(r) ?: 0f
+            maxOf(contentH, customMin)
         }
         val totalH = rowHeights.sum()
+
+        // Compute left X coordinate for each RTL column (col 0 sits rightmost)
+        val colLefts = FloatArray(cols)
+        var rightCursor = tableW
+        for (c in 0 until cols) {
+            rightCursor -= colWidths[c]
+            colLefts[c] = rightCursor
+        }
 
         canvas.save()
         canvas.translate(x, y)
@@ -373,10 +385,9 @@ object ExamCanvasPdfExporter {
             val isHeader = r == 0 && item.tableHeaderRow
             val rh = rowHeights[r]
             for (c in 0 until cols) {
-                // RTL visual placement: col 0 rightmost
-                val visualCol = (cols - 1) - c
-                val left = visualCol * colW
-                val rect = RectF(left, curY, left + colW, curY + rh)
+                val left = colLefts[c]
+                val cw = colWidths[c]
+                val rect = RectF(left, curY, left + cw, curY + rh)
                 canvas.drawRect(rect, if (isHeader) headerBgPaint else cellBgPaint)
                 canvas.drawRect(rect, borderPaint)
                 val layout = rowLayouts[r][c]

@@ -208,11 +208,46 @@ data class ExamItem(
     val tableRows: Int = 3,
     val tableCols: Int = 3,
     val tableCells: List<List<String>> = emptyList(),
+    val tableColWeights: List<Float> = emptyList(),
+    val tableRowHeightsPt: List<Float> = emptyList(),
     val tableHeaderRow: Boolean = true,
     val tableWidthFraction: Float = 0.86f,
     val tableBorderPt: Float = 1.0f,
     val zIndex: Int = 0
 )
+
+object ExamTableMetrics {
+    const val MIN_COL_WEIGHT = 0.08f
+    const val MIN_ROW_HEIGHT_PT = 16f
+    const val MAX_ROW_HEIGHT_PT = 260f
+
+    fun normalizedColWeights(cols: Int, rawWeights: List<Float>): List<Float> {
+        val safeCols = cols.coerceIn(1, 8)
+        val raw = List(safeCols) { c ->
+            (rawWeights.getOrNull(c) ?: 1f).takeIf { it.isFinite() && it > 0.01f } ?: 1f
+        }
+        val sum = raw.sum().coerceAtLeast(0.01f)
+        return raw.map { (it / sum).coerceAtLeast(0.02f) }.let { list ->
+            val s = list.sum().coerceAtLeast(0.01f)
+            list.map { it / s }
+        }
+    }
+
+    fun normalizedColWeights(item: ExamItem): List<Float> =
+        normalizedColWeights(item.tableCols, item.tableColWeights)
+
+    /** Returns custom minimum row height in PDF points (0f = auto height) for each row. */
+    fun resolvedRowMinHeightsPt(rows: Int, rawHeights: List<Float>): List<Float> {
+        val safeRows = rows.coerceIn(1, 12)
+        return List(safeRows) { r ->
+            val v = rawHeights.getOrNull(r) ?: 0f
+            if (v.isFinite() && v >= MIN_ROW_HEIGHT_PT) v.coerceAtMost(MAX_ROW_HEIGHT_PT) else 0f
+        }
+    }
+
+    fun resolvedRowMinHeightsPt(item: ExamItem): List<Float> =
+        resolvedRowMinHeightsPt(item.tableRows, item.tableRowHeightsPt)
+}
 
 data class ExamPage(
     val id: String = UUID.randomUUID().toString(),
@@ -605,6 +640,12 @@ object ExamCanvasJson {
             cellsArr.put(rowArr)
         }
         put("tableCells", cellsArr)
+        val colWeightsArr = JSONArray()
+        for (w in item.tableColWeights) colWeightsArr.put(w.toDouble())
+        put("tableColWeights", colWeightsArr)
+        val rowHeightsArr = JSONArray()
+        for (h in item.tableRowHeightsPt) rowHeightsArr.put(h.toDouble())
+        put("tableRowHeightsPt", rowHeightsArr)
         put("tableHeaderRow", item.tableHeaderRow)
         put("tableWidthFraction", item.tableWidthFraction.toDouble())
         put("tableBorderPt", item.tableBorderPt.toDouble())
@@ -659,6 +700,8 @@ object ExamCanvasJson {
             tableRows = obj.optInt("tableRows", 3).coerceIn(1, 12),
             tableCols = obj.optInt("tableCols", 3).coerceIn(1, 8),
             tableCells = decodeTableCells(obj.optJSONArray("tableCells")),
+            tableColWeights = decodeFloatList(obj.optJSONArray("tableColWeights")),
+            tableRowHeightsPt = decodeFloatList(obj.optJSONArray("tableRowHeightsPt")),
             tableHeaderRow = obj.optBoolean("tableHeaderRow", true),
             tableWidthFraction = obj.optDouble("tableWidthFraction", 0.86).toFloat().coerceIn(0.20f, 0.95f),
             tableBorderPt = obj.optDouble("tableBorderPt", 1.0).toFloat().coerceIn(0.4f, 4.0f),
@@ -678,5 +721,15 @@ object ExamCanvasJson {
             rows.add(row)
         }
         return rows
+    }
+
+    private fun decodeFloatList(arr: JSONArray?): List<Float> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<Float>()
+        for (i in 0 until arr.length()) {
+            val v = arr.optDouble(i, Double.NaN)
+            if (!v.isNaN() && v.isFinite()) out.add(v.toFloat())
+        }
+        return out
     }
 }

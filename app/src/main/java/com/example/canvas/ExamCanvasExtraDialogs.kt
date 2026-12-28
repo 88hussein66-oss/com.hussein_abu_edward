@@ -32,12 +32,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,11 +77,13 @@ import kotlin.math.roundToInt
 
 /**
  * Interactive dialog to insert or edit an exam table with custom rows/columns,
- * header row shading, editable cell texts, width, font size, and border weight.
+ * per-column width ratios, per-row heights, header row shading, editable cell texts,
+ * width, font size, border weight, and a shortcut to draw the table directly by touch.
  */
 @Composable
 fun TableEditorDialog(
     initialItem: ExamItem?,
+    onStartDrawTable: ((rows: Int, cols: Int) -> Unit)? = null,
     onSave: (
         rows: Int,
         cols: Int,
@@ -87,16 +91,48 @@ fun TableEditorDialog(
         headerRow: Boolean,
         widthFraction: Float,
         fontSizeSp: Float,
-        borderPt: Float
+        borderPt: Float,
+        colWeights: List<Float>,
+        rowHeightsPt: List<Float>
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var rows by remember(initialItem?.id) { mutableIntStateOf((initialItem?.tableRows ?: 3).coerceIn(1, 10)) }
-    var cols by remember(initialItem?.id) { mutableIntStateOf((initialItem?.tableCols ?: 3).coerceIn(1, 6)) }
+    var rows by remember(initialItem?.id) { mutableIntStateOf((initialItem?.tableRows ?: 3).coerceIn(1, 12)) }
+    var cols by remember(initialItem?.id) { mutableIntStateOf((initialItem?.tableCols ?: 3).coerceIn(1, 8)) }
     var headerRow by remember(initialItem?.id) { mutableStateOf(initialItem?.tableHeaderRow ?: true) }
     var widthFrac by remember(initialItem?.id) { mutableFloatStateOf((initialItem?.tableWidthFraction ?: 0.86f).coerceIn(0.25f, 0.94f)) }
     var fontSizeSp by remember(initialItem?.id) { mutableFloatStateOf((initialItem?.sizeSp ?: 12f).coerceIn(6f, 32f)) }
     var borderPt by remember(initialItem?.id) { mutableFloatStateOf((initialItem?.tableBorderPt ?: 1.0f).coerceIn(0.4f, 3.5f)) }
+    var colWeights by remember(initialItem?.id) {
+        mutableStateOf(
+            ExamTableMetrics.normalizedColWeights(
+                cols = initialItem?.tableCols ?: 3,
+                rawWeights = initialItem?.tableColWeights ?: emptyList()
+            )
+        )
+    }
+    var rowHeightsPt by remember(initialItem?.id) {
+        mutableStateOf(
+            ExamTableMetrics.resolvedRowMinHeightsPt(
+                rows = initialItem?.tableRows ?: 3,
+                rawHeights = initialItem?.tableRowHeightsPt ?: emptyList()
+            )
+        )
+    }
+
+    fun resizeColWeights(newCols: Int) {
+        val current = colWeights
+        colWeights = List(newCols) { c ->
+            current.getOrNull(c) ?: (1f / newCols)
+        }
+    }
+
+    fun resizeRowHeights(newRows: Int) {
+        val current = rowHeightsPt
+        rowHeightsPt = List(newRows) { r ->
+            current.getOrNull(r) ?: 0f
+        }
+    }
 
     var cellMap by remember(initialItem?.id) {
         val map = mutableMapOf<Pair<Int, Int>, String>()
@@ -113,11 +149,13 @@ fun TableEditorDialog(
         mutableStateOf(map)
     }
 
+    val normalizedPreviewCols = ExamTableMetrics.normalizedColWeights(cols, colWeights)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (initialItem == null) "إدراج جدول" else "تعديل الجدول",
+                text = if (initialItem == null) "إدراج أو رسم جدول" else "تعديل الجدول",
                 fontFamily = CairoFontFamily,
                 fontWeight = FontWeight.Bold
             )
@@ -126,10 +164,24 @@ fun TableEditorDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (initialItem == null && onStartDrawTable != null) {
+                    OutlinedButton(
+                        onClick = { onStartDrawTable(rows, cols) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("start_draw_table_from_dialog")
+                    ) {
+                        Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("رسم الجدول باللمس على الورقة", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,19 +189,39 @@ fun TableEditorDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("الصفوف: $rows", fontFamily = CairoFontFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { if (rows > 1) rows-- }) {
+                        IconButton(onClick = {
+                            if (rows > 1) {
+                                rows--
+                                resizeRowHeights(rows)
+                            }
+                        }) {
                             Icon(Icons.Default.Remove, contentDescription = "إنقاص صف")
                         }
-                        IconButton(onClick = { if (rows < 10) rows++ }) {
+                        IconButton(onClick = {
+                            if (rows < 12) {
+                                rows++
+                                resizeRowHeights(rows)
+                            }
+                        }) {
                             Icon(Icons.Default.Add, contentDescription = "زيادة صف")
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("الأعمدة: $cols", fontFamily = CairoFontFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { if (cols > 1) cols-- }) {
+                        IconButton(onClick = {
+                            if (cols > 1) {
+                                cols--
+                                resizeColWeights(cols)
+                            }
+                        }) {
                             Icon(Icons.Default.Remove, contentDescription = "إنقاص عمود")
                         }
-                        IconButton(onClick = { if (cols < 6) cols++ }) {
+                        IconButton(onClick = {
+                            if (cols < 8) {
+                                cols++
+                                resizeColWeights(cols)
+                            }
+                        }) {
                             Icon(Icons.Default.Add, contentDescription = "زيادة عمود")
                         }
                     }
@@ -157,10 +229,44 @@ fun TableEditorDialog(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { headerRow = !headerRow }
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { headerRow = !headerRow }
                 ) {
                     Checkbox(checked = headerRow, onCheckedChange = { headerRow = it })
                     Text("تظليل الصف الأول كعنوان عريض", fontFamily = CairoFontFamily, fontSize = 12.sp)
+                }
+
+                // Live miniature column proportion preview
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+                ) {
+                    for (c in 0 until cols) {
+                        val pct = (normalizedPreviewCols[c] * 100f).roundToInt()
+                        Box(
+                            modifier = Modifier
+                                .weight(normalizedPreviewCols[c].coerceAtLeast(0.02f))
+                                .background(
+                                    if (c % 2 == 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                )
+                                .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "ع${c + 1}\n$pct%",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
 
                 Text("عرض الجدول من الورقة: ${(widthFrac * 100).roundToInt()}%", fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
@@ -171,6 +277,106 @@ fun TableEditorDialog(
 
                 Text("سمك حدود الجدول: ${"%.1f".format(borderPt)} pt", fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 Slider(value = borderPt, onValueChange = { borderPt = it }, valueRange = 0.5f..3.5f)
+
+                HorizontalDivider()
+
+                // Individual column width controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "عرض كل عمود:",
+                        fontFamily = CairoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(
+                        onClick = { colWeights = List(cols) { 1f / cols } },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("توزيع متساوٍ", fontFamily = CairoFontFamily, fontSize = 11.sp)
+                    }
+                }
+                for (c in 0 until cols) {
+                    val rawW = (colWeights.getOrNull(c) ?: (1f / cols)).coerceIn(0.15f, 3.0f)
+                    val pct = (normalizedPreviewCols[c] * 100f).roundToInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "عمود ${c + 1} ($pct%)",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.sp,
+                            modifier = Modifier.width(80.dp)
+                        )
+                        Slider(
+                            value = rawW,
+                            onValueChange = { next ->
+                                colWeights = List(cols) { idx ->
+                                    if (idx == c) next else (colWeights.getOrNull(idx) ?: (1f / cols))
+                                }
+                            },
+                            valueRange = 0.15f..3.0f,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Individual row height controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ارتفاع كل صف:",
+                        fontFamily = CairoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(
+                        onClick = { rowHeightsPt = List(rows) { 0f } },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("ارتفاع تلقائي", fontFamily = CairoFontFamily, fontSize = 11.sp)
+                    }
+                }
+                for (r in 0 until rows) {
+                    val hPt = (rowHeightsPt.getOrNull(r) ?: 0f).coerceIn(0f, 180f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (hPt < ExamTableMetrics.MIN_ROW_HEIGHT_PT) "صف ${r + 1} (تلقائي)" else "صف ${r + 1} (${hPt.roundToInt()}pt)",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.sp,
+                            modifier = Modifier.width(88.dp)
+                        )
+                        Slider(
+                            value = hPt,
+                            onValueChange = { next ->
+                                val snapped = if (next < ExamTableMetrics.MIN_ROW_HEIGHT_PT) 0f else next
+                                rowHeightsPt = List(rows) { idx ->
+                                    if (idx == r) snapped else (rowHeightsPt.getOrNull(idx) ?: 0f)
+                                }
+                            },
+                            valueRange = 0f..180f,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                HorizontalDivider()
 
                 Text(
                     text = "محتوى الخلايا:",
@@ -215,15 +421,30 @@ fun TableEditorDialog(
                     val grid = List(rows) { r ->
                         List(cols) { c -> cellMap[r to c].orEmpty() }
                     }
-                    onSave(rows, cols, grid, headerRow, widthFrac, fontSizeSp, borderPt)
+                    onSave(
+                        rows,
+                        cols,
+                        grid,
+                        headerRow,
+                        widthFrac,
+                        fontSizeSp,
+                        borderPt,
+                        ExamTableMetrics.normalizedColWeights(cols, colWeights),
+                        ExamTableMetrics.resolvedRowMinHeightsPt(rows, rowHeightsPt)
+                    )
                 },
-                modifier = Modifier.testTag("table_dialog_confirm")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("table_dialog_confirm")
             ) {
                 Text(if (initialItem == null) "إدراج الجدول" else "حفظ التعديل", fontFamily = CairoFontFamily)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("إلغاء", fontFamily = CairoFontFamily)
             }
         }
