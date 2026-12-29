@@ -83,10 +83,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -1304,8 +1306,15 @@ fun ExamCanvasScreen(
                                 }
                             }
 
-                            // LTR coordinate space so (x, y) match PDF coordinates 1:1
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            // LTR coordinate space + fontScale locked to 1f so (x, y) and line heights match A4 PDF 1:1
+                            val rawPaperDensity = LocalDensity.current
+                            val fixedPaperDensity = remember(rawPaperDensity.density) {
+                                Density(density = rawPaperDensity.density, fontScale = 1f)
+                            }
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides LayoutDirection.Ltr,
+                                LocalDensity provides fixedPaperDensity
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

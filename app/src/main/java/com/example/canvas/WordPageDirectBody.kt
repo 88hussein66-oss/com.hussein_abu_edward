@@ -124,7 +124,6 @@ fun WordPageDirectBody(
     val scaledFontSp = (page.wordFontSizeSp.coerceIn(1f, 72f) * scale).coerceAtLeast(1f)
     val scaledLineHeightSp = (scaledFontSp * page.wordLineSpacing.coerceIn(0.85f, 3.0f))
         .coerceAtLeast(scaledFontSp * 0.85f)
-    val scaledLineHeightPx = with(density) { scaledLineHeightSp.sp.toPx() }
     val scaledLetterSpacing = (page.wordLetterSpacingSp * scale).sp
 
     val hasArabic = if (page.wordBody.isBlank()) {
@@ -172,16 +171,14 @@ fun WordPageDirectBody(
         lastOverflowDispatchedFor = null
     }
 
-    val thresholdPx = (availableBodyHeightPx - (scaledLineHeightPx * 0.15f).coerceAtLeast(3f))
-        .coerceAtLeast(18f)
+    val thresholdPx = (availableBodyHeightPx + 1f).coerceAtLeast(18f)
 
     fun tryDispatchPlainOverflow(layout: TextLayoutResult, body: String, cursorPosInput: Int): Boolean {
         if (body.length < 2 || layout.lineCount <= 1) return false
         if (lastOverflowDispatchedFor == body) return false
 
         val lastLineBottom = layout.getLineBottom(layout.lineCount - 1)
-        val measuredHeight = maxOf(layout.size.height.toFloat(), lastLineBottom)
-        if (measuredHeight <= thresholdPx) return false
+        if (lastLineBottom <= thresholdPx) return false
 
         var lastFittingLine = 0
         for (line in 0 until layout.lineCount) {
@@ -204,8 +201,15 @@ fun WordPageDirectBody(
             else -> (body.length - 1).coerceAtLeast(1)
         }
         val lineStart = layout.getLineStart(lastFittingLine)
-        val lastBreak = body.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit.coerceIn(0, body.length - 1))
-        val splitOffset = if (lastBreak in (lineStart + 1) until body.length) lastBreak else rawSplit
+        val cutsMidWord = rawSplit in 1 until body.length &&
+            !body[rawSplit].isWhitespace() &&
+            !body[rawSplit - 1].isWhitespace()
+        val splitOffset = if (cutsMidWord) {
+            val lastBreak = body.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit - 1)
+            if (lastBreak in (lineStart + 1) until rawSplit) lastBreak else rawSplit
+        } else {
+            rawSplit
+        }
 
         val rawKeep = body.substring(0, splitOffset).trimEnd('\n', ' ')
         val keepText = if (rawKeep.isNotEmpty()) rawKeep else body.substring(0, rawSplit)
