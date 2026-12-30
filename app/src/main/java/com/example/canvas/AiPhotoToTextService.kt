@@ -466,8 +466,14 @@ object AiPhotoToTextService {
     private fun friendlyArabicError(e: Exception): String {
         val msg = e.localizedMessage.orEmpty()
         return when {
-            msg.contains("403") || msg.contains("App Check", ignoreCase = true) ->
-                "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403)."
+            msg.contains("403") || msg.contains("App Check", ignoreCase = true) -> {
+                val detail = msg.trim().take(180)
+                if (detail.isNotEmpty()) {
+                    "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403).\n$detail"
+                } else {
+                    "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403)."
+                }
+            }
             msg.contains("Unable to resolve host", ignoreCase = true) ||
                 msg.contains("network", ignoreCase = true) ->
                 "لا يوجد اتصال بالإنترنت. تحقّق من الشبكة وأعد المحاولة."

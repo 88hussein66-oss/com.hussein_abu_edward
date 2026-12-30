@@ -212,7 +212,7 @@ fun AiPhotoToTextDialog(
                                 fontSize = 15.sp
                             )
                             Text(
-                                text = "مدمج بالكامل داخل التطبيق — يضع المدرسة والصف والوقت والمعلمين في أماكنهم",
+                                text = "تحليل وتوزيع الترويسة والأسئلة والتذييل داخل التطبيق",
                                 fontFamily = CairoFontFamily,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
