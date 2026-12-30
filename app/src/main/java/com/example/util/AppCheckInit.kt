@@ -62,10 +62,10 @@ private fun installRecaptchaIfConfigured(context: Context, firebaseApp: Firebase
     appCheck.installAppCheckProviderFactory(
         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
     )
-    appCheck.setTokenAutoRefreshEnabled(true)
+    appCheck.setTokenAutoRefreshEnabled(false)
     AppCheckDiagnostics.activeProvider = "reCAPTCHA Enterprise"
     AppCheckDiagnostics.lastError = null
-    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed with auto-refresh.")
+    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed (on-demand tokens).")
     return true
 }
 

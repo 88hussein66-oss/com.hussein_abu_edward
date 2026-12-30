@@ -10,7 +10,6 @@ import com.example.util.AppCheckDiagnostics
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
@@ -29,8 +28,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.max
 
 private const val TAG = "AiPhotoToTextService"
@@ -383,24 +380,7 @@ object AiPhotoToTextService {
 
         return try {
             onStatusUpdate("جاري قراءة البيانات وتوزيع الهوامش والأسئلة...")
-            val rawJson = try {
-                executeStructuredWithFallback(payload, onStatusUpdate)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val msg = e.localizedMessage.orEmpty()
-                val isAppCheckError = msg.contains("403") || msg.contains("App Check", ignoreCase = true)
-                if (!isAppCheckError) throw e
-
-                // Retry once after forcing a fresh Firebase App Check token (fixes stale cached tokens).
-                Log.w(TAG, "App Check error on first attempt; force-refreshing token and retrying", e)
-                onStatusUpdate("جاري تحديث رمز التحقق وإعادة المحاولة...")
-                val refreshErr = forceRefreshAppCheckToken()
-                if (refreshErr != null) {
-                    AppCheckDiagnostics.lastError = refreshErr
-                }
-                executeStructuredWithFallback(payload, onStatusUpdate)
-            }
+            val rawJson = executeStructuredWithFallback(payload, onStatusUpdate)
 
             if (rawJson.isBlank()) {
                 return Result.failure(IllegalStateException("لم يرجع الذكاء الاصطناعي بيانات. حاول مرة أخرى."))
@@ -450,21 +430,6 @@ object AiPhotoToTextService {
         }
     }
 
-    private suspend fun forceRefreshAppCheckToken(): String? = suspendCoroutine { cont ->
-        try {
-            FirebaseAppCheck.getInstance()
-                .getAppCheckToken(true)
-                .addOnSuccessListener {
-                    cont.resume(null)
-                }
-                .addOnFailureListener { err ->
-                    cont.resume(err.localizedMessage ?: err.javaClass.simpleName)
-                }
-        } catch (e: Exception) {
-            cont.resume(e.localizedMessage ?: e.javaClass.simpleName)
-        }
-    }
-
     private suspend fun streamJson(
         model: GenerativeModel,
         payload: Content,
@@ -509,14 +474,16 @@ object AiPhotoToTextService {
     private fun friendlyArabicError(e: Exception): String {
         val msg = e.localizedMessage.orEmpty()
         return when {
+            msg.contains("Too many attempts", ignoreCase = true) ->
+                "تم إيقاف التحقق مؤقتاً من Firebase بسبب كثرة المحاولات (Too many attempts). انتظر بضع دقائق دون تكرار الضغط، أو أوقف إلزام App Check لخدمة Firebase AI Logic من لوحة Firebase."
             msg.contains("403") || msg.contains("App Check", ignoreCase = true) -> {
                 val provider = AppCheckDiagnostics.activeProvider
                 val tokenErr = AppCheckDiagnostics.lastError?.takeIf { it.isNotBlank() }
                 buildString {
                     append("تعذّر التحقق من صلاحية Firebase App Check (403).")
                     append("\nالمزوّد: $provider")
-                    if (tokenErr != null) append("\nسبب الرمز: ${tokenErr.take(140)}")
-                    if (msg.isNotBlank()) append("\n${msg.trim().take(160)}")
+                    if (tokenErr != null) append("\nالسبب: ${tokenErr.take(120)}")
+                    append("\nالحل: افتح Firebase Console ← App Check ← APIs ← Firebase AI Logic واجعله غير مُلزِم (Unenforced) أو سجّل رمز الجهاز.")
                 }
             }
             msg.contains("Unable to resolve host", ignoreCase = true) ||
