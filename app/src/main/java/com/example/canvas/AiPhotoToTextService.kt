@@ -6,9 +6,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.util.Log
+import com.example.util.AppCheckDiagnostics
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
@@ -27,6 +29,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.math.max
 
 private const val TAG = "AiPhotoToTextService"
@@ -380,25 +384,22 @@ object AiPhotoToTextService {
         return try {
             onStatusUpdate("جاري قراءة البيانات وتوزيع الهوامش والأسئلة...")
             val rawJson = try {
-                withTimeout(PRIMARY_TIMEOUT_MS) {
-                    streamJson(primaryStructuredModel, payload, onStatusUpdate)
-                }
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary structured model timed out; falling back", e)
-                onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamJson(fallbackStructuredModel, payload, onStatusUpdate)
-                }
+                executeStructuredWithFallback(payload, onStatusUpdate)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!isTransientAiFailure(e)) throw e
-                Log.w(TAG, "Primary structured model transient error; falling back", e)
-                onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamJson(fallbackStructuredModel, payload, onStatusUpdate)
+                val msg = e.localizedMessage.orEmpty()
+                val isAppCheckError = msg.contains("403") || msg.contains("App Check", ignoreCase = true)
+                if (!isAppCheckError) throw e
+
+                // Retry once after forcing a fresh Firebase App Check token (fixes stale cached tokens).
+                Log.w(TAG, "App Check error on first attempt; force-refreshing token and retrying", e)
+                onStatusUpdate("جاري تحديث رمز التحقق وإعادة المحاولة...")
+                val refreshErr = forceRefreshAppCheckToken()
+                if (refreshErr != null) {
+                    AppCheckDiagnostics.lastError = refreshErr
                 }
+                executeStructuredWithFallback(payload, onStatusUpdate)
             }
 
             if (rawJson.isBlank()) {
@@ -419,6 +420,48 @@ object AiPhotoToTextService {
         } catch (e: Exception) {
             Log.e(TAG, "Structured exam OCR failed", e)
             Result.failure(IllegalStateException(friendlyArabicError(e)))
+        }
+    }
+
+    private suspend fun executeStructuredWithFallback(
+        payload: Content,
+        onStatusUpdate: (String) -> Unit
+    ): String {
+        return try {
+            withTimeout(PRIMARY_TIMEOUT_MS) {
+                streamJson(primaryStructuredModel, payload, onStatusUpdate)
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary structured model timed out; falling back", e)
+            onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                streamJson(fallbackStructuredModel, payload, onStatusUpdate)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary structured model transient error; falling back", e)
+            onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                streamJson(fallbackStructuredModel, payload, onStatusUpdate)
+            }
+        }
+    }
+
+    private suspend fun forceRefreshAppCheckToken(): String? = suspendCoroutine { cont ->
+        try {
+            FirebaseAppCheck.getInstance()
+                .getAppCheckToken(true)
+                .addOnSuccessListener {
+                    cont.resume(null)
+                }
+                .addOnFailureListener { err ->
+                    cont.resume(err.localizedMessage ?: err.javaClass.simpleName)
+                }
+        } catch (e: Exception) {
+            cont.resume(e.localizedMessage ?: e.javaClass.simpleName)
         }
     }
 
@@ -467,11 +510,13 @@ object AiPhotoToTextService {
         val msg = e.localizedMessage.orEmpty()
         return when {
             msg.contains("403") || msg.contains("App Check", ignoreCase = true) -> {
-                val detail = msg.trim().take(180)
-                if (detail.isNotEmpty()) {
-                    "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403).\n$detail"
-                } else {
-                    "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403)."
+                val provider = AppCheckDiagnostics.activeProvider
+                val tokenErr = AppCheckDiagnostics.lastError?.takeIf { it.isNotBlank() }
+                buildString {
+                    append("تعذّر التحقق من صلاحية Firebase App Check (403).")
+                    append("\nالمزوّد: $provider")
+                    if (tokenErr != null) append("\nسبب الرمز: ${tokenErr.take(140)}")
+                    if (msg.isNotBlank()) append("\n${msg.trim().take(160)}")
                 }
             }
             msg.contains("Unable to resolve host", ignoreCase = true) ||

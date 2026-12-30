@@ -72,6 +72,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.ui.theme.CairoFontFamily
+import com.example.util.AppCheckDiagnostics
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -377,8 +378,13 @@ fun AiPhotoToTextDialog(
                             value = customCommand,
                             onValueChange = { customCommand = it },
                             label = { Text("تعليمات الترتيب (اختياري)", fontFamily = CairoFontFamily) },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = CairoFontFamily,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            ),
                             minLines = 2,
-                            maxLines = 3,
+                            maxLines = 4,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("ai_prompt_input")
@@ -408,18 +414,52 @@ fun AiPhotoToTextDialog(
                         }
 
                         if (!errorMessage.isNullOrBlank()) {
+                            val debugToken = remember(errorMessage) {
+                                AppCheckDiagnostics.readStoredDebugSecret(context)
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.errorContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = errorMessage.orEmpty(),
-                                    fontFamily = CairoFontFamily,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(10.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = errorMessage.orEmpty(),
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Error Details", errorMessage.orEmpty()))
+                                                Toast.makeText(context, "تم نسخ تفاصيل الخطأ", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("نسخ التفاصيل", fontFamily = CairoFontFamily, fontSize = 11.5.sp)
+                                        }
+                                        if (!debugToken.isNullOrBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText("AppCheck Debug Token", debugToken))
+                                                    Toast.makeText(context, "تم نسخ رمز App Check", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text("نسخ رمز الجهاز", fontFamily = CairoFontFamily, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
