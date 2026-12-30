@@ -1392,6 +1392,46 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun applyStructuredExamPaper(paper: StructuredExamPaper, replaceBody: Boolean = true) {
+        val state = _uiState.value
+        val updatedHf = paper.applyToHeaderFooter(state.document.headerFooter)
+        val cleanBody = paper.bodyText.trim()
+        val updatedPages = state.document.pages.toMutableList()
+        if (updatedPages.isEmpty()) {
+            updatedPages.add(ExamPage(wordBody = cleanBody))
+        } else {
+            val targetIdx = 0
+            val first = updatedPages[targetIdx]
+            val nextBody = when {
+                cleanBody.isEmpty() -> first.wordBody
+                replaceBody || first.wordBody.isBlank() -> cleanBody
+                else -> "${first.wordBody.trimEnd()}\n\n$cleanBody"
+            }
+            updatedPages[targetIdx] = first.copy(
+                wordBody = nextBody,
+                wordSpans = if (replaceBody && cleanBody.isNotEmpty()) emptyList() else first.wordSpans
+            )
+        }
+        val finalDoc = state.document.copy(
+            headerFooter = updatedHf,
+            pages = updatedPages,
+            title = paper.centerTitle.ifBlank { state.document.title }
+        )
+        persistActive(finalDoc)
+        _uiState.update {
+            it.copy(
+                currentPageIndex = 0,
+                selectedItemId = null,
+                wordPageFocused = true,
+                wordSelection = TextRange(updatedPages[0].wordBody.length),
+                wordFocusRequestToken = it.wordFocusRequestToken + 1,
+                scrollToPageTarget = 0,
+                scrollToPageToken = it.scrollToPageToken + 1,
+                statusMessage = "تم توزيع الترويسة والأسئلة والتذييل في أماكنها تلقائياً"
+            )
+        }
+    }
+
     fun stageImageForCrop(uri: Uri, onReady: (sourcePath: String) -> Unit) {
         viewModelScope.launch {
             val copied = withContext(Dispatchers.IO) {

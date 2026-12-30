@@ -12,6 +12,7 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -24,6 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import java.io.File
 import kotlin.math.max
 
@@ -52,64 +54,229 @@ enum class AiExamFormatPreset(
     val title: String,
     val instruction: String
 ) {
-    EXAM_STRUCTURED(
-        title = "ترتيب كأسئلة امتحانية",
-        instruction = "حوّل النص الموجود في هذه الصورة إلى أسئلة امتحانية مرتبة ومنسقة بشكل واضح جداً للطباعة على ورق A4، مع ترقيم الأسئلة (س1، س2... أو Q1، Q2...) والفروع (أ، ب، ج...) والنقاط، وحافظ على اللغة الأصلية دون حذف أي كلمة أو رقم. أعد النص النهائي فقط بدون مقدمات أو تعليقات أو علامات Markdown."
-    ),
-    EXACT_COPY(
-        title = "نسخ كما في الصورة",
-        instruction = "استخرج جميع النصوص الموجودة في الصورة بدقة تامة وبنفس الترتيب والأسطر، مع تصحيح الأخطاء الإملائية البسيطة الناتجة عن التصوير فقط. أعد النص الصافي فقط دون أي شرح إضافي أو علامات Markdown."
+    FULL_SCHOOL_AUTO(
+        title = "ترتيب مدرسي كامل",
+        instruction = "رتّب الورقة كاختبار مدرسي رسمي وضع كل معلومة في مكانها الصحيح: الإدارة والمدرسة في اليمين، عنوان الامتحان والعام الدراسي في الوسط، الصف والمادة والوقت والتاريخ في اليسار، المعلم العضو ومعلم المادة في الهامش السفلي، والأسئلة مرقمة ومنظمة في جسم الورقة."
     ),
     WITH_GRADES(
         title = "مع الدرجات والفروع",
-        instruction = "حوّل الصورة إلى أسئلة امتحانية منظمة وجاهزة للطباعة مع إظهار الملاحظة والدرجات لكل سؤال أو فرع (مثل: (10 درجات) أو (5 Marks)) بتنسيق مرتب وواضح. أعد النص النهائي فقط دون مقدمات أو علامات Markdown."
+        instruction = "رتّب جميع الأسئلة والفروع (أ/ب/ج أو A/B/C) بشكل واضح مع إظهار الدرجات والملاحظات لكل سؤال، وضع بيانات الهوامش العليا والسفلى في أماكنها المحددة بدقة."
+    ),
+    EXACT_COPY(
+        title = "نسخ مطابق للصورة",
+        instruction = "استخرج كل كلمة ورقم كما في الصورة دون حذف، مع توزيع الترويسة والتذييل في أماكنهما الصحيحة وتصحيح أخطاء التصوير الإملائية البسيطة فقط."
     ),
     BLANKS_AND_TABLE(
         title = "فراغات وجدول منظم",
-        instruction = "استخرج النص الموجود في الصورة ورتّبه في أسطر واضحة، وحافظ على الفراغات كـ (........) وعلى أي جدول بشكل صفوف مرتبة مفصولة بعلامة | حتى يسهل نقله وتنسيقه في ملف الأسئلة. أعد النتيجة النهائية فقط بدون مقدمات أو علامات Markdown."
+        instruction = "حافظ على الفراغات كـ (........) ورتّب أي جدول بشكل صفوف واضحة مفصولة بعلامة |، مع وضع بيانات الصف والوقت والمادة وأسماء المعلمين في الهوامش تلقائياً."
     ),
     MATH_CLEAN(
         title = "معادلات ورياضيات",
-        instruction = "استخرج الأسئلة والمعادلات الرياضية الموجودة في الصورة بدقة مع الحفاظ على الكسور والأرقام والعمليات الحسابية مرتبة وواضحة للطباعة المدرسية (مثلاً: 3/4 أو س + ص = 10). أعد النص المرتب فقط دون مقدمات أو علامات Markdown."
+        instruction = "استخرج المسائل والمعادلات الرياضية بدقة مع الحفاظ على الكسور والأرقام مرتبة وواضحة للطباعة المدرسية، وضع بيانات المدرسة والصف والوقت والمعلمين في الهوامش تلقائياً."
     )
+}
+
+/**
+ * Structured representation of an entire Iraqi/Arabic or English school exam paper.
+ * Maps directly onto ExamHeaderFooter + page wordBody without leaving the app.
+ */
+data class StructuredExamPaper(
+    val isEnglish: Boolean = false,
+    val basmalah: String = "",
+    val rightLine1: String = "",
+    val rightLine2: String = "",
+    val rightLine3: String = "",
+    val centerTitle: String = "",
+    val centerYear: String = "",
+    val leftLine1: String = "",
+    val leftLine2: String = "",
+    val leftLine3: String = "",
+    val memberTeacherTitle: String = "",
+    val memberTeacherName: String = "",
+    val subjectTeacherTitle: String = "",
+    val subjectTeacherName: String = "",
+    val bodyText: String = ""
+) {
+    fun hasAnyHeaderInfo(): Boolean = listOf(
+        basmalah, rightLine1, rightLine2, rightLine3,
+        centerTitle, centerYear, leftLine1, leftLine2, leftLine3
+    ).any { it.isNotBlank() }
+
+    fun hasAnyFooterInfo(): Boolean =
+        memberTeacherName.isNotBlank() || subjectTeacherName.isNotBlank()
+
+    /**
+     * Merges detected header/footer fields onto the current sheet styling while preserving
+     * chosen borders, frames, ribbons, and font sizes.
+     */
+    fun applyToHeaderFooter(current: ExamHeaderFooter): ExamHeaderFooter {
+        val useEnglish = isEnglish
+        val defaultMemberTitle = if (useEnglish) "Member of Teacher" else "المعلم العضو"
+        val defaultSubjectTitle = if (useEnglish) "Teacher of English" else "معلم المادة"
+
+        val base = if (useEnglish && !current.isEnglishTemplate) {
+            current.copy(
+                isEnglishTemplate = true,
+                basmalah = "",
+                showHeader = true,
+                showFooter = true
+            )
+        } else if (!useEnglish && current.isEnglishTemplate) {
+            current.copy(
+                isEnglishTemplate = false,
+                basmalah = basmalah.ifBlank { "بسم الله الرحمن الرحيم" },
+                showHeader = true,
+                showFooter = true
+            )
+        } else {
+            current.copy(showHeader = true, showFooter = true)
+        }
+
+        return base.copy(
+            basmalah = when {
+                useEnglish -> basmalah.trim()
+                basmalah.isNotBlank() -> basmalah.trim()
+                else -> base.basmalah.ifBlank { "بسم الله الرحمن الرحيم" }
+            },
+            rightLine1 = rightLine1.trim().ifBlank { if (hasAnyHeaderInfo()) "" else base.rightLine1 },
+            rightLine2 = rightLine2.trim().ifBlank { if (hasAnyHeaderInfo()) "" else base.rightLine2 },
+            rightLine3 = rightLine3.trim().ifBlank { if (hasAnyHeaderInfo()) "" else base.rightLine3 },
+            centerTitle = centerTitle.trim().ifBlank { base.centerTitle },
+            centerYear = centerYear.trim().ifBlank { base.centerYear },
+            leftLine1 = leftLine1.trim().ifBlank { base.leftLine1 },
+            leftLine2 = leftLine2.trim().ifBlank { base.leftLine2 },
+            leftLine3 = leftLine3.trim().ifBlank { base.leftLine3 },
+            memberTeacherTitle = memberTeacherTitle.trim().ifBlank {
+                if (memberTeacherName.isNotBlank()) defaultMemberTitle else base.memberTeacherTitle
+            },
+            memberTeacherName = memberTeacherName.trim().ifBlank { base.memberTeacherName },
+            subjectTeacherTitle = subjectTeacherTitle.trim().ifBlank {
+                if (subjectTeacherName.isNotBlank()) defaultSubjectTitle else base.subjectTeacherTitle
+            },
+            subjectTeacherName = subjectTeacherName.trim().ifBlank { base.subjectTeacherName }
+        )
+    }
 }
 
 object AiPhotoToTextService {
 
-    private val systemInstruction = content {
+    private val examPaperSchema = Schema.obj(
+        properties = mapOf(
+            "isEnglish" to Schema.boolean(
+                description = "True if the exam paper is predominantly English; false if Arabic."
+            ),
+            "basmalah" to Schema.string(
+                description = "Basmalah line at very top if present (e.g. 'بسم الله الرحمن الرحيم'); empty string for English exams or if absent."
+            ),
+            "rightLine1" to Schema.string(
+                description = "Arabic top-right header line 1 (e.g. 'إدارة' or directorate), or English top-left class label (e.g. '6th class')."
+            ),
+            "rightLine2" to Schema.string(
+                description = "Arabic top-right header line 2 (school name, e.g. 'مدرسة اليربوع'), or empty string if absent."
+            ),
+            "rightLine3" to Schema.string(
+                description = "Arabic top-right header line 3 (stage, e.g. 'الابتدائية' or 'المتوسطة'), or empty string if absent."
+            ),
+            "centerTitle" to Schema.string(
+                description = "Main exam title centered in header (e.g. 'أسئلة امتحانات نصف السنة' or 'Mid-Year Examination in English for Al-Yaraa')."
+            ),
+            "centerYear" to Schema.string(
+                description = "Academic year or school subtitle centered below title (e.g. 'للعام الدراسي 2025-2026' or 'Primary School 2025-2026')."
+            ),
+            "leftLine1" to Schema.string(
+                description = "Top-left (Arabic) or top-right (English) metadata line 1: grade/class or time (e.g. 'الصف: الخامس الابتدائي' or 'Time: 1:30')."
+            ),
+            "leftLine2" to Schema.string(
+                description = "Metadata line 2: subject or date (e.g. 'المادة: اللغة العربية' or 'Date: Jan/2026')."
+            ),
+            "leftLine3" to Schema.string(
+                description = "Metadata line 3: time/duration or round (e.g. 'الوقت: ساعة ونصف'). Empty string if absent."
+            ),
+            "memberTeacherTitle" to Schema.string(
+                description = "Footer member teacher label if present (e.g. 'المعلم العضو' or 'Member of Teacher'). Empty string if absent."
+            ),
+            "memberTeacherName" to Schema.string(
+                description = "Footer member teacher name only (without title prefix) if present. Empty string if absent."
+            ),
+            "subjectTeacherTitle" to Schema.string(
+                description = "Footer subject teacher label if present (e.g. 'معلم المادة' or 'Teacher of English'). Empty string if absent."
+            ),
+            "subjectTeacherName" to Schema.string(
+                description = "Footer subject teacher name only (without title prefix) if present. Empty string if absent."
+            ),
+            "bodyText" to Schema.string(
+                description = "All exam notes and questions formatted cleanly for A4 printing (numbered Q1/س1, sub-questions أ/ب/A/B, marks, blanks as ........, NO header/footer metadata duplicated here)."
+            )
+        ),
+        optionalProperties = listOf(
+            "basmalah",
+            "rightLine1", "rightLine2", "rightLine3",
+            "centerTitle", "centerYear",
+            "leftLine1", "leftLine2", "leftLine3",
+            "memberTeacherTitle", "memberTeacherName",
+            "subjectTeacherTitle", "subjectTeacherName"
+        )
+    )
+
+    private val structuredSystemInstruction = content {
         text(
             """
-            You are an expert Arabic and English school exam OCR and formatting assistant.
-            Extract ALL text from the attached exam photo accurately and format it cleanly so a teacher can paste it straight into an A4 exam paper.
-            Rules:
-            - Output ONLY the final formatted exam text (no preamble, no "Here is the text", no explanations, no ``` markdown fences, no **bold** stars).
-            - Keep the original language (Arabic stays Arabic with Arabic punctuation ، ؛ ؟ :, English stays English).
-            - Preserve all question numbers, sub-questions (أ/ب/ج or A/B/C), marks, fill-in-the-blank dots (........), and numerical values carefully.
-            - Put each question and each numbered item on its own clean line so the layout is neat and print-ready.
+            You are an expert Iraqi/Arabic and English school exam parser and layout organizer.
+            Given a photo of an exam paper and/or raw exam text, extract EVERY detail and place it into its exact JSON field so it populates a real school A4 exam template automatically:
+
+            1. Header fields (DO NOT duplicate these inside bodyText):
+               - Arabic exam:
+                 * basmalah: e.g. "بسم الله الرحمن الرحيم"
+                 * rightLine1: directorate/admin label (e.g. "إدارة" or "مديرية تربية ...")
+                 * rightLine2: school name (e.g. "مدرسة ...")
+                 * rightLine3: school stage (e.g. "الابتدائية")
+                 * centerTitle: exam title (e.g. "أسئلة امتحانات نصف السنة")
+                 * centerYear: academic year / round (e.g. "للعام الدراسي 2025-2026")
+                 * leftLine1: class/grade (e.g. "الصف: الخامس الابتدائي")
+                 * leftLine2: subject (e.g. "المادة: اللغة العربية")
+                 * leftLine3: time/duration (e.g. "الوقت: ساعة ونصف")
+               - English exam:
+                 * isEnglish = true, basmalah = ""
+                 * rightLine1: class label on left side (e.g. "6th class")
+                 * centerTitle: main title (e.g. "Mid-Year Examination in English for ...")
+                 * centerYear: school / year subtitle (e.g. "Primary School 2025-2026")
+                 * leftLine1: "Time: ..."
+                 * leftLine2: "Date: ..."
+                 * leftLine3: optional extra info (empty string if none)
+            2. Footer fields (DO NOT duplicate these inside bodyText):
+               - memberTeacherTitle & memberTeacherName (e.g. title="المعلم العضو", name="..." — omit placeholder dots if blank)
+               - subjectTeacherTitle & subjectTeacherName (e.g. title="معلم المادة", name="..." — omit placeholder dots if blank)
+            3. bodyText:
+               - Clean, print-ready formatted exam instructions (ملاحظة / Note) and all questions numbered clearly (س1: / Q1:) with sub-questions (أ، ب / A, B), items (1. 2. 3.), marks, blanks as (........), and tables rendered cleanly row-by-row separated by |.
+               - Preserve original language and every word/number accurately.
+               - Do NOT include markdown stars (**), code fences (```), or explanations.
+            4. If a field is NOT present in the source image/text, return "" (empty string) for that field. Do not invent school or teacher names.
             """.trimIndent()
         )
     }
 
-    private fun buildConfig(level: ThinkingLevel) = generationConfig {
+    private fun buildStructuredConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = examPaperSchema
         maxOutputTokens = 8192
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
     }
 
-    private val primaryModel: GenerativeModel by lazy {
+    private val primaryStructuredModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
-            generationConfig = buildConfig(ThinkingLevel.LOW),
-            systemInstruction = systemInstruction
+            generationConfig = buildStructuredConfig(ThinkingLevel.LOW),
+            systemInstruction = structuredSystemInstruction
         )
     }
 
-    private val fallbackModel: GenerativeModel by lazy {
+    private val fallbackStructuredModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
-            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
-            systemInstruction = systemInstruction
+            generationConfig = buildStructuredConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = structuredSystemInstruction
         )
     }
 
@@ -126,10 +293,6 @@ object AiPhotoToTextService {
         return false
     }
 
-    /**
-     * Decodes a photo safely with EXIF rotation applied and downscaled so inline payload
-     * remains crisp for OCR while staying well under Gemini's 20MB inline limit.
-     */
     fun loadOptimizedBitmap(imagePath: String, maxDimensionPx: Int = MAX_IMAGE_DIM_PX): Bitmap? {
         val file = File(imagePath)
         if (!file.exists()) return null
@@ -180,87 +343,138 @@ object AiPhotoToTextService {
         }
     }
 
-    suspend fun extractAndFormatFromImage(
-        imagePath: String,
+    /**
+     * Parses a captured exam photo and/or raw pasted text into a complete StructuredExamPaper
+     * with header, body questions, and footer teachers separated cleanly inside the app.
+     */
+    suspend fun parseAndArrangeExam(
+        imagePath: String?,
+        rawText: String,
         userCommand: String,
-        onPartialText: (String) -> Unit
-    ): Result<String> {
-        val cleanPrompt = userCommand.trim().ifEmpty { AiExamFormatPreset.EXAM_STRUCTURED.instruction }
-        val bitmap = withContext(Dispatchers.IO) {
-            loadOptimizedBitmap(imagePath)
-        } ?: return Result.failure(IllegalArgumentException("تعذّر قراءة الصورة المحددة. جرّب التقاطها أو اختيارها مجدداً."))
+        onStatusUpdate: (String) -> Unit = {}
+    ): Result<StructuredExamPaper> {
+        val cleanText = rawText.trim()
+        val hasImage = !imagePath.isNullOrBlank()
+        if (!hasImage && cleanText.isEmpty()) {
+            return Result.failure(IllegalArgumentException("التقط صورة أو اكتب/الصق نص الأسئلة أولاً."))
+        }
 
+        val bitmap = if (hasImage) {
+            withContext(Dispatchers.IO) { loadOptimizedBitmap(imagePath!!) }
+                ?: return Result.failure(IllegalArgumentException("تعذّر قراءة الصورة المحددة. جرّب التقاطها أو اختيارها مجدداً."))
+        } else {
+            null
+        }
+
+        val instruction = userCommand.trim().ifEmpty { AiExamFormatPreset.FULL_SCHOOL_AUTO.instruction }
         val payload: Content = content {
-            image(bitmap)
-            text(cleanPrompt)
+            if (bitmap != null) {
+                image(bitmap)
+            }
+            if (cleanText.isNotEmpty()) {
+                text("Raw exam text:\n$cleanText")
+            }
+            text("Teacher instructions:\n$instruction")
         }
 
         return try {
-            val resultText = try {
+            onStatusUpdate("جاري قراءة البيانات وتوزيع الهوامش والأسئلة...")
+            val rawJson = try {
                 withTimeout(PRIMARY_TIMEOUT_MS) {
-                    streamFromModel(primaryModel, payload, onPartialText)
+                    streamJson(primaryStructuredModel, payload, onStatusUpdate)
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; trying fallback", e)
+                Log.w(TAG, "Primary structured model timed out; falling back", e)
+                onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
                 withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamFromModel(fallbackModel, payload, onPartialText)
+                    streamJson(fallbackStructuredModel, payload, onStatusUpdate)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!isTransientAiFailure(e)) throw e
-                Log.w(TAG, "Primary model hit transient error; trying fallback", e)
+                Log.w(TAG, "Primary structured model transient error; falling back", e)
+                onStatusUpdate("جاري المحاولة عبر النموذج الأسرع...")
                 withTimeout(FALLBACK_TIMEOUT_MS) {
-                    streamFromModel(fallbackModel, payload, onPartialText)
+                    streamJson(fallbackStructuredModel, payload, onStatusUpdate)
                 }
             }
 
-            val trimmed = resultText.trim()
-            if (trimmed.isEmpty()) {
-                Result.failure(IllegalStateException("لم يرجع الذكاء الاصطناعي أي نص. تأكد من وضوح الصورة وحاول مرة أخرى."))
+            if (rawJson.isBlank()) {
+                return Result.failure(IllegalStateException("لم يرجع الذكاء الاصطناعي بيانات. حاول مرة أخرى."))
+            }
+
+            val paper = parseStructuredExamJson(rawJson)
+            if (paper.bodyText.isBlank() && !paper.hasAnyHeaderInfo() && !paper.hasAnyFooterInfo()) {
+                Result.failure(IllegalStateException("تعذّر استخراج محتوى واضح. تأكد من وضوح الصورة أو النص."))
             } else {
-                Result.success(trimmed)
+                Result.success(paper)
             }
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Image OCR timed out", e)
-            Result.failure(IllegalStateException("انتهت مهلة الاتصال بالخادم. تحقّق من الإنترنت وأعد المحاولة."))
+            Log.e(TAG, "Structured exam OCR timed out", e)
+            Result.failure(IllegalStateException("انتهت مهلة الاتصال. تحقّق من الإنترنت وأعد المحاولة."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Image OCR failed", e)
+            Log.e(TAG, "Structured exam OCR failed", e)
             Result.failure(IllegalStateException(friendlyArabicError(e)))
         }
     }
 
-    private suspend fun streamFromModel(
+    private suspend fun streamJson(
         model: GenerativeModel,
         payload: Content,
-        onPartialText: (String) -> Unit
+        onStatusUpdate: (String) -> Unit
     ): String {
         val buffer = StringBuilder()
+        var announcedReceiving = false
         model.generateContentStream(payload).collect { chunk ->
             val delta = chunk.text
             if (!delta.isNullOrEmpty()) {
                 buffer.append(delta)
-                onPartialText(buffer.toString())
+                if (!announcedReceiving) {
+                    announcedReceiving = true
+                    onStatusUpdate("جاري ترتيب الترويسة والأسئلة والتذييل...")
+                }
             }
         }
         return buffer.toString()
+    }
+
+    internal fun parseStructuredExamJson(rawJson: String): StructuredExamPaper {
+        val obj = JSONObject(rawJson)
+        return StructuredExamPaper(
+            isEnglish = obj.optBoolean("isEnglish", false),
+            basmalah = obj.optString("basmalah", "").trim(),
+            rightLine1 = obj.optString("rightLine1", "").trim(),
+            rightLine2 = obj.optString("rightLine2", "").trim(),
+            rightLine3 = obj.optString("rightLine3", "").trim(),
+            centerTitle = obj.optString("centerTitle", "").trim(),
+            centerYear = obj.optString("centerYear", "").trim(),
+            leftLine1 = obj.optString("leftLine1", "").trim(),
+            leftLine2 = obj.optString("leftLine2", "").trim(),
+            leftLine3 = obj.optString("leftLine3", "").trim(),
+            memberTeacherTitle = obj.optString("memberTeacherTitle", "").trim(),
+            memberTeacherName = obj.optString("memberTeacherName", "").trim(),
+            subjectTeacherTitle = obj.optString("subjectTeacherTitle", "").trim(),
+            subjectTeacherName = obj.optString("subjectTeacherName", "").trim(),
+            bodyText = obj.optString("bodyText", "").trim()
+        )
     }
 
     private fun friendlyArabicError(e: Exception): String {
         val msg = e.localizedMessage.orEmpty()
         return when {
             msg.contains("403") || msg.contains("App Check", ignoreCase = true) ->
-                "تعذّر التحقق من صلاحية خدمة Gemini حالياً (403). يمكنك استخدام زر فتح موقع ChatGPT أو Gemini أدناه."
+                "تعذّر التحقق من صلاحية خدمة الذكاء الاصطناعي حالياً (403)."
             msg.contains("Unable to resolve host", ignoreCase = true) ||
                 msg.contains("network", ignoreCase = true) ->
                 "لا يوجد اتصال بالإنترنت. تحقّق من الشبكة وأعد المحاولة."
             msg.isNotBlank() ->
-                "تعذّر استخراج النص: $msg"
+                "تعذّر تحليل وترتيب الأسئلة: $msg"
             else ->
-                "حدث خطأ أثناء تحليل الصورة. حاول مرة أخرى أو استخدم موقع ChatGPT أو Gemini."
+                "حدث خطأ أثناء التحليل. تأكد من وضوح الصورة أو النص وحاول مرة أخرى."
         }
     }
 

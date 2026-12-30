@@ -429,7 +429,10 @@ fun ExamCanvasScreen(
         ActiveCanvasDialog.AiPhotoToText -> {
             AiPhotoToTextDialog(
                 onStagePickedUri = { uri, onReady -> viewModel.stageImageForCrop(uri, onReady) },
-                onInsertFormattedText = { text, replaceExisting ->
+                onApplyStructuredExam = { paper, replaceBody ->
+                    viewModel.applyStructuredExamPaper(paper, replaceBody)
+                },
+                onInsertBodyOnly = { text, replaceExisting ->
                     viewModel.insertFormattedTextIntoWordBody(text, replaceExisting)
                 },
                 onDismiss = { activeDialog = null }
@@ -940,7 +943,7 @@ fun ExamCanvasScreen(
                     )
                     CanvasToolButton(
                         Icons.Default.AutoAwesome,
-                        "صورة لنص",
+                        "ترتيب ذكي",
                         "tool_ai_photo_ocr",
                         { activeDialog = ActiveCanvasDialog.AiPhotoToText }
                     )

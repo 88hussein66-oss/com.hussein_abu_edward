@@ -3,8 +3,6 @@ package com.example.canvas
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,26 +28,29 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,27 +75,27 @@ import com.example.ui.theme.CairoFontFamily
 import kotlinx.coroutines.launch
 import java.io.File
 
-private const val CHATGPT_PACKAGE = "com.openai.chatgpt"
-private const val CHATGPT_URL = "https://chatgpt.com/"
-private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
-private const val GEMINI_URL = "https://gemini.google.com/"
-
 @Composable
 fun AiPhotoToTextDialog(
     onStagePickedUri: (uri: Uri, onReady: (String) -> Unit) -> Unit,
-    onInsertFormattedText: (text: String, replaceExisting: Boolean) -> Unit,
+    onApplyStructuredExam: (paper: StructuredExamPaper, replaceBody: Boolean) -> Unit,
+    onInsertBodyOnly: (text: String, replaceExisting: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var inputTab by remember { mutableIntStateOf(0) } // 0 = Camera/Gallery photo, 1 = Raw text
     var imagePath by remember { mutableStateOf<String?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-    var selectedPreset by remember { mutableStateOf(AiExamFormatPreset.EXAM_STRUCTURED) }
-    var customCommand by remember { mutableStateOf(AiExamFormatPreset.EXAM_STRUCTURED.instruction) }
-    var extractedText by remember { mutableStateOf("") }
+    var rawTextInput by remember { mutableStateOf("") }
+    var selectedPreset by remember { mutableStateOf(AiExamFormatPreset.FULL_SCHOOL_AUTO) }
+    var customCommand by remember { mutableStateOf(AiExamFormatPreset.FULL_SCHOOL_AUTO.instruction) }
+
     var isProcessing by remember { mutableStateOf(false) }
+    var progressLabel by remember { mutableStateOf("جاري التحليل والترتيب...") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var parsedPaper by remember { mutableStateOf<StructuredExamPaper?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -129,76 +130,49 @@ fun AiPhotoToTextDialog(
             pendingCameraFile = file
             cameraLauncher.launch(uri)
         } catch (e: Exception) {
-            errorMessage = "تعذّر فتح الكاميرا: ${e.localizedMessage ?: "تحقّق من صلاحيات الكاميرا"}"
+            errorMessage = "تعذّر فتح الكاميرا: ${e.localizedMessage ?: "تحقّق من الكاميرا"}"
         }
     }
 
-    fun copyToClipboard(label: String, text: String) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    }
-
-    fun pasteFromClipboard() {
+    fun pasteRawText() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
         if (clip.isNotEmpty()) {
-            extractedText = clip
+            rawTextInput = clip
             errorMessage = null
-            Toast.makeText(context, "تم لصق النص المنسوخ — يمكنك مراجعته وإدراجه", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, "الحافظة فارغة حالياً", Toast.LENGTH_SHORT).show()
         }
     }
 
-    fun openExternalAi(siteName: String, targetPackage: String, fallbackUrl: String) {
-        val prompt = customCommand.trim().ifEmpty { selectedPreset.instruction }
-        copyToClipboard("AI Exam Prompt", prompt)
-
-        val file = imagePath?.let { File(it) }?.takeIf { it.exists() }
-        val packageInstalled = try {
-            context.packageManager.getPackageInfo(targetPackage, PackageManager.GET_ACTIVITIES)
-            true
-        } catch (_: Exception) {
-            false
-        }
-
-        if (file != null && packageInstalled) {
-            try {
-                val contentUri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    file
-                )
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"
-                    putExtra(Intent.EXTRA_STREAM, contentUri)
-                    putExtra(Intent.EXTRA_TEXT, prompt)
-                    setPackage(targetPackage)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(shareIntent)
-                Toast.makeText(
-                    context,
-                    "تمت مشاركة الصورة ونسخ الأمر إلى $siteName — انسخ النتيجة وعد للّصق هنا",
-                    Toast.LENGTH_LONG
-                ).show()
-                return
-            } catch (_: Exception) {
-                // Fall back to opening the web URL below
-            }
-        }
-
-        try {
-            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl))
-            context.startActivity(viewIntent)
-            val msg = if (file != null) {
-                "تم نسخ الأمر وفتح $siteName — أرفق الصورة والصق الأمر ثم انسخ النص المرتب"
+    fun runAutoArrange() {
+        val path = if (inputTab == 0) imagePath else null
+        val text = if (inputTab == 1) rawTextInput else ""
+        if (path == null && text.isBlank()) {
+            errorMessage = if (inputTab == 0) {
+                "التقط صورة أو اخترها من المعرض أولاً."
             } else {
-                "تم نسخ الأمر وفتح $siteName — الصق الأمر أو ارفع صورتك هناك"
+                "اكتب أو الصق نص الأسئلة أولاً."
             }
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-        } catch (_: Exception) {
-            Toast.makeText(context, "تعذّر فتح المتصفح", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        isProcessing = true
+        errorMessage = null
+        progressLabel = "جاري قراءة البيانات وتوزيع الهوامش والأسئلة..."
+        scope.launch {
+            val res = AiPhotoToTextService.parseAndArrangeExam(
+                imagePath = path,
+                rawText = text,
+                userCommand = customCommand,
+                onStatusUpdate = { status -> progressLabel = status }
+            )
+            isProcessing = false
+            res.onSuccess { paper ->
+                parsedPaper = paper
+            }.onFailure { err ->
+                errorMessage = err.message ?: "تعذّر التحليل والترتيب."
+            }
         }
     }
 
@@ -212,15 +186,15 @@ fun AiPhotoToTextDialog(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 6.dp,
                 modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .heightIn(max = 760.dp)
+                    .fillMaxWidth(0.95f)
+                    .heightIn(max = 780.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // Header
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -232,14 +206,13 @@ fun AiPhotoToTextDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "تحويل الصورة إلى أسئلة منسقة",
+                                text = "ترتيب الأسئلة والهوامش تلقائياً",
                                 fontFamily = CairoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontSize = 15.sp
                             )
                             Text(
-                                text = "باستخدام Gemini المباشر أو موقعي ChatGPT و Gemini",
+                                text = "مدمج بالكامل داخل التطبيق — يضع المدرسة والصف والوقت والمعلمين في أماكنهم",
                                 fontFamily = CairoFontFamily,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -253,6 +226,22 @@ fun AiPhotoToTextDialog(
                         }
                     }
 
+                    // Input mode tabs (Photo vs Raw Text)
+                    TabRow(selectedTabIndex = inputTab) {
+                        Tab(
+                            selected = inputTab == 0,
+                            onClick = { if (!isProcessing) { inputTab = 0; errorMessage = null } },
+                            text = { Text("من صورة", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                            modifier = Modifier.testTag("ai_tab_photo")
+                        )
+                        Tab(
+                            selected = inputTab == 1,
+                            onClick = { if (!isProcessing) { inputTab = 1; errorMessage = null } },
+                            text = { Text("من نص خام", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                            modifier = Modifier.testTag("ai_tab_text")
+                        )
+                    }
+
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -260,78 +249,109 @@ fun AiPhotoToTextDialog(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Step 1: Capture / Pick photo
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { launchCamera() },
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ai_camera_button")
+                        if (inputTab == 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("التقاط صورة", fontFamily = CairoFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    galleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                enabled = !isProcessing,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ai_gallery_button")
-                            ) {
-                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("من المعرض", fontFamily = CairoFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        // Image preview
-                        val currentPath = imagePath
-                        if (currentPath != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(160.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                            ) {
-                                AsyncImage(
-                                    model = File(currentPath),
-                                    contentDescription = "الصورة المختارة لتحويلها إلى نص",
-                                    contentScale = ContentScale.Fit,
+                                Button(
+                                    onClick = { launchCamera() },
+                                    enabled = !isProcessing,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp)
-                                )
-                                IconButton(
-                                    onClick = { imagePath = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("ai_camera_button")
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "إزالة الصورة", tint = Color.White)
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("التقاط صورة", fontFamily = CairoFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        galleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    enabled = !isProcessing,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("ai_gallery_button")
+                                ) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("من المعرض", fontFamily = CairoFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+
+                            val currentPath = imagePath
+                            if (currentPath != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(150.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                ) {
+                                    AsyncImage(
+                                        model = File(currentPath),
+                                        contentDescription = "صورة ورقة الأسئلة",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(150.dp)
+                                    )
+                                    IconButton(
+                                        onClick = { imagePath = null },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "إزالة الصورة", tint = Color.White)
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "ألصق أو اكتب نص الأسئلة غير المرتب:",
+                                    fontFamily = CairoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp
+                                )
+                                TextButton(
+                                    onClick = { pasteRawText() },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("لصق", fontFamily = CairoFontFamily, fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = rawTextInput,
+                                onValueChange = { rawTextInput = it },
+                                placeholder = {
+                                    Text(
+                                        "مثال: مدرسة النور الابتدائية، الصف الخامس، المادة علوم، الوقت ساعة ونصف، المعلم العضو أحمد، معلم المادة علي، س1 ما هو...",
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                minLines = 4,
+                                maxLines = 8,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("ai_raw_text_input")
+                            )
                         }
 
-                        // Step 2: Command presets
-                        Text(
-                            text = "أمر التحويل والتنسيق:",
-                            fontFamily = CairoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
+                        // Preset instruction chips
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -346,11 +366,7 @@ fun AiPhotoToTextDialog(
                                         customCommand = preset.instruction
                                     },
                                     label = {
-                                        Text(
-                                            text = preset.title,
-                                            fontFamily = CairoFontFamily,
-                                            fontSize = 11.5.sp
-                                        )
+                                        Text(preset.title, fontFamily = CairoFontFamily, fontSize = 11.5.sp)
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 )
@@ -360,45 +376,21 @@ fun AiPhotoToTextDialog(
                         OutlinedTextField(
                             value = customCommand,
                             onValueChange = { customCommand = it },
-                            label = { Text("الأمر المرسل للذكاء الاصطناعي", fontFamily = CairoFontFamily) },
+                            label = { Text("تعليمات الترتيب (اختياري)", fontFamily = CairoFontFamily) },
                             minLines = 2,
-                            maxLines = 4,
+                            maxLines = 3,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("ai_prompt_input")
                         )
 
-                        // Direct Gemini Extraction Button
                         Button(
-                            onClick = {
-                                val targetPath = imagePath
-                                if (targetPath == null) {
-                                    errorMessage = "التقط صورة أو اختر صورة من المعرض أولاً."
-                                    return@Button
-                                }
-                                isProcessing = true
-                                errorMessage = null
-                                extractedText = ""
-                                scope.launch {
-                                    val result = AiPhotoToTextService.extractAndFormatFromImage(
-                                        imagePath = targetPath,
-                                        userCommand = customCommand,
-                                        onPartialText = { partial -> extractedText = partial }
-                                    )
-                                    isProcessing = false
-                                    result.onSuccess { final ->
-                                        extractedText = final
-                                    }.onFailure { err ->
-                                        errorMessage = err.message ?: "تعذّر تحويل الصورة."
-                                    }
-                                }
-                            },
-                            enabled = !isProcessing && imagePath != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            onClick = { runAutoArrange() },
+                            enabled = !isProcessing && ((inputTab == 0 && imagePath != null) || (inputTab == 1 && rawTextInput.isNotBlank())),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("ai_gemini_extract_button")
+                                .heightIn(min = 50.dp)
+                                .testTag("ai_auto_arrange_button")
                         ) {
                             if (isProcessing) {
                                 CircularProgressIndicator(
@@ -407,59 +399,11 @@ fun AiPhotoToTextDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("جاري قراءة الصورة وتنسيقها...", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold)
+                                Text(progressLabel, fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                             } else {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("تحويل وترتيب مباشر بـ Gemini", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        // External AI Sites Section: ChatGPT & Gemini
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "أو افتح مواقع الذكاء الاصطناعي (ينسخ الأمر ويشارك الصورة تلقائياً):",
-                                    fontFamily = CairoFontFamily,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { openExternalAi("ChatGPT", CHATGPT_PACKAGE, CHATGPT_URL) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("ai_open_chatgpt_button")
-                                    ) {
-                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("ChatGPT", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { openExternalAi("Gemini", GEMINI_PACKAGE, GEMINI_URL) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("ai_open_gemini_button")
-                                    ) {
-                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Gemini", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                    }
-                                }
+                                Text("تحليل وترتيب الورقة المدرسية تلقائياً", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
 
@@ -479,86 +423,192 @@ fun AiPhotoToTextDialog(
                             }
                         }
 
-                        // Result Text Area + Paste from Clipboard
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "النص المنسّق الجاهز للإدراج:",
-                                fontFamily = CairoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                            TextButton(
-                                onClick = { pasteFromClipboard() },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ai_paste_clipboard_button")
+                        // Editable Preview of Parsed Exam Paper
+                        val currentPaper = parsedPaper
+                        if (currentPaper != null) {
+                            HorizontalDivider()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("لصق النتيجة", fontFamily = CairoFontFamily, fontSize = 12.sp)
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = extractedText,
-                            onValueChange = { extractedText = it },
-                            placeholder = {
-                                Text(
-                                    "سيظهر هنا النص المستخرج من Gemini، أو الصق هنا النتيجة التي نسختها من ChatGPT أو Gemini...",
-                                    fontFamily = CairoFontFamily,
-                                    fontSize = 12.sp
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF15803D),
+                                    modifier = Modifier.size(20.dp)
                                 )
-                            },
-                            minLines = 5,
-                            maxLines = 10,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ai_result_input")
-                        )
+                                Text(
+                                    text = "تم الترتيب التلقائي — راجع وعدّل أي حقل قبل التطبيق:",
+                                    fontFamily = CairoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF15803D)
+                                )
+                            }
 
-                        // Insert / Replace / Copy Actions
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                            // Header Preview Card
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (currentPaper.isEnglish) "الهامش العلوي (نموذج إنكليزي)" else "الهامش العلوي (المدرسة • العنوان • الصف • المادة • الوقت)",
+                                        fontFamily = CairoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = currentPaper.rightLine2,
+                                            onValueChange = { parsedPaper = currentPaper.copy(rightLine2 = it) },
+                                            label = { Text("المدرسة", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = currentPaper.centerTitle,
+                                            onValueChange = { parsedPaper = currentPaper.copy(centerTitle = it) },
+                                            label = { Text("عنوان الامتحان", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1.2f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = currentPaper.centerYear,
+                                            onValueChange = { parsedPaper = currentPaper.copy(centerYear = it) },
+                                            label = { Text("العام الدراسي", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = currentPaper.leftLine1,
+                                            onValueChange = { parsedPaper = currentPaper.copy(leftLine1 = it) },
+                                            label = { Text(if (currentPaper.isEnglish) "الوقت / Time" else "الصف", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = currentPaper.leftLine2,
+                                            onValueChange = { parsedPaper = currentPaper.copy(leftLine2 = it) },
+                                            label = { Text(if (currentPaper.isEnglish) "التاريخ / Date" else "المادة", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = currentPaper.leftLine3,
+                                            onValueChange = { parsedPaper = currentPaper.copy(leftLine3 = it) },
+                                            label = { Text("الوقت", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Footer Preview Card
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "الهامش السفلي (المعلم العضو • معلم المادة)",
+                                        fontFamily = CairoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = currentPaper.memberTeacherName,
+                                            onValueChange = { parsedPaper = currentPaper.copy(memberTeacherName = it) },
+                                            label = { Text("المعلم العضو", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = currentPaper.subjectTeacherName,
+                                            onValueChange = { parsedPaper = currentPaper.copy(subjectTeacherName = it) },
+                                            label = { Text("معلم المادة", fontFamily = CairoFontFamily, fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Body Questions Preview
+                            OutlinedTextField(
+                                value = currentPaper.bodyText,
+                                onValueChange = { parsedPaper = currentPaper.copy(bodyText = it) },
+                                label = { Text("الأسئلة المرتّبة", fontFamily = CairoFontFamily) },
+                                minLines = 5,
+                                maxLines = 12,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("ai_result_body_input")
+                            )
+
+                            // One-tap full apply / Body only / Copy
                             Button(
                                 onClick = {
-                                    onInsertFormattedText(extractedText.trim(), false)
+                                    onApplyStructuredExam(currentPaper, true)
                                     onDismiss()
                                 },
-                                enabled = extractedText.isNotBlank() && !isProcessing,
                                 modifier = Modifier
-                                    .weight(1.3f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ai_insert_text_button")
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("ai_apply_full_exam_button")
                             ) {
-                                Text("إدراج في الورقة", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(
+                                    "وضع الهوامش والأسئلة في الورقة بالكامل",
+                                    fontFamily = CairoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    onInsertFormattedText(extractedText.trim(), true)
-                                    onDismiss()
-                                },
-                                enabled = extractedText.isNotBlank() && !isProcessing,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ai_replace_text_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("استبدال", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                            IconButton(
-                                onClick = {
-                                    copyToClipboard("Exam Text", extractedText)
-                                    Toast.makeText(context, "تم نسخ النص", Toast.LENGTH_SHORT).show()
-                                },
-                                enabled = extractedText.isNotBlank()
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "نسخ النص")
+                                OutlinedButton(
+                                    onClick = {
+                                        onInsertBodyOnly(currentPaper.bodyText, false)
+                                        onDismiss()
+                                    },
+                                    enabled = currentPaper.bodyText.isNotBlank(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("ai_insert_body_only_button")
+                                ) {
+                                    Text("إضافة الأسئلة فقط", fontFamily = CairoFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Exam Text", currentPaper.bodyText))
+                                        Toast.makeText(context, "تم نسخ الأسئلة", Toast.LENGTH_SHORT).show()
+                                    },
+                                    enabled = currentPaper.bodyText.isNotBlank()
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الأسئلة")
+                                }
                             }
                         }
                     }
