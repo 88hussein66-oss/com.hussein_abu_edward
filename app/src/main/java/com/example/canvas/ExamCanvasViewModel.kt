@@ -1331,6 +1331,67 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun addImageFromBytes(bytes: ByteArray, extension: String, title: String = "صورة من الإنترنت") {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                repository.saveImageBytes(bytes, extension)
+            }
+            if (saved == null) {
+                _uiState.update { it.copy(statusMessage = "تعذّر حفظ الصورة المحمّلة، حاول مرة أخرى") }
+                return@launch
+            }
+            val (path, aspect) = saved
+            val items = _uiState.value.currentPage.items
+            val newItem = ExamItem(
+                type = ExamItemType.IMAGE,
+                imagePath = path,
+                imageWidthFraction = 0.34f,
+                imageAspectRatio = aspect,
+                x = 0.28f,
+                y = 0.42f,
+                zIndex = nextMaxZ(items)
+            )
+            updateCurrentPageItems { it + newItem }
+            _uiState.update {
+                it.copy(
+                    selectedItemId = newItem.id,
+                    statusMessage = "تم إدراج ($title) — يمكنك سحبه وتغيير حجمه"
+                )
+            }
+        }
+    }
+
+    fun insertFormattedTextIntoWordBody(text: String, replaceExisting: Boolean = false) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val state = _uiState.value
+        val pageIdx = state.currentPageIndex.coerceIn(0, state.document.pages.lastIndex.coerceAtLeast(0))
+        val page = state.document.pages.getOrNull(pageIdx) ?: return
+        val nextBody = if (replaceExisting || page.wordBody.isBlank()) {
+            clean
+        } else {
+            "${page.wordBody.trimEnd()}\n\n$clean"
+        }
+        val nextSpans = if (replaceExisting) emptyList() else page.wordSpans
+        updatePageAt(pageIdx) {
+            it.copy(wordBody = nextBody, wordSpans = nextSpans)
+        }
+        _uiState.update {
+            it.copy(
+                currentPageIndex = pageIdx,
+                selectedItemId = null,
+                wordPageFocused = true,
+                wordSelection = TextRange(nextBody.length),
+                wordFocusRequestToken = it.wordFocusRequestToken + 1,
+                statusMessage = if (replaceExisting) {
+                    "تم استبدال نص الصفحة بالنص المنسق"
+                } else {
+                    "تم إدراج النص المنسق في الصفحة"
+                }
+            )
+        }
+    }
+
     fun stageImageForCrop(uri: Uri, onReady: (sourcePath: String) -> Unit) {
         viewModelScope.launch {
             val copied = withContext(Dispatchers.IO) {

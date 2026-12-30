@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TextIncrease
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Hexagon
 import androidx.compose.material3.DropdownMenu
@@ -158,6 +160,8 @@ private sealed class ActiveCanvasDialog {
     data object EditHeaderFooter : ActiveCanvasDialog()
     data object SavedExams : ActiveCanvasDialog()
     data object About : ActiveCanvasDialog()
+    data object AiPhotoToText : ActiveCanvasDialog()
+    data object WebMediaPicker : ActiveCanvasDialog()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -417,6 +421,25 @@ fun ExamCanvasScreen(
                         replaceItemId = dialog.replaceItemId
                     )
                     activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.AiPhotoToText -> {
+            AiPhotoToTextDialog(
+                onStagePickedUri = { uri, onReady -> viewModel.stageImageForCrop(uri, onReady) },
+                onInsertFormattedText = { text, replaceExisting ->
+                    viewModel.insertFormattedTextIntoWordBody(text, replaceExisting)
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.WebMediaPicker -> {
+            WebMediaPickerDialog(
+                onInsertDownloadedImage = { bytes, ext, title ->
+                    viewModel.addImageFromBytes(bytes, ext, title)
                 },
                 onDismiss = { activeDialog = null }
             )
@@ -908,6 +931,18 @@ fun ExamCanvasScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.TravelExplore,
+                        "من النت",
+                        "tool_web_media",
+                        { activeDialog = ActiveCanvasDialog.WebMediaPicker }
+                    )
+                    CanvasToolButton(
+                        Icons.Default.AutoAwesome,
+                        "صورة لنص",
+                        "tool_ai_photo_ocr",
+                        { activeDialog = ActiveCanvasDialog.AiPhotoToText }
                     )
                     CanvasToolButton(Icons.Default.TextFields, "نص حر", "tool_text", openAddText)
                     CanvasToolButton(
