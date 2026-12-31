@@ -87,7 +87,11 @@ fun WordPageDirectBody(
     onAdjustFractionGap: (deltaPt: Float) -> Unit = {},
     onConvertFractionToFloating: (updatedWordBody: String, numerator: String, denominator: String) -> Unit = { _, _, _ -> },
     onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit,
-    onDeleteEmptyPageAndFocusPrev: () -> Unit = {}
+    onDeleteEmptyPageAndFocusPrev: () -> Unit = {},
+    nextPageText: String = "",
+    nextPageHasItems: Boolean = false,
+    onPullFromNextPage: (pulledRawLenFromNext: Int, newCurrentText: String, remainingNextText: String) -> Unit = { _, _, _ -> },
+    onMergeWithPrevPageAtStart: () -> Unit = {}
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -170,8 +174,15 @@ fun WordPageDirectBody(
     if (lastOverflowDispatchedFor != null && lastOverflowDispatchedFor != page.wordBody) {
         lastOverflowDispatchedFor = null
     }
+    var lastPullDispatchedKey by remember(page.id) { mutableStateOf<String?>(null) }
 
     val thresholdPx = (availableBodyHeightPx + 1f).coerceAtLeast(18f)
+    // Reserve footer space if pulling everything would remove the next page and move the footer back here
+    val footerReservedBottomPt = ExamPageMargins.defaultBottomMarginPt(headerFooter, isLastPage = true)
+    val footerThresholdPx = with(density) {
+        (paperHeightPx - topDp.toPx() - (footerReservedBottomPt * scale).dp.toPx() + 1f)
+            .coerceAtLeast(18f)
+    }
 
     fun tryDispatchPlainOverflow(layout: TextLayoutResult, body: String, cursorPosInput: Int): Boolean {
         if (body.length < 2 || layout.lineCount <= 1) return false
@@ -386,6 +397,151 @@ fun WordPageDirectBody(
                         tryDispatchPlainOverflow(measured, body, cursorPos)
                     }
 
+                    // Linked bidirectional reflow: pull fitting lines UP from the next page whenever
+                    // Page N has free space (after import, AI insert, font shrink, margin edit, or delete).
+                    LaunchedEffect(
+                        page.wordBody,
+                        page.wordSpans,
+                        nextPageText,
+                        nextPageHasItems,
+                        page.wordFontSizeSp,
+                        page.wordBold,
+                        page.wordUnderline,
+                        page.wordLineSpacing,
+                        page.wordLetterSpacingSp,
+                        bodyWidthPx,
+                        thresholdPx,
+                        footerThresholdPx,
+                        scale,
+                        isLastPage
+                    ) {
+                        if (isLastPage || nextPageText.isBlank()) return@LaunchedEffect
+                        if (bodyWidthPx <= 24) return@LaunchedEffect
+                        if (MathExpressionEngine.containsMathMarkup(page.wordBody) ||
+                            MathExpressionEngine.containsMathMarkup(nextPageText)
+                        ) return@LaunchedEffect
+
+                        val currBody = page.wordBody
+                        val pullKey = "${currBody.length}:${currBody.hashCode()}:${nextPageText.length}:${nextPageText.hashCode()}:${thresholdPx.roundToInt()}:${bodyWidthPx}"
+                        if (lastPullDispatchedKey == pullKey) return@LaunchedEffect
+                        if (lastOverflowDispatchedFor == currBody) return@LaunchedEffect
+
+                        // Short settle delay so rapid typing/deleting stays silky smooth
+                        delay(60L)
+
+                        // Verify current page is NOT already overflowing
+                        if (currBody.length >= 2) {
+                            val currStyled = ExamRichTextFormat.buildStyledAnnotatedString(
+                                text = currBody,
+                                spans = page.wordSpans,
+                                baseFontSizeSp = page.wordFontSizeSp,
+                                baseBold = page.wordBold,
+                                baseUnderline = page.wordUnderline,
+                                scale = scale,
+                                baseColor = Color(0xFF0F172A)
+                            )
+                            val currMeasured = textMeasurer.measure(
+                                text = currStyled,
+                                style = baseTextStyle,
+                                softWrap = true,
+                                constraints = Constraints(maxWidth = bodyWidthPx)
+                            )
+                            if (currMeasured.getLineBottom(currMeasured.lineCount - 1) > thresholdPx) {
+                                return@LaunchedEffect
+                            }
+                        }
+
+                        val sep = if (currBody.isBlank()) "" else "\n"
+                        val currTrimmed = currBody.trimEnd('\n')
+                        val combinedPrefixLen = currTrimmed.length + sep.length
+                        val combined = if (currTrimmed.isEmpty()) nextPageText else "$currTrimmed$sep$nextPageText"
+
+                        val combinedMeasured = textMeasurer.measure(
+                            text = combined,
+                            style = baseTextStyle,
+                            softWrap = true,
+                            constraints = Constraints(maxWidth = bodyWidthPx)
+                        )
+
+                        // Case 1: ALL of nextPageText might fit here — check footer-safe height if it removes the last page
+                        val wouldRemoveNextPage = !nextPageHasItems
+                        val allLinesBottom = combinedMeasured.getLineBottom(combinedMeasured.lineCount - 1)
+                        val canPullAllWithFooterSafety = allLinesBottom <= if (wouldRemoveNextPage) footerThresholdPx else thresholdPx
+                        if (canPullAllWithFooterSafety) {
+                            lastPullDispatchedKey = pullKey
+                            onPullFromNextPage(nextPageText.length, combined, "")
+                            return@LaunchedEffect
+                        }
+
+                        // Case 2: Only part of nextPageText fits on this page
+                        if (allLinesBottom <= thresholdPx) {
+                            // Fits without footer, but NOT with footer — avoid ping-ponging if next page has no items
+                            return@LaunchedEffect
+                        }
+
+                        var lastFitLine = -1
+                        for (line in 0 until combinedMeasured.lineCount) {
+                            if (combinedMeasured.getLineBottom(line) <= thresholdPx) {
+                                lastFitLine = line
+                            } else {
+                                break
+                            }
+                        }
+                        if (lastFitLine < 0) return@LaunchedEffect
+
+                        val lineEndVis = combinedMeasured.getLineEnd(lastFitLine, visibleEnd = true)
+                        val lineEndFull = combinedMeasured.getLineEnd(lastFitLine, visibleEnd = false)
+                        val rawSplit = when {
+                            lineEndVis in 1 until combined.length -> lineEndVis
+                            lineEndFull in 1 until combined.length -> lineEndFull
+                            else -> combined.length
+                        }
+                        if (rawSplit <= combinedPrefixLen) return@LaunchedEffect
+
+                        val lineStart = combinedMeasured.getLineStart(lastFitLine)
+                        val cutsMidWord = rawSplit in 1 until combined.length &&
+                            !combined[rawSplit].isWhitespace() &&
+                            !combined[rawSplit - 1].isWhitespace()
+                        val splitOffset = if (cutsMidWord) {
+                            val lastBreak = combined.lastIndexOfAny(charArrayOf(' ', '\n'), startIndex = rawSplit - 1)
+                            if (lastBreak in (combinedPrefixLen + 1) until rawSplit) lastBreak else {
+                                if (lastBreak in (lineStart + 1) until rawSplit) return@LaunchedEffect else rawSplit
+                            }
+                        } else {
+                            rawSplit
+                        }
+                        if (splitOffset <= combinedPrefixLen) return@LaunchedEffect
+
+                        val newCurrCandidate = combined.substring(0, splitOffset).trimEnd('\n', ' ')
+                        val pulledRawEndInNext = (splitOffset - combinedPrefixLen).coerceIn(0, nextPageText.length)
+                        val overflowRaw = combined.substring(splitOffset)
+                        val leadTrim = overflowRaw.indexOfFirst { it != '\n' && it != ' ' }
+                            .let { if (it < 0) overflowRaw.length else it }
+                        val remainingNext = overflowRaw.substring(leadTrim)
+
+                        if (newCurrCandidate.length <= currTrimmed.length || pulledRawEndInNext <= 0) return@LaunchedEffect
+                        if (remainingNext == nextPageText) return@LaunchedEffect
+
+                        // Final fit check to mathematically prevent overflow ping-pong back to Page 2
+                        val verifyThreshold = if (remainingNext.isEmpty() && !nextPageHasItems) footerThresholdPx else thresholdPx
+                        val verifyMeasured = textMeasurer.measure(
+                            text = newCurrCandidate,
+                            style = baseTextStyle,
+                            softWrap = true,
+                            constraints = Constraints(maxWidth = bodyWidthPx)
+                        )
+                        if (verifyMeasured.getLineBottom(verifyMeasured.lineCount - 1) > verifyThreshold) {
+                            return@LaunchedEffect
+                        }
+
+                        lastPullDispatchedKey = pullKey
+                        onPullFromNextPage(
+                            (pulledRawEndInNext + leadTrim).coerceAtMost(nextPageText.length),
+                            newCurrCandidate,
+                            remainingNext
+                        )
+                    }
+
                     // Secondary safety net: live BasicTextField onTextLayout in case IME/shaping differs slightly
                     var lastTextLayout by remember(page.id) { mutableStateOf<TextLayoutResult?>(null) }
                     LaunchedEffect(lastTextLayout, page.wordBody, thresholdPx) {
@@ -445,11 +601,17 @@ fun WordPageDirectBody(
                             .onPreviewKeyEvent { keyEvent ->
                                 if (!isFirstPage &&
                                     keyEvent.type == KeyEventType.KeyDown &&
-                                    keyEvent.key == Key.Backspace &&
-                                    tfv.text.isEmpty()
+                                    keyEvent.key == Key.Backspace
                                 ) {
-                                    onDeleteEmptyPageAndFocusPrev()
-                                    true
+                                    if (tfv.text.isEmpty()) {
+                                        onDeleteEmptyPageAndFocusPrev()
+                                        true
+                                    } else if (tfv.selection.collapsed && tfv.selection.start == 0) {
+                                        onMergeWithPrevPageAtStart()
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 } else {
                                     false
                                 }

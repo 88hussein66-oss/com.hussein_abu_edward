@@ -501,6 +501,129 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /**
+     * Pulls fitting lines UP from pageIndex + 1 onto pageIndex while keeping spans and cursor synced.
+     * Removes pageIndex + 1 cleanly if it becomes empty with no floating items.
+     */
+    fun handlePullFromNextPage(
+        pageIndex: Int,
+        pulledRawLenFromNext: Int,
+        newCurrentText: String,
+        remainingNextText: String
+    ) {
+        val state = _uiState.value
+        val pages = state.document.pages
+        val nextIdx = pageIndex + 1
+        if (pageIndex !in pages.indices || nextIdx !in pages.indices) return
+        val currPage = pages[pageIndex]
+        val nextPage = pages[nextIdx]
+        if (newCurrentText == currPage.wordBody && remainingNextText == nextPage.wordBody) return
+
+        val currTrimmedLen = currPage.wordBody.trimEnd('\n').length
+        val sepLen = if (currTrimmedLen == 0) 0 else 1
+        val pulledOffsetInCurr = currTrimmedLen + sepLen
+        val safePulledLen = pulledRawLenFromNext.coerceIn(0, nextPage.wordBody.length)
+
+        val keptCurrSpans = currPage.wordSpans.mapNotNull { sp ->
+            val s = sp.start.coerceIn(0, newCurrentText.length)
+            val e = sp.end.coerceIn(0, newCurrentText.length)
+            if (e > s) sp.copy(start = s, end = e) else null
+        }
+        val movedFromNextSpans = nextPage.wordSpans.mapNotNull { sp ->
+            if (sp.start >= safePulledLen) return@mapNotNull null
+            val s = (sp.start + pulledOffsetInCurr).coerceIn(0, newCurrentText.length)
+            val e = (sp.end.coerceAtMost(safePulledLen) + pulledOffsetInCurr).coerceIn(0, newCurrentText.length)
+            if (e > s) sp.copy(start = s, end = e) else null
+        }
+        val remainingNextSpans = nextPage.wordSpans.mapNotNull { sp ->
+            if (sp.end <= safePulledLen) return@mapNotNull null
+            val s = (sp.start - safePulledLen).coerceIn(0, remainingNextText.length)
+            val e = (sp.end - safePulledLen).coerceIn(0, remainingNextText.length)
+            if (e > s) sp.copy(start = s, end = e) else null
+        }
+
+        val newPages = pages.toMutableList()
+        newPages[pageIndex] = currPage.copy(
+            wordBody = newCurrentText,
+            wordSpans = ExamRichTextFormat.normalizeSpans(keptCurrSpans + movedFromNextSpans)
+        )
+
+        val removedNextPage = remainingNextText.isEmpty() && nextPage.items.isEmpty() && newPages.size > 1
+        if (removedNextPage) {
+            newPages.removeAt(nextIdx)
+        } else {
+            newPages[nextIdx] = nextPage.copy(
+                wordBody = remainingNextText,
+                wordSpans = ExamRichTextFormat.normalizeSpans(remainingNextSpans)
+            )
+        }
+
+        persistActive(state.document.copy(pages = newPages))
+        if (removedNextPage && state.currentPageIndex >= nextIdx) {
+            val newIdx = (state.currentPageIndex - 1).coerceIn(0, newPages.lastIndex)
+            _uiState.update { st ->
+                st.copy(
+                    currentPageIndex = newIdx,
+                    wordSelection = TextRange(newPages[newIdx].wordBody.length.coerceAtLeast(0))
+                )
+            }
+        }
+    }
+
+    /**
+     * Triggered when pressing Backspace at offset 0 of a secondary page: joins its text
+     * back onto the end of the previous page (Word-like continuous pages).
+     */
+    fun mergePageWithPrevAtStart(pageIndex: Int) {
+        val state = _uiState.value
+        val pages = state.document.pages
+        if (pageIndex <= 0 || pageIndex !in pages.indices) return
+        val prevIdx = pageIndex - 1
+        val prevPage = pages[prevIdx]
+        val currPage = pages[pageIndex]
+
+        val prevTrimmed = prevPage.wordBody.trimEnd('\n')
+        val joinedCursor = prevTrimmed.length
+        val joinedBody = when {
+            prevTrimmed.isEmpty() -> currPage.wordBody
+            currPage.wordBody.isEmpty() -> prevTrimmed
+            else -> "$prevTrimmed ${currPage.wordBody}"
+        }
+        val currShift = when {
+            prevTrimmed.isEmpty() -> 0
+            currPage.wordBody.isEmpty() -> 0
+            else -> prevTrimmed.length + 1
+        }
+        val shiftedSpans = currPage.wordSpans.mapNotNull { sp ->
+            val s = (sp.start + currShift).coerceIn(0, joinedBody.length)
+            val e = (sp.end + currShift).coerceIn(0, joinedBody.length)
+            if (e > s) sp.copy(start = s, end = e) else null
+        }
+        val newPages = pages.toMutableList()
+        newPages[prevIdx] = prevPage.copy(
+            wordBody = joinedBody,
+            wordSpans = ExamRichTextFormat.normalizeSpans(prevPage.wordSpans + shiftedSpans)
+        )
+        if (currPage.items.isEmpty()) {
+            newPages.removeAt(pageIndex)
+        } else {
+            newPages[pageIndex] = currPage.copy(wordBody = "", wordSpans = emptyList())
+        }
+
+        persistActive(state.document.copy(pages = newPages))
+        _uiState.update { st ->
+            st.copy(
+                currentPageIndex = prevIdx,
+                selectedItemId = null,
+                wordPageFocused = true,
+                wordSelection = TextRange(joinedCursor.coerceIn(0, joinedBody.length)),
+                wordFocusRequestToken = st.wordFocusRequestToken + 1,
+                scrollToPageTarget = prevIdx,
+                scrollToPageToken = st.scrollToPageToken + 1
+            )
+        }
+    }
+
     fun toggleGeminiKeyboardAssist() {
         _uiState.update { st ->
             val next = !st.geminiKeyboardAssistEnabled
@@ -1396,21 +1519,31 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val updatedHf = paper.applyToHeaderFooter(state.document.headerFooter)
         val cleanBody = paper.bodyText.trim()
-        val updatedPages = state.document.pages.toMutableList()
-        if (updatedPages.isEmpty()) {
-            updatedPages.add(ExamPage(wordBody = cleanBody))
-        } else {
-            val targetIdx = 0
-            val first = updatedPages[targetIdx]
-            val nextBody = when {
-                cleanBody.isEmpty() -> first.wordBody
-                replaceBody || first.wordBody.isBlank() -> cleanBody
-                else -> "${first.wordBody.trimEnd()}\n\n$cleanBody"
-            }
-            updatedPages[targetIdx] = first.copy(
-                wordBody = nextBody,
-                wordSpans = if (replaceBody && cleanBody.isNotEmpty()) emptyList() else first.wordSpans
+        val updatedPages = if (replaceBody && cleanBody.isNotEmpty()) {
+            val firstItems = state.document.pages.firstOrNull()?.items.orEmpty()
+            mutableListOf(
+                ExamPage(
+                    items = firstItems,
+                    wordBody = cleanBody,
+                    wordSpans = emptyList(),
+                    wordFontSizeSp = state.document.pages.firstOrNull()?.wordFontSizeSp ?: 16f,
+                    wordLineSpacing = state.document.pages.firstOrNull()?.wordLineSpacing ?: 1.35f
+                )
             )
+        } else {
+            val list = state.document.pages.toMutableList()
+            if (list.isEmpty()) {
+                list.add(ExamPage(wordBody = cleanBody))
+            } else {
+                val first = list[0]
+                val nextBody = when {
+                    cleanBody.isEmpty() -> first.wordBody
+                    first.wordBody.isBlank() -> cleanBody
+                    else -> "${first.wordBody.trimEnd()}\n\n$cleanBody"
+                }
+                list[0] = first.copy(wordBody = nextBody)
+            }
+            list
         }
         val finalDoc = state.document.copy(
             headerFooter = updatedHf,

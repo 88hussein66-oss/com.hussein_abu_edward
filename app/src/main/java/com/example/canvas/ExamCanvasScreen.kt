@@ -1443,6 +1443,14 @@ fun ExamCanvasScreen(
                                         },
                                         onDeleteEmptyPageAndFocusPrev = {
                                             viewModel.removeEmptySecondaryPageAndFocusPrev(pageIndex)
+                                        },
+                                        nextPageText = state.document.pages.getOrNull(pageIndex + 1)?.wordBody.orEmpty(),
+                                        nextPageHasItems = state.document.pages.getOrNull(pageIndex + 1)?.items?.isNotEmpty() == true,
+                                        onPullFromNextPage = { pulledLen, newCurr, remNext ->
+                                            viewModel.handlePullFromNextPage(pageIndex, pulledLen, newCurr, remNext)
+                                        },
+                                        onMergeWithPrevPageAtStart = {
+                                            viewModel.mergePageWithPrevAtStart(pageIndex)
                                         }
                                     )
 
