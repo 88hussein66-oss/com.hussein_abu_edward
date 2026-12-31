@@ -70,7 +70,8 @@ fun PageMarginsDialog(
         sideMarginPt: Float?,
         applyToAllPages: Boolean,
         showHeader: Boolean,
-        showFooter: Boolean
+        showFooter: Boolean,
+        showFooterDivider: Boolean
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -89,6 +90,7 @@ fun PageMarginsDialog(
     var sidePt by remember { mutableFloatStateOf(initialResolved.sidePt) }
     var showHeader by remember { mutableStateOf(headerFooter.showHeader) }
     var showFooter by remember { mutableStateOf(headerFooter.showFooter) }
+    var showFooterDivider by remember { mutableStateOf(headerFooter.showFooterDivider) }
 
     val previewPrimary = MaterialTheme.colorScheme.primary
     val previewZoneBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -334,15 +336,26 @@ fun PageMarginsDialog(
                         Text("التذييل والتوقيع", fontFamily = CairoFontFamily, fontSize = 12.sp)
                     }
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { showFooterDivider = !showFooterDivider }
+                        .testTag("margins_toggle_footer_divider")
+                ) {
+                    Checkbox(checked = showFooterDivider, onCheckedChange = { showFooterDivider = it })
+                    Text("إظهار الخط في الهامش السفلي (أعلى التوقيع)", fontFamily = CairoFontFamily, fontSize = 12.sp)
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (useAutoDefaults) {
-                        onApply(null, null, null, applyToAll, showHeader, showFooter)
+                        onApply(null, null, null, applyToAll, showHeader, showFooter, showFooterDivider)
                     } else {
-                        onApply(topPt, bottomPt, sidePt, applyToAll, showHeader, showFooter)
+                        onApply(topPt, bottomPt, sidePt, applyToAll, showHeader, showFooter, showFooterDivider)
                     }
                     onDismiss()
                 },

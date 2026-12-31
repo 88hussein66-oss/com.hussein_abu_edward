@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
 import com.example.ui.theme.CairoFontFamily
 import java.io.File
 import kotlin.math.roundToInt
@@ -83,7 +84,8 @@ fun ExamCanvasItemView(
     onResizeImageDelta: (deltaWidthFraction: Float) -> Unit,
     onResizeShapeDelta: (deltaWidthFraction: Float) -> Unit,
     onResizeTableCol: (colIndex: Int, deltaWeightFrac: Float) -> Unit = { _, _ -> },
-    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit = { _, _ -> }
+    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit = { _, _ -> },
+    pageFontFamily: FontFamily = CairoFontFamily
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
@@ -184,7 +186,7 @@ fun ExamCanvasItemView(
                 ) {
                     Text(
                         text = item.text,
-                        fontFamily = CairoFontFamily,
+                        fontFamily = pageFontFamily,
                         fontSize = scaledSp.sp,
                         lineHeight = lineHeightSp.sp,
                         letterSpacing = (item.letterSpacingSp * scale).sp,
@@ -293,7 +295,8 @@ fun ExamCanvasItemView(
                         borderColor = itemColor,
                         isSelected = isSelected,
                         onResizeTableCol = onResizeTableCol,
-                        onResizeTableRow = onResizeTableRow
+                        onResizeTableRow = onResizeTableRow,
+                        fontFamily = pageFontFamily
                     )
                     if (isSelected) {
                         ResizeCornerHandle(
@@ -318,7 +321,8 @@ private fun CanvasTableContent(
     borderColor: Color,
     isSelected: Boolean,
     onResizeTableCol: (colIndex: Int, deltaWeightFrac: Float) -> Unit,
-    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit
+    onResizeTableRow: (rowIndex: Int, deltaHeightPt: Float) -> Unit,
+    fontFamily: FontFamily = CairoFontFamily
 ) {
     val density = LocalDensity.current
     val rows = item.tableRows.coerceIn(1, 12)
@@ -376,7 +380,7 @@ private fun CanvasTableContent(
                             ) {
                                 Text(
                                     text = cellText.ifEmpty { " " },
-                                    fontFamily = CairoFontFamily,
+                                    fontFamily = fontFamily,
                                     fontSize = fontSp,
                                     lineHeight = lineHSp,
                                     fontWeight = if (isHeader || item.bold) FontWeight.Bold else FontWeight.Normal,

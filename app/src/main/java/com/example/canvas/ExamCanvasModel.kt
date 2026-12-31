@@ -121,11 +121,25 @@ data class ExamHeaderFooter(
     val headerFontSizeSp: Float = 11f,
     val headerTitleFontSizeSp: Float = 11.2f,
     val footerFontSizeSp: Float = 11f,
+    // Selected Arabic/exam font family key (ExamFontOption.name)
+    val fontFamilyName: String = "CAIRO",
     // Draggable / resizable top header center ribbon frame controls
     val headerRibbonWidthScale: Float = 1.0f,
     val headerRibbonHeightScale: Float = 1.0f,
     val headerRibbonOffsetXPt: Float = 0f,
     val headerRibbonOffsetYPt: Float = 0f,
+    // Draggable offsets (PDF pt) for every header/footer text block & footer divider
+    val basmalahOffsetXPt: Float = 0f,
+    val basmalahOffsetYPt: Float = 0f,
+    val headerRightOffsetXPt: Float = 0f,
+    val headerRightOffsetYPt: Float = 0f,
+    val headerLeftOffsetXPt: Float = 0f,
+    val headerLeftOffsetYPt: Float = 0f,
+    val footerMemberOffsetXPt: Float = 0f,
+    val footerMemberOffsetYPt: Float = 0f,
+    val footerSubjectOffsetXPt: Float = 0f,
+    val footerSubjectOffsetYPt: Float = 0f,
+    val footerDividerOffsetYPt: Float = 0f,
     val basmalah: String = "بسم الله الرحمن الرحيم",
     val rightLine1: String = "إدارة",
     val rightLine2: String = "مدرسة ............",
@@ -260,6 +274,7 @@ data class ExamPage(
     val wordLineSpacing: Float = 1.35f,
     val wordLetterSpacingSp: Float = 0f,
     val wordFractionGapPt: Float = -1.5f,
+    val fontFamilyName: String = "CAIRO",
     // Optional per-page margin overrides in PDF points (null = automatic based on header/footer)
     val topMarginPt: Float? = null,
     val bottomMarginPt: Float? = null,
@@ -378,6 +393,7 @@ object ExamCanvasJson {
             pObj.put("wordLineSpacing", page.wordLineSpacing.toDouble())
             pObj.put("wordLetterSpacingSp", page.wordLetterSpacingSp.toDouble())
             pObj.put("wordFractionGapPt", page.wordFractionGapPt.toDouble())
+            pObj.put("fontFamilyName", page.fontFamilyName)
             page.topMarginPt?.let { pObj.put("topMarginPt", it.toDouble()) }
             page.bottomMarginPt?.let { pObj.put("bottomMarginPt", it.toDouble()) }
             page.sideMarginPt?.let { pObj.put("sideMarginPt", it.toDouble()) }
@@ -422,6 +438,7 @@ object ExamCanvasJson {
                         wordLineSpacing = pObj.optDouble("wordLineSpacing", 1.35).toFloat().coerceIn(0.85f, 3.0f),
                         wordLetterSpacingSp = pObj.optDouble("wordLetterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f),
                         wordFractionGapPt = pObj.optDouble("wordFractionGapPt", -1.5).toFloat().coerceIn(-6f, 14f),
+                        fontFamilyName = pObj.optString("fontFamilyName", "CAIRO").ifBlank { "CAIRO" },
                         topMarginPt = if (pObj.has("topMarginPt") && !pObj.isNull("topMarginPt")) {
                             pObj.optDouble("topMarginPt").toFloat().coerceIn(ExamPageMargins.MIN_TOP_PT, ExamPageMargins.MAX_TOP_PT)
                         } else null,
@@ -490,10 +507,22 @@ object ExamCanvasJson {
         put("headerFontSizeSp", hf.headerFontSizeSp.toDouble())
         put("headerTitleFontSizeSp", hf.headerTitleFontSizeSp.toDouble())
         put("footerFontSizeSp", hf.footerFontSizeSp.toDouble())
+        put("fontFamilyName", hf.fontFamilyName)
         put("headerRibbonWidthScale", hf.headerRibbonWidthScale.toDouble())
         put("headerRibbonHeightScale", hf.headerRibbonHeightScale.toDouble())
         put("headerRibbonOffsetXPt", hf.headerRibbonOffsetXPt.toDouble())
         put("headerRibbonOffsetYPt", hf.headerRibbonOffsetYPt.toDouble())
+        put("basmalahOffsetXPt", hf.basmalahOffsetXPt.toDouble())
+        put("basmalahOffsetYPt", hf.basmalahOffsetYPt.toDouble())
+        put("headerRightOffsetXPt", hf.headerRightOffsetXPt.toDouble())
+        put("headerRightOffsetYPt", hf.headerRightOffsetYPt.toDouble())
+        put("headerLeftOffsetXPt", hf.headerLeftOffsetXPt.toDouble())
+        put("headerLeftOffsetYPt", hf.headerLeftOffsetYPt.toDouble())
+        put("footerMemberOffsetXPt", hf.footerMemberOffsetXPt.toDouble())
+        put("footerMemberOffsetYPt", hf.footerMemberOffsetYPt.toDouble())
+        put("footerSubjectOffsetXPt", hf.footerSubjectOffsetXPt.toDouble())
+        put("footerSubjectOffsetYPt", hf.footerSubjectOffsetYPt.toDouble())
+        put("footerDividerOffsetYPt", hf.footerDividerOffsetYPt.toDouble())
         put("basmalah", hf.basmalah)
         put("rightLine1", hf.rightLine1)
         put("rightLine2", hf.rightLine2)
@@ -548,10 +577,22 @@ object ExamCanvasJson {
             headerFontSizeSp = obj.optDouble("headerFontSizeSp", 11.0).toFloat().coerceIn(7f, 20f),
             headerTitleFontSizeSp = obj.optDouble("headerTitleFontSizeSp", 11.2).toFloat().coerceIn(8f, 22f),
             footerFontSizeSp = obj.optDouble("footerFontSizeSp", 11.0).toFloat().coerceIn(7f, 20f),
+            fontFamilyName = obj.optString("fontFamilyName", "CAIRO").ifBlank { "CAIRO" },
             headerRibbonWidthScale = obj.optDouble("headerRibbonWidthScale", 1.0).toFloat().coerceIn(0.55f, 1.85f),
             headerRibbonHeightScale = obj.optDouble("headerRibbonHeightScale", 1.0).toFloat().coerceIn(0.60f, 1.75f),
             headerRibbonOffsetXPt = obj.optDouble("headerRibbonOffsetXPt", 0.0).toFloat().coerceIn(-160f, 160f),
             headerRibbonOffsetYPt = obj.optDouble("headerRibbonOffsetYPt", 0.0).toFloat().coerceIn(-28f, 48f),
+            basmalahOffsetXPt = obj.optDouble("basmalahOffsetXPt", 0.0).toFloat().coerceIn(-220f, 220f),
+            basmalahOffsetYPt = obj.optDouble("basmalahOffsetYPt", 0.0).toFloat().coerceIn(-18f, 80f),
+            headerRightOffsetXPt = obj.optDouble("headerRightOffsetXPt", 0.0).toFloat().coerceIn(-200f, 200f),
+            headerRightOffsetYPt = obj.optDouble("headerRightOffsetYPt", 0.0).toFloat().coerceIn(-30f, 90f),
+            headerLeftOffsetXPt = obj.optDouble("headerLeftOffsetXPt", 0.0).toFloat().coerceIn(-200f, 200f),
+            headerLeftOffsetYPt = obj.optDouble("headerLeftOffsetYPt", 0.0).toFloat().coerceIn(-30f, 90f),
+            footerMemberOffsetXPt = obj.optDouble("footerMemberOffsetXPt", 0.0).toFloat().coerceIn(-200f, 200f),
+            footerMemberOffsetYPt = obj.optDouble("footerMemberOffsetYPt", 0.0).toFloat().coerceIn(-120f, 36f),
+            footerSubjectOffsetXPt = obj.optDouble("footerSubjectOffsetXPt", 0.0).toFloat().coerceIn(-200f, 200f),
+            footerSubjectOffsetYPt = obj.optDouble("footerSubjectOffsetYPt", 0.0).toFloat().coerceIn(-120f, 36f),
+            footerDividerOffsetYPt = obj.optDouble("footerDividerOffsetYPt", 0.0).toFloat().coerceIn(-120f, 36f),
             basmalah = obj.optString("basmalah", "بسم الله الرحمن الرحيم"),
             rightLine1 = obj.optString("rightLine1", "إدارة"),
             rightLine2 = obj.optString("rightLine2", "مدرسة ............"),

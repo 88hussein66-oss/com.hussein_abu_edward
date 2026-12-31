@@ -651,7 +651,8 @@ object VoiceExamCommandParser {
         oldText: String,
         newText: String,
         newCursorPos: Int,
-        englishDigits: Boolean
+        englishDigits: Boolean,
+        keyboardIsEnglish: Boolean? = null
     ): DictationNormalizedResult {
         val addedCount = newText.length - oldText.length
         if (addedCount <= 0 || newText.isEmpty()) {
@@ -683,12 +684,37 @@ object VoiceExamCommandParser {
         val finishedDelimiter = inserted.isNotEmpty() &&
             (inserted.last().isWhitespace() || inserted.last() in listOf('،', '؛', '؟', '.', ':', '!'))
 
+        // Direct single/multi-char digit typing strictly follows active keyboard language:
+        // - Arabic keyboard (keyboardIsEnglish == false) -> convert typed 0-9 to ٠-٩ immediately
+        // - English keyboard (keyboardIsEnglish == true) -> keep typed 0-9 as English digits
+        val hasAsciiDigitInserted = inserted.any { it in '0'..'9' }
+        val hasArabicDigitInserted = inserted.any { it in '٠'..'٩' }
+        if (keyboardIsEnglish != null && !isMultiCharCommit && (hasAsciiDigitInserted || hasArabicDigitInserted)) {
+            val convertedInserted = if (keyboardIsEnglish) {
+                ArabicAndMathSymbols.toEnglishNumerals(inserted)
+            } else {
+                ArabicAndMathSymbols.toArabicNumerals(inserted)
+            }
+            if (convertedInserted != inserted) {
+                val finalText = newText.substring(0, prefix) + convertedInserted + newText.substring(newEnd)
+                val adjustedCursor = newCursorPos.coerceIn(0, finalText.length)
+                return DictationNormalizedResult(
+                    text = finalText,
+                    cursorPos = adjustedCursor,
+                    changed = true,
+                    phraseStart = prefix,
+                    phraseEnd = prefix + convertedInserted.length,
+                    shouldOfferGeminiPolish = false
+                )
+            }
+        }
+
         val lineStart = newText.lastIndexOf('\n', startIndex = (prefix - 1).coerceAtLeast(0))
             .let { if (it < 0) 0 else it + 1 }
         val lineSlice = newText.substring(lineStart, newEnd)
-        val autoEnglishDigits = isEnglishWritingContext(
+        val autoEnglishDigits = keyboardIsEnglish ?: isEnglishWritingContext(
             inserted,
-            fallbackEnglish = isEnglishWritingContext(lineSlice, fallbackEnglish = false)
+            fallbackEnglish = isEnglishWritingContext(lineSlice, fallbackEnglish = englishDigits)
         )
         val contextStart = computeContextWindowStart(newText, lineStart, prefix, maxWordsBack = 5)
         val windowRaw = newText.substring(contextStart, newEnd)
@@ -697,7 +723,8 @@ object VoiceExamCommandParser {
             window = windowRaw,
             isMultiCharCommit = isMultiCharCommit,
             finishedDelimiter = finishedDelimiter,
-            englishDigits = autoEnglishDigits
+            englishDigits = autoEnglishDigits,
+            forceInsertedDigitsMatchLanguage = keyboardIsEnglish != null && isMultiCharCommit
         )
 
         if (convertedWindow == windowRaw) {
@@ -765,7 +792,8 @@ object VoiceExamCommandParser {
         window: String,
         isMultiCharCommit: Boolean,
         finishedDelimiter: Boolean,
-        englishDigits: Boolean
+        englishDigits: Boolean,
+        forceInsertedDigitsMatchLanguage: Boolean = false
     ): String {
         if (window.isEmpty()) return window
         val trailingWs = window.takeLastWhile { it.isWhitespace() }
@@ -817,8 +845,12 @@ object VoiceExamCommandParser {
             englishDigits = englishDigits
         )
 
-        // Ensure user-typed digits also match englishDigits when multi-char dictation occurred
-        val finalBody = if (isMultiCharCommit) formatDigitsPreservingLatex(body, englishDigits) else body
+        // Ensure user-typed digits match active keyboard / dictation language
+        val finalBody = if (isMultiCharCommit || forceInsertedDigitsMatchLanguage) {
+            formatDigitsPreservingLatex(body, englishDigits)
+        } else {
+            body
+        }
         return "$leadingWs$finalBody$trailingWs"
     }
 

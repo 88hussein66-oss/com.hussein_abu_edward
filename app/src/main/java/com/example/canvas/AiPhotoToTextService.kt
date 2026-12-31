@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.util.Log
 import com.example.util.AppCheckDiagnostics
+import com.example.util.ArabicAndMathSymbols
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -251,7 +252,10 @@ object AiPhotoToTextService {
                - Clean, print-ready formatted exam instructions (ملاحظة / Note) and all questions numbered clearly (س1: / Q1:) with sub-questions (أ، ب / A, B), items (1. 2. 3.), marks, blanks as (........), and tables rendered cleanly row-by-row separated by |.
                - Preserve original language and every word/number accurately.
                - Do NOT include markdown stars (**), code fences (```), or explanations.
-            4. If a field is NOT present in the source image/text, return "" (empty string) for that field. Do not invent school or teacher names.
+            4. Digits & Numerals rule (CRITICAL):
+               - If isEnglish == false (Arabic exam paper): write ALL digits EVERYWHERE (question numbers س١ س٢, sub-item numbers ١ ٢ ٣, marks, academic years ٢٠٢٥-٢٠٢٦, times, dates, quantities, fractions, roots, headers, footers) using Arabic-Indic digits: ٠ ١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ (NEVER Western 0-9).
+               - If isEnglish == true (English exam paper): write ALL digits using standard Western/English digits: 0 1 2 3 4 5 6 7 8 9.
+            5. If a field is NOT present in the source image/text, return "" (empty string) for that field. Do not invent school or teacher names.
             """.trimIndent()
         )
     }
@@ -452,22 +456,28 @@ object AiPhotoToTextService {
 
     internal fun parseStructuredExamJson(rawJson: String): StructuredExamPaper {
         val obj = JSONObject(rawJson)
+        val isEnglish = obj.optBoolean("isEnglish", false)
+        fun norm(field: String): String {
+            val raw = obj.optString(field, "").trim()
+            if (raw.isEmpty()) return raw
+            return if (isEnglish) raw else ArabicAndMathSymbols.toArabicNumerals(raw)
+        }
         return StructuredExamPaper(
-            isEnglish = obj.optBoolean("isEnglish", false),
-            basmalah = obj.optString("basmalah", "").trim(),
-            rightLine1 = obj.optString("rightLine1", "").trim(),
-            rightLine2 = obj.optString("rightLine2", "").trim(),
-            rightLine3 = obj.optString("rightLine3", "").trim(),
-            centerTitle = obj.optString("centerTitle", "").trim(),
-            centerYear = obj.optString("centerYear", "").trim(),
-            leftLine1 = obj.optString("leftLine1", "").trim(),
-            leftLine2 = obj.optString("leftLine2", "").trim(),
-            leftLine3 = obj.optString("leftLine3", "").trim(),
-            memberTeacherTitle = obj.optString("memberTeacherTitle", "").trim(),
-            memberTeacherName = obj.optString("memberTeacherName", "").trim(),
-            subjectTeacherTitle = obj.optString("subjectTeacherTitle", "").trim(),
-            subjectTeacherName = obj.optString("subjectTeacherName", "").trim(),
-            bodyText = obj.optString("bodyText", "").trim()
+            isEnglish = isEnglish,
+            basmalah = norm("basmalah"),
+            rightLine1 = norm("rightLine1"),
+            rightLine2 = norm("rightLine2"),
+            rightLine3 = norm("rightLine3"),
+            centerTitle = norm("centerTitle"),
+            centerYear = norm("centerYear"),
+            leftLine1 = norm("leftLine1"),
+            leftLine2 = norm("leftLine2"),
+            leftLine3 = norm("leftLine3"),
+            memberTeacherTitle = norm("memberTeacherTitle"),
+            memberTeacherName = norm("memberTeacherName"),
+            subjectTeacherTitle = norm("subjectTeacherTitle"),
+            subjectTeacherName = norm("subjectTeacherName"),
+            bodyText = norm("bodyText")
         )
     }
 

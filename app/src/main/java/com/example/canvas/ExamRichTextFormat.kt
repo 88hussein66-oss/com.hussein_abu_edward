@@ -3,7 +3,9 @@ package com.example.canvas
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.AbsoluteSizeSpan
+import android.text.style.MetricAffectingSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.text.style.SubscriptSpan
@@ -290,12 +292,22 @@ object ExamRichTextFormat {
         return builder.toAnnotatedString()
     }
 
+    private class ExactTypefaceSpan(private val tf: Typeface) : MetricAffectingSpan() {
+        override fun updateDrawState(tp: TextPaint) {
+            tp.typeface = tf
+        }
+        override fun updateMeasureState(tp: TextPaint) {
+            tp.typeface = tf
+        }
+    }
+
     fun buildSpannableForPdf(
         text: String,
         spans: List<WordSpanStyle>,
         baseFontSizePt: Float,
         baseBold: Boolean,
-        baseUnderline: Boolean
+        baseUnderline: Boolean,
+        boldTypeface: Typeface? = null
     ): SpannableStringBuilder {
         val ssb = SpannableStringBuilder(text)
         if (text.isEmpty()) return ssb
@@ -307,7 +319,11 @@ object ExamRichTextFormat {
             val e = span.end.coerceIn(0, text.length)
             if (e <= s) continue
             if (span.bold && !baseBold) {
-                ssb.setSpan(StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (boldTypeface != null) {
+                    ssb.setSpan(ExactTypefaceSpan(boldTypeface), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else {
+                    ssb.setSpan(StyleSpan(Typeface.BOLD), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
             }
             if (span.underline && !baseUnderline) {
                 ssb.setSpan(UnderlineSpan(), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

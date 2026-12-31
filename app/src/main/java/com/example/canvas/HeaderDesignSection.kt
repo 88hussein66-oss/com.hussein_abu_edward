@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ExamFontOption
 
 /**
  * Interactive top-header designer section with a live preview,
@@ -589,6 +590,61 @@ fun HeaderDesignSection(
                 testTag = "toggle_write_in_footer",
                 onToggle = { onChange(hf.copy(allowWriteInFooterMargin = it)) }
             )
+            Text(
+                text = "نوع خط الهوامش والترويسة والتذييل:",
+                fontFamily = CairoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ExamFontOption.entries.forEach { fontOpt ->
+                    val selected = hf.fontFamilyName.equals(fontOpt.name, ignoreCase = true)
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onChange(hf.copy(fontFamilyName = fontOpt.name)) },
+                        label = {
+                            Text(
+                                text = fontOpt.labelAr,
+                                fontFamily = fontOpt.composeFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    )
+                }
+            }
+            TextButton(
+                onClick = {
+                    onChange(
+                        hf.copy(
+                            headerRibbonWidthScale = 1.0f,
+                            headerRibbonHeightScale = 1.0f,
+                            headerRibbonOffsetXPt = 0f,
+                            headerRibbonOffsetYPt = 0f,
+                            basmalahOffsetXPt = 0f,
+                            basmalahOffsetYPt = 0f,
+                            headerRightOffsetXPt = 0f,
+                            headerRightOffsetYPt = 0f,
+                            headerLeftOffsetXPt = 0f,
+                            headerLeftOffsetYPt = 0f,
+                            footerMemberOffsetXPt = 0f,
+                            footerMemberOffsetYPt = 0f,
+                            footerSubjectOffsetXPt = 0f,
+                            footerSubjectOffsetYPt = 0f,
+                            footerDividerOffsetYPt = 0f
+                        )
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("reset_all_margin_positions")
+            ) {
+                Text("إعادة ضبط مواقع جميع نصوص الهوامش والخط السفلي", fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

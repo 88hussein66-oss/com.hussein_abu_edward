@@ -1,5 +1,8 @@
 package com.example.canvas
 
+import android.content.Context
+import android.os.Build
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +36,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -56,10 +60,31 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.WordRichTextEditor
-import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ExamFontOption
 import com.example.util.MathExpressionEngine
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private fun detectActiveKeyboardIsEnglish(context: Context): Boolean? {
+    return try {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return null
+        val subtype = imm.currentInputMethodSubtype ?: return null
+        val tag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            subtype.languageTag.orEmpty().lowercase()
+        } else {
+            ""
+        }
+        val legacyLocale = @Suppress("DEPRECATION") subtype.locale.orEmpty().lowercase()
+        val lang = tag.ifBlank { legacyLocale }
+        when {
+            lang.startsWith("ar") -> false
+            lang.startsWith("en") -> true
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * Direct Word-like editable paper body inside an A4 sheet.
@@ -84,6 +109,7 @@ fun WordPageDirectBody(
     onFocusChange: (Boolean) -> Unit,
     onSelectionChange: (TextRange) -> Unit,
     onBodyTextChange: (newText: String, newSelection: TextRange) -> Unit,
+    onBodyTextChangeWithLang: ((newText: String, newSelection: TextRange, keyboardIsEnglish: Boolean?) -> Unit)? = null,
     onAdjustFractionGap: (deltaPt: Float) -> Unit = {},
     onConvertFractionToFloating: (updatedWordBody: String, numerator: String, denominator: String) -> Unit = { _, _, _ -> },
     onPageOverflow: (keepText: String, overflowText: String, cursorInOverflow: Int) -> Unit,
@@ -95,11 +121,15 @@ fun WordPageDirectBody(
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
+    val context = LocalContext.current
     val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val textMeasurer = rememberTextMeasurer()
     val paperWidthDp = with(density) { paperWidthPx.toDp() }
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
+    val pageFontFamily = remember(page.fontFamilyName) {
+        ExamFontOption.fromKey(page.fontFamilyName).composeFamily
+    }
 
     val margins = ExamPageMargins.resolve(
         page = page,
@@ -139,7 +169,7 @@ fun WordPageDirectBody(
     val layoutDir = if (hasArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     val baseTextStyle = TextStyle(
-        fontFamily = CairoFontFamily,
+        fontFamily = pageFontFamily,
         fontSize = scaledFontSp.sp,
         lineHeight = scaledLineHeightSp.sp,
         letterSpacing = scaledLetterSpacing,
@@ -325,7 +355,12 @@ fun WordPageDirectBody(
                                     onSelectionChange(sel)
                                 },
                                 onTextChange = { updated ->
-                                    onBodyTextChange(updated, TextRange(updated.length))
+                                    val kbIsEn = detectActiveKeyboardIsEnglish(context)
+                                    if (onBodyTextChangeWithLang != null) {
+                                        onBodyTextChangeWithLang(updated, TextRange(updated.length), kbIsEn)
+                                    } else {
+                                        onBodyTextChange(updated, TextRange(updated.length))
+                                    }
                                 },
                                 onAdjustFractionGap = onAdjustFractionGap,
                                 onConvertFractionToFloating = onConvertFractionToFloating,
@@ -370,6 +405,7 @@ fun WordPageDirectBody(
                         page.wordUnderline,
                         page.wordLineSpacing,
                         page.wordLetterSpacingSp,
+                        page.fontFamilyName,
                         bodyWidthPx,
                         thresholdPx,
                         scale
@@ -409,6 +445,7 @@ fun WordPageDirectBody(
                         page.wordUnderline,
                         page.wordLineSpacing,
                         page.wordLetterSpacingSp,
+                        page.fontFamilyName,
                         bodyWidthPx,
                         thresholdPx,
                         footerThresholdPx,
@@ -584,7 +621,12 @@ fun WordPageDirectBody(
                             tfv = next
                             onSelectionChange(next.selection)
                             if (changed) {
-                                onBodyTextChange(next.text, next.selection)
+                                val kbIsEn = detectActiveKeyboardIsEnglish(context)
+                                if (onBodyTextChangeWithLang != null) {
+                                    onBodyTextChangeWithLang(next.text, next.selection, kbIsEn)
+                                } else {
+                                    onBodyTextChange(next.text, next.selection)
+                                }
                             }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
@@ -633,7 +675,7 @@ fun WordPageDirectBody(
                                     } else {
                                         "تكملة الصفحة ${if (isLastPage) "الأخيرة" else ""} — اكتب مباشرة هنا..."
                                     },
-                                    fontFamily = CairoFontFamily,
+                                    fontFamily = pageFontFamily,
                                     fontSize = (12.5f * scale).coerceAtLeast(8f).sp,
                                     lineHeight = (18f * scale).coerceAtLeast(11f).sp,
                                     color = Color(0xFF94A3B8),

@@ -133,7 +133,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ExamFontOption
 import com.example.util.UpdateCheckResult
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -153,6 +158,7 @@ private sealed class ActiveCanvasDialog {
     data class ImageOptions(val itemId: String) : ActiveCanvasDialog()
     data class CropImage(val sourcePath: String, val replaceItemId: String?) : ActiveCanvasDialog()
     data object FontSizePicker : ActiveCanvasDialog()
+    data object FontPicker : ActiveCanvasDialog()
     data object TextSpacing : ActiveCanvasDialog()
     data object PageBorders : ActiveCanvasDialog()
     data class PageMargins(val pageIndex: Int) : ActiveCanvasDialog()
@@ -365,7 +371,7 @@ fun ExamCanvasScreen(
                 totalPages = state.document.pages.size,
                 page = targetPage,
                 headerFooter = state.document.headerFooter,
-                onApply = { topPt, bottomPt, sidePt, applyAll, showHeader, showFooter ->
+                onApply = { topPt, bottomPt, sidePt, applyAll, showHeader, showFooter, showFooterDivider ->
                     viewModel.updatePageMargins(
                         pageIndex = targetIdx,
                         topMarginPt = topPt,
@@ -373,7 +379,8 @@ fun ExamCanvasScreen(
                         sideMarginPt = sidePt,
                         applyToAllPages = applyAll,
                         showHeader = showHeader,
-                        showFooter = showFooter
+                        showFooter = showFooter,
+                        showFooterDivider = showFooterDivider
                     )
                 },
                 onDismiss = { activeDialog = null }
@@ -396,6 +403,21 @@ fun ExamCanvasScreen(
             FontSizePickerDialog(
                 initialSizeSp = state.activeFontSizeDisplaySp,
                 onSelectSize = { sz -> viewModel.setWordFontSize(sz) },
+                onDismiss = { activeDialog = null }
+            )
+        }
+
+        ActiveCanvasDialog.FontPicker -> {
+            FontPickerDialog(
+                currentFontKey = state.currentPage.fontFamilyName,
+                totalPages = state.document.pages.size,
+                onSelectFont = { font, applyAll, applyHf ->
+                    viewModel.setFontFamily(
+                        fontOption = font,
+                        applyToAllPages = applyAll,
+                        applyToHeaderFooter = applyHf
+                    )
+                },
                 onDismiss = { activeDialog = null }
             )
         }
@@ -805,289 +827,190 @@ fun ExamCanvasScreen(
                 }
             }
 
-            // Word + Drawing Horizontal Toolbar
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
+            // Microsoft Word-style grouped Ribbon bar (الرئيسية • إدراج • تخطيط • ملف)
+            WordRibbonBar(
+                state = state,
+                onOpenFontPicker = { activeDialog = ActiveCanvasDialog.FontPicker },
+                onOpenFontSizePicker = { activeDialog = ActiveCanvasDialog.FontSizePicker },
+                onToggleBold = { viewModel.toggleSelectedBold() },
+                onToggleUnderline = { viewModel.toggleUnderline() },
+                onAdjustSize = { delta -> viewModel.adjustSelectedSize(delta) },
+                onToggleSuperscript = { viewModel.toggleWordSuperscript() },
+                onToggleSubscript = { viewModel.toggleWordSubscript() },
+                onOpenSpacing = { activeDialog = ActiveCanvasDialog.TextSpacing },
+                onOpenAiPhotoToText = { activeDialog = ActiveCanvasDialog.AiPhotoToText },
+                onPickImage = {
+                    addImageLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onOpenWebMedia = { activeDialog = ActiveCanvasDialog.WebMediaPicker },
+                onPickCropQuestion = {
+                    addCropQuestionLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onOpenTable = { activeDialog = ActiveCanvasDialog.EditTable(item = null) },
+                onToggleDrawTable = { viewModel.setTableDrawMode(!state.tableDrawMode) },
+                onAddDivider = { viewModel.addDivider() },
+                onAddText = openAddText,
+                onOpenFraction = {
+                    activeDialog = ActiveCanvasDialog.EditFraction(
+                        itemId = null,
+                        num = if (state.englishDigits) "3" else "٣",
+                        den = if (state.englishDigits) "4" else "٤"
+                    )
+                },
+                onOpenRoot = {
+                    if (state.wordPageFocused) {
+                        val sample = if (state.englishDigits) "144" else "١٤٤"
+                        viewModel.insertMathTokenIntoWordBody("\\arsqrt{$sample}")
+                    } else {
+                        activeDialog = ActiveCanvasDialog.EditRoot(
+                            itemId = null,
+                            radicand = if (state.englishDigits) "144" else "١٤٤",
+                            index = "",
+                            arabicRtl = !state.englishDigits
+                        )
+                    }
+                },
+                onOpenAngle = { activeDialog = ActiveCanvasDialog.EditAngle(item = null) },
+                onOpenShape = { activeDialog = ActiveCanvasDialog.EditShape(item = null) },
+                onToggleMarginDragMode = { viewModel.toggleMarginDragMode() },
+                onOpenMarginsDialog = { activeDialog = ActiveCanvasDialog.PageMargins(state.currentPageIndex) },
+                onOpenHeaderFooter = { activeDialog = ActiveCanvasDialog.EditHeaderFooter },
+                onToggleFooterDivider = { viewModel.toggleFooterDivider() },
+                onResetMarginPositions = { viewModel.resetAllHeaderFooterPositions() },
+                onOpenBorders = { activeDialog = ActiveCanvasDialog.PageBorders },
+                onOpenWatermark = { activeDialog = ActiveCanvasDialog.Watermark },
+                onImportWord = {
+                    wordPickerLauncher.launch(
+                        arrayOf(
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "application/msword",
+                            "text/plain"
+                        )
+                    )
+                },
+                onAddPage = { viewModel.addPage() },
+                onOpenSavedExams = { activeDialog = ActiveCanvasDialog.SavedExams },
+                onPrintPdf = {
+                    try {
+                        ExamCanvasPdfExporter.printDocument(
+                            context = context,
+                            documentModel = state.document,
+                            drawBorder = state.showBorderOnPdf
+                        )
+                    } catch (_: Exception) {
+                        viewModel.showMessage("تعذّر فتح الطباعة")
+                    }
+                },
+                onSharePdf = {
+                    try {
+                        ExamCanvasPdfExporter.sharePdf(
+                            context = context,
+                            documentModel = state.document,
+                            drawBorder = state.showBorderOnPdf
+                        )
+                    } catch (_: Exception) {
+                        viewModel.showMessage("تعذّرت مشاركة ملف PDF")
+                    }
+                },
+                onTogglePdfBorder = { viewModel.togglePdfBorder() },
+                onToggleEnglishDigits = { viewModel.toggleEnglishDigits() }
+            )
+
+            // Margin & Header/Footer Drag Mode Banner
+            if (state.marginDragMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("margin_drag_mode_banner")
                 ) {
-                    CanvasToolButton(
-                        Icons.Default.Description,
-                        "استيراد Word",
-                        "tool_import_word",
-                        {
-                            wordPickerLauncher.launch(
-                                arrayOf(
-                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                    "application/msword",
-                                    "text/plain"
-                                )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenWith,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "اسحب الهوامش والنصوص:",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        TextButton(
+                            onClick = { viewModel.toggleFooterDivider() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("toggle_footer_divider_banner")
+                        ) {
+                            Icon(
+                                imageVector = if (state.document.headerFooter.showFooterDivider) {
+                                    Icons.Default.VisibilityOff
+                                } else {
+                                    Icons.Default.Visibility
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (state.document.headerFooter.showFooterDivider) {
+                                    "حذف خط السفلي"
+                                } else {
+                                    "إظهار خط السفلي"
+                                },
+                                fontFamily = CairoFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FormatSize,
-                        "الحجم ${state.activeFontSizeDisplaySp.roundToInt()}",
-                        "tool_font_size_picker",
-                        { activeDialog = ActiveCanvasDialog.FontSizePicker }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FormatBold,
-                        "غامق",
-                        "tool_bold",
-                        { viewModel.toggleSelectedBold() },
-                        active = state.isCurrentBoldActive
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FormatUnderlined,
-                        "تسطير",
-                        "tool_underline",
-                        { viewModel.toggleUnderline() },
-                        active = state.isCurrentUnderlineActive
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Superscript,
-                        "أس x²",
-                        "tool_superscript",
-                        { viewModel.toggleWordSuperscript() },
-                        active = state.selectedItem == null && state.wordTypingSuperscript
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Subscript,
-                        "دليل x₂",
-                        "tool_subscript",
-                        { viewModel.toggleWordSubscript() },
-                        active = state.selectedItem == null && state.wordTypingSubscript
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FormatLineSpacing,
-                        "تباعد الأسطر",
-                        "tool_spacing",
-                        { activeDialog = ActiveCanvasDialog.TextSpacing }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Functions,
-                        "كسر",
-                        "tool_fraction",
-                        {
-                            activeDialog = ActiveCanvasDialog.EditFraction(
-                                itemId = null,
-                                num = if (state.englishDigits) "3" else "٣",
-                                den = if (state.englishDigits) "4" else "٤"
+                        TextButton(
+                            onClick = { viewModel.resetAllHeaderFooterPositions() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("reset_margin_positions_banner")
+                        ) {
+                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "إعادة ضبط",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Functions,
-                        "جذر",
-                        "tool_root",
-                        {
-                            if (state.wordPageFocused) {
-                                val sample = if (state.englishDigits) "144" else "١٤٤"
-                                viewModel.insertMathTokenIntoWordBody("\\arsqrt{$sample}")
-                            } else {
-                                activeDialog = ActiveCanvasDialog.EditRoot(
-                                    itemId = null,
-                                    radicand = if (state.englishDigits) "144" else "١٤٤",
-                                    index = "",
-                                    arabicRtl = !state.englishDigits
-                                )
-                            }
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.ChangeHistory,
-                        "زاوية",
-                        "tool_angle",
-                        { activeDialog = ActiveCanvasDialog.EditAngle(item = null) }
-                    )
-                    CanvasToolButton(
-                        Icons.Outlined.Hexagon,
-                        "رسم هندسي",
-                        "tool_shape",
-                        { activeDialog = ActiveCanvasDialog.EditShape(item = null) }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Crop,
-                        "قص سؤال",
-                        "tool_crop_question",
-                        {
-                            addCropQuestionLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        TextButton(
+                            onClick = { viewModel.setMarginDragMode(false) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("finish_margin_drag_button")
+                        ) {
+                            Text(
+                                text = "إنهاء",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Image,
-                        "صورة",
-                        "tool_image",
-                        {
-                            addImageLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.TravelExplore,
-                        "من النت",
-                        "tool_web_media",
-                        { activeDialog = ActiveCanvasDialog.WebMediaPicker }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.AutoAwesome,
-                        "ترتيب ذكي",
-                        "tool_ai_photo_ocr",
-                        { activeDialog = ActiveCanvasDialog.AiPhotoToText }
-                    )
-                    CanvasToolButton(Icons.Default.TextFields, "نص حر", "tool_text", openAddText)
-                    CanvasToolButton(
-                        Icons.Default.HorizontalRule,
-                        "خط فاصل",
-                        "tool_divider",
-                        { viewModel.addDivider() }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.TableChart,
-                        "جدول",
-                        "tool_table",
-                        { activeDialog = ActiveCanvasDialog.EditTable(item = null) }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Draw,
-                        "رسم جدول",
-                        "tool_draw_table",
-                        { viewModel.setTableDrawMode(!state.tableDrawMode) }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.BorderOuter,
-                        "الإطارات",
-                        "tool_borders",
-                        { activeDialog = ActiveCanvasDialog.PageBorders }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.BrandingWatermark,
-                        "علامة مائية",
-                        "tool_watermark",
-                        { activeDialog = ActiveCanvasDialog.Watermark }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Tune,
-                        "الهوامش",
-                        "tool_page_margins",
-                        { activeDialog = ActiveCanvasDialog.PageMargins(state.currentPageIndex) }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.Title,
-                        "الهامشة",
-                        "tool_header_footer",
-                        { activeDialog = ActiveCanvasDialog.EditHeaderFooter }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.TextIncrease,
-                        "تكبير",
-                        "tool_size_up",
-                        { viewModel.adjustSelectedSize(2f) }
-                    )
-                    CanvasToolButton(
-                        Icons.Default.TextDecrease,
-                        "تصغير",
-                        "tool_size_down",
-                        { viewModel.adjustSelectedSize(-2f) }
-                    )
-                    if (state.selectedItem?.type == ExamItemType.IMAGE) {
-                        CanvasToolButton(
-                            Icons.Default.Tune,
-                            "تنسيق الصورة",
-                            "tool_image_options",
-                            {
-                                state.selectedItem?.let {
-                                    activeDialog = ActiveCanvasDialog.ImageOptions(it.id)
-                                }
-                            }
-                        )
                     }
-                    if (state.selectedItem?.type == ExamItemType.ANGLE) {
-                        CanvasToolButton(
-                            Icons.Default.Tune,
-                            "تنسيق الزاوية",
-                            "tool_angle_options",
-                            {
-                                state.selectedItem?.let {
-                                    activeDialog = ActiveCanvasDialog.EditAngle(it)
-                                }
-                            }
-                        )
-                    }
-                    if (state.selectedItem?.type == ExamItemType.SHAPE) {
-                        CanvasToolButton(
-                            Icons.Default.Tune,
-                            "تنسيق الرسم",
-                            "tool_shape_options",
-                            {
-                                state.selectedItem?.let {
-                                    activeDialog = ActiveCanvasDialog.EditShape(it)
-                                }
-                            }
-                        )
-                    }
-                    if (state.selectedItem?.type == ExamItemType.TEXT) {
-                        CanvasToolButton(
-                            Icons.Default.Tune,
-                            "تعديل النص",
-                            "tool_text_options",
-                            {
-                                state.selectedItem?.let {
-                                    activeDialog = ActiveCanvasDialog.EditText(it, isNew = false)
-                                }
-                            }
-                        )
-                    }
-                    if (state.selectedItem?.type == ExamItemType.TABLE) {
-                        CanvasToolButton(
-                            Icons.Default.Tune,
-                            "تعديل الجدول",
-                            "tool_table_options",
-                            {
-                                state.selectedItem?.let {
-                                    activeDialog = ActiveCanvasDialog.EditTable(it)
-                                }
-                            }
-                        )
-                    }
-                    CanvasToolButton(
-                        Icons.Default.FlipToBack,
-                        "خلف النص",
-                        "tool_send_back",
-                        { viewModel.sendSelectedToBack() },
-                        enabled = state.selectedItem != null
-                    )
-                    CanvasToolButton(
-                        Icons.Default.FlipToFront,
-                        "أمام النص",
-                        "tool_bring_front",
-                        { viewModel.bringSelectedToFront() },
-                        enabled = state.selectedItem != null
-                    )
-                    CanvasToolButton(
-                        Icons.Default.DeleteOutline,
-                        "حذف",
-                        "tool_delete",
-                        { viewModel.deleteSelectedItem() },
-                        enabled = state.selectedItem != null
-                    )
                 }
             }
 
-            // Quick 4-direction Move + Rotate bar when an item (shape, text, angle, image, fraction) is selected
+            // Contextual Move + Rotate + Options bar when a floating item is selected
             if (state.selectedItem != null) {
+                val selItem = state.selectedItem!!
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
@@ -1100,13 +1023,27 @@ fun ExamCanvasScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "تحريك وتدوير:",
-                            fontFamily = CairoFontFamily,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        val editLabel = when (selItem.type) {
+                            ExamItemType.IMAGE -> "تنسيق الصورة"
+                            ExamItemType.ANGLE -> "تنسيق الزاوية"
+                            ExamItemType.SHAPE -> "تنسيق الرسم"
+                            ExamItemType.TEXT -> "تعديل النص"
+                            ExamItemType.TABLE -> "تعديل الجدول"
+                            ExamItemType.FRACTION -> "تعديل الكسر"
+                            ExamItemType.ROOT -> "تعديل الجذر"
+                            ExamItemType.DIVIDER -> null
+                        }
+                        if (editLabel != null) {
+                            OutlinedButton(
+                                onClick = { openEditorForItem(selItem) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("tool_edit_selected")
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(editLabel, fontFamily = CairoFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         IconButton(
                             onClick = { viewModel.nudgeSelectedItem(0f, -0.018f) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("nudge_up")
@@ -1131,6 +1068,18 @@ fun ExamCanvasScreen(
                             onClick = { viewModel.rotateSelectedItem(15f) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("rotate_cw")
                         ) { Icon(Icons.Default.RotateRight, contentDescription = "تدوير مع العقارب") }
+                        IconButton(
+                            onClick = { viewModel.sendSelectedToBack() },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("tool_send_back")
+                        ) { Icon(Icons.Default.FlipToBack, contentDescription = "خلف النص") }
+                        IconButton(
+                            onClick = { viewModel.bringSelectedToFront() },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("tool_bring_front")
+                        ) { Icon(Icons.Default.FlipToFront, contentDescription = "أمام النص") }
+                        IconButton(
+                            onClick = { viewModel.deleteSelectedItem() },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("tool_delete")
+                        ) { Icon(Icons.Default.DeleteOutline, contentDescription = "حذف") }
                     }
                 }
             }
@@ -1372,6 +1321,10 @@ fun ExamCanvasScreen(
                                         }
                                         .testTag("a4_page_$pageIndex")
                                 ) {
+                                    val pageFontFamily = remember(page.fontFamilyName) {
+                                        ExamFontOption.fromKey(page.fontFamilyName).composeFamily
+                                    }
+
                                     // Watermark + Official border + first-page header + last-page footer
                                     ExamCanvasOfficialFrameOverlay(
                                         headerFooter = state.document.headerFooter,
@@ -1380,11 +1333,15 @@ fun ExamCanvasScreen(
                                         isFirstPage = isFirstPage,
                                         isLastPage = isLastPage,
                                         watermark = state.document.watermark,
+                                        marginDragMode = state.marginDragMode,
                                         onEditHeaderFooter = {
                                             activeDialog = ActiveCanvasDialog.EditHeaderFooter
                                         },
                                         onRibbonTransformChange = { wScale, hScale, offX, offY ->
                                             viewModel.updateHeaderRibbonTransform(wScale, hScale, offX, offY)
+                                        },
+                                        onHeaderFooterChange = { updatedHf ->
+                                            viewModel.updateHeaderFooter(updatedHf)
                                         }
                                     )
 
@@ -1399,6 +1356,7 @@ fun ExamCanvasScreen(
                                             paperWidthPx = localPaperSize.width,
                                             paperHeightPx = localPaperSize.height,
                                             isSelected = isActivePage && item.id == state.selectedItemId,
+                                            pageFontFamily = pageFontFamily,
                                             onSelect = { viewModel.selectItemOnPage(pageIndex, item.id) },
                                             onDoubleTap = {
                                                 viewModel.selectItemOnPage(pageIndex, item.id)
@@ -1434,6 +1392,9 @@ fun ExamCanvasScreen(
                                         },
                                         onSelectionChange = { sel -> viewModel.updateWordSelectionOnPage(pageIndex, sel) },
                                         onBodyTextChange = { text, sel -> viewModel.onWordBodyEditedOnPage(pageIndex, text, sel) },
+                                        onBodyTextChangeWithLang = { text, sel, kbIsEn ->
+                                            viewModel.onWordBodyEditedOnPage(pageIndex, text, sel, kbIsEn)
+                                        },
                                         onAdjustFractionGap = { delta -> viewModel.adjustWordFractionGap(delta) },
                                         onConvertFractionToFloating = { updatedBody, num, den ->
                                             viewModel.convertInlineFractionToFloating(updatedBody, num, den)
@@ -1461,6 +1422,7 @@ fun ExamCanvasScreen(
                                             paperWidthPx = localPaperSize.width,
                                             paperHeightPx = localPaperSize.height,
                                             isSelected = isActivePage && item.id == state.selectedItemId,
+                                            pageFontFamily = pageFontFamily,
                                             onSelect = { viewModel.selectItemOnPage(pageIndex, item.id) },
                                             onDoubleTap = {
                                                 viewModel.selectItemOnPage(pageIndex, item.id)
@@ -1471,6 +1433,31 @@ fun ExamCanvasScreen(
                                             onResizeShapeDelta = { delta -> viewModel.resizeSelectedShapeDelta(delta) },
                                             onResizeTableCol = { colIdx, delta -> viewModel.resizeTableColumnDivider(pageIndex, item.id, colIdx, delta) },
                                             onResizeTableRow = { rowIdx, deltaPt -> viewModel.resizeTableRowHeight(pageIndex, item.id, rowIdx, deltaPt) }
+                                        )
+                                    }
+
+                                    // Draggable top/bottom/side page margin guide lines when marginDragMode is active
+                                    if (state.marginDragMode && localPaperSize.width > 0 && localPaperSize.height > 0) {
+                                        DraggablePageMarginsOverlay(
+                                            pageIndex = pageIndex,
+                                            page = page,
+                                            headerFooter = state.document.headerFooter,
+                                            paperWidthPx = localPaperSize.width,
+                                            paperHeightPx = localPaperSize.height,
+                                            isFirstPage = isFirstPage,
+                                            isLastPage = isLastPage,
+                                            onMarginsChanged = { topPt, bottomPt, sidePt ->
+                                                viewModel.updatePageMargins(
+                                                    pageIndex = pageIndex,
+                                                    topMarginPt = topPt,
+                                                    bottomMarginPt = bottomPt,
+                                                    sideMarginPt = sidePt,
+                                                    applyToAllPages = false,
+                                                    showHeader = state.document.headerFooter.showHeader,
+                                                    showFooter = state.document.headerFooter.showFooter,
+                                                    showFooterDivider = state.document.headerFooter.showFooterDivider
+                                                )
+                                            }
                                         )
                                     }
 

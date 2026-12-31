@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 import androidx.compose.ui.text.TextRange
+import com.example.ui.theme.ExamFontOption
 import com.example.util.DocxImporter
 
 data class ExamCanvasUiState(
@@ -41,6 +42,7 @@ data class ExamCanvasUiState(
     val tableDrawMode: Boolean = false,
     val tableDrawRows: Int = 3,
     val tableDrawCols: Int = 3,
+    val marginDragMode: Boolean = false,
     val savedDocuments: List<ExamDocument> = emptyList(),
     val statusMessage: String? = null
 ) {
@@ -230,7 +232,12 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         updateWordSelectionOnPage(_uiState.value.currentPageIndex, selection)
     }
 
-    fun onWordBodyEditedOnPage(pageIndex: Int, newText: String, newSelection: TextRange) {
+    fun onWordBodyEditedOnPage(
+        pageIndex: Int,
+        newText: String,
+        newSelection: TextRange,
+        keyboardIsEnglish: Boolean? = null
+    ) {
         val state = _uiState.value
         val idx = pageIndex.coerceIn(state.document.pages.indices)
         val page = state.document.pages[idx]
@@ -241,7 +248,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             oldText = oldText,
             newText = newText,
             newCursorPos = newSelection.start,
-            englishDigits = state.englishDigits
+            englishDigits = state.englishDigits,
+            keyboardIsEnglish = keyboardIsEnglish
         )
         val processedText = norm.text
         val processedCursor = if (norm.changed) {
@@ -441,6 +449,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                 wordUnderline = page.wordUnderline,
                 wordLineSpacing = page.wordLineSpacing,
                 wordLetterSpacingSp = page.wordLetterSpacingSp,
+                fontFamilyName = page.fontFamilyName,
                 topMarginPt = if (state.document.headerFooter.repeatHeaderOnAllPages) page.topMarginPt else null,
                 bottomMarginPt = page.bottomMarginPt,
                 sideMarginPt = page.sideMarginPt
@@ -710,6 +719,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             wordUnderline = state.currentPage.wordUnderline,
             wordLineSpacing = state.currentPage.wordLineSpacing,
             wordLetterSpacingSp = state.currentPage.wordLetterSpacingSp,
+            fontFamilyName = state.currentPage.fontFamilyName,
             topMarginPt = if (state.document.headerFooter.repeatHeaderOnAllPages) state.currentPage.topMarginPt else null,
             bottomMarginPt = state.currentPage.bottomMarginPt,
             sideMarginPt = state.currentPage.sideMarginPt
@@ -750,6 +760,85 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         persistActive(doc.copy(headerFooter = nextHf))
     }
 
+    fun toggleMarginDragMode() {
+        setMarginDragMode(!_uiState.value.marginDragMode)
+    }
+
+    fun setMarginDragMode(enabled: Boolean) {
+        _uiState.update { st ->
+            st.copy(
+                marginDragMode = enabled,
+                tableDrawMode = if (enabled) false else st.tableDrawMode,
+                wordPageFocused = if (enabled) false else st.wordPageFocused,
+                selectedItemId = if (enabled) null else st.selectedItemId,
+                statusMessage = if (enabled) {
+                    "اسحب خطوط الهوامش أو نصوص الترويسة والتذييل أو الخط السفلي لتغيير أماكنها"
+                } else {
+                    "تم حفظ مواقع الهوامش والنصوص"
+                }
+            )
+        }
+    }
+
+    fun toggleFooterDivider() {
+        val doc = _uiState.value.document
+        val next = !doc.headerFooter.showFooterDivider
+        persistActive(doc.copy(headerFooter = doc.headerFooter.copy(showFooterDivider = next)))
+        _uiState.update {
+            it.copy(
+                statusMessage = if (next) "تم إظهار الخط في الهامش السفلي" else "تم حذف الخط من الهامش السفلي"
+            )
+        }
+    }
+
+    fun resetAllHeaderFooterPositions() {
+        val doc = _uiState.value.document
+        val resetHf = doc.headerFooter.copy(
+            basmalahOffsetXPt = 0f,
+            basmalahOffsetYPt = 0f,
+            headerRightOffsetXPt = 0f,
+            headerRightOffsetYPt = 0f,
+            headerLeftOffsetXPt = 0f,
+            headerLeftOffsetYPt = 0f,
+            headerRibbonOffsetXPt = 0f,
+            headerRibbonOffsetYPt = 0f,
+            headerRibbonWidthScale = 1f,
+            headerRibbonHeightScale = 1f,
+            footerMemberOffsetXPt = 0f,
+            footerMemberOffsetYPt = 0f,
+            footerSubjectOffsetXPt = 0f,
+            footerSubjectOffsetYPt = 0f,
+            footerDividerOffsetYPt = 0f
+        )
+        persistActive(doc.copy(headerFooter = resetHf))
+        _uiState.update { it.copy(statusMessage = "تمت إعادة جميع نصوص الهوامش والخط السفلي لمواقعها الأصلية") }
+    }
+
+    fun setFontFamily(
+        fontOption: ExamFontOption,
+        applyToAllPages: Boolean = false,
+        applyToHeaderFooter: Boolean = false
+    ) {
+        val doc = _uiState.value.document
+        val currIdx = _uiState.value.currentPageIndex.coerceIn(doc.pages.indices)
+        val updatedPages = doc.pages.mapIndexed { idx, p ->
+            if (applyToAllPages || idx == currIdx) p.copy(fontFamilyName = fontOption.name) else p
+        }
+        val updatedHf = if (applyToHeaderFooter) {
+            doc.headerFooter.copy(fontFamilyName = fontOption.name)
+        } else {
+            doc.headerFooter
+        }
+        persistActive(doc.copy(headerFooter = updatedHf, pages = updatedPages))
+        val scopeMsg = when {
+            applyToAllPages && applyToHeaderFooter -> "على المستند والهوامش"
+            applyToAllPages -> "على جميع الصفحات"
+            applyToHeaderFooter -> "على الصفحة والهوامش"
+            else -> "على الصفحة الحالية"
+        }
+        _uiState.update { it.copy(statusMessage = "تم اختيار خط ${fontOption.labelAr} $scopeMsg") }
+    }
+
     fun updatePageMargins(
         pageIndex: Int,
         topMarginPt: Float?,
@@ -757,7 +846,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         sideMarginPt: Float?,
         applyToAllPages: Boolean,
         showHeader: Boolean,
-        showFooter: Boolean
+        showFooter: Boolean,
+        showFooterDivider: Boolean = _uiState.value.document.headerFooter.showFooterDivider
     ) {
         val doc = _uiState.value.document
         val normTop = topMarginPt?.coerceIn(ExamPageMargins.MIN_TOP_PT, ExamPageMargins.MAX_TOP_PT)
@@ -775,7 +865,11 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         val updatedDoc = doc.copy(
-            headerFooter = doc.headerFooter.copy(showHeader = showHeader, showFooter = showFooter),
+            headerFooter = doc.headerFooter.copy(
+                showHeader = showHeader,
+                showFooter = showFooter,
+                showFooterDivider = showFooterDivider
+            ),
             pages = updatedPages
         )
         persistActive(updatedDoc)

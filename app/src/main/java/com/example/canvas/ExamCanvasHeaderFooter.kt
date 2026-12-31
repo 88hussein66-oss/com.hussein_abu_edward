@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +47,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -50,7 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ExamFontOption
 import kotlin.math.roundToInt
 
 /**
@@ -77,7 +83,7 @@ object OfficialHeaderMetrics {
         (FOOTER_TOP + FOOTER_HEIGHT) - footerHeight(hf)
 
     fun footerDividerY(hf: ExamHeaderFooter): Float =
-        footerTop(hf) - 4f
+        (footerTop(hf) - 4f + hf.footerDividerOffsetYPt).coerceIn(180f, A4_H - 18f)
 }
 
 @Composable
@@ -88,18 +94,28 @@ fun ExamCanvasOfficialFrameOverlay(
     isFirstPage: Boolean,
     isLastPage: Boolean,
     watermark: WatermarkConfig = WatermarkConfig(),
+    marginDragMode: Boolean = false,
     onEditHeaderFooter: () -> Unit,
-    onRibbonTransformChange: ((widthScale: Float, heightScale: Float, offsetXPt: Float, offsetYPt: Float) -> Unit)? = null
+    onRibbonTransformChange: ((widthScale: Float, heightScale: Float, offsetXPt: Float, offsetYPt: Float) -> Unit)? = null,
+    onHeaderFooterChange: ((ExamHeaderFooter) -> Unit)? = null
 ) {
     if (paperWidthPx <= 0 || paperHeightPx <= 0) return
 
     val density = LocalDensity.current
     val paperWidthDp = with(density) { paperWidthPx.toDp() }
     val scale = (paperWidthDp.value / OfficialHeaderMetrics.A4_W).coerceIn(0.35f, 3.0f)
+    val pxPerPt = scale * density.density
 
+    val latestHf by rememberUpdatedState(headerFooter)
     val accentColor = HeaderAccentPalette.parseComposeColor(headerFooter.headerAccentColorHex)
+    val hfFontFamily = remember(headerFooter.fontFamilyName) {
+        ExamFontOption.fromKey(headerFooter.fontFamilyName).composeFamily
+    }
     val shouldShowHeader = headerFooter.showHeader && (isFirstPage || headerFooter.repeatHeaderOnAllPages)
     val shouldShowFooter = headerFooter.showFooter && (isLastPage || headerFooter.repeatFooterOnAllPages)
+
+    var selectedBlock by remember { mutableStateOf<String?>(null) }
+    val dragBlue = Color(0xFF0284C7)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 0. Optional Watermark behind frame content & body text on every page
@@ -108,35 +124,83 @@ fun ExamCanvasOfficialFrameOverlay(
             scale = scale
         )
 
-        // 1. Outer decorative frame (7 print-ready official exam styles)
+        // 1. Outer decorative frame (13 print-ready official exam styles)
         if (headerFooter.borderStyle != PageBorderStyle.NONE) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawPageBorderCompose(
                     style = headerFooter.borderStyle,
-                    inset = OfficialHeaderMetrics.BORDER_INSET * scale * density.density,
-                    pxPerPt = scale * density.density
+                    inset = OfficialHeaderMetrics.BORDER_INSET * pxPerPt,
+                    pxPerPt = pxPerPt
                 )
             }
         }
 
-        // 2. Top center Basmalah sitting cleanly across the top border line
+        // 2. Draggable Top center Basmalah sitting across the top border line
         if (shouldShowHeader && headerFooter.basmalah.isNotBlank()) {
-            val basmalahY = ((OfficialHeaderMetrics.BORDER_INSET - 11f) * scale * density.density).roundToInt()
+            var basX by remember(headerFooter.basmalahOffsetXPt) {
+                mutableFloatStateOf(headerFooter.basmalahOffsetXPt)
+            }
+            var basY by remember(headerFooter.basmalahOffsetYPt) {
+                mutableFloatStateOf(headerFooter.basmalahOffsetYPt)
+            }
+            val basTopPx = ((OfficialHeaderMetrics.BORDER_INSET - 11f + basY) * pxPerPt).roundToInt()
+            val basShiftXPx = (basX * pxPerPt).roundToInt()
+            val isSel = marginDragMode || selectedBlock == "basmalah"
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset { IntOffset(0, basmalahY.coerceAtLeast(0)) },
+                    .offset { IntOffset(basShiftXPx, basTopPx.coerceAtLeast(0)) },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
                         .background(Color.White)
-                        .clickable { onEditHeaderFooter() }
+                        .then(
+                            if (isSel) {
+                                Modifier.border(1.dp, dragBlue, RoundedCornerShape(4.dp))
+                            } else Modifier
+                        )
+                        .pointerInput(onHeaderFooterChange) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (onHeaderFooterChange != null) {
+                                        selectedBlock = if (selectedBlock == "basmalah") null else "basmalah"
+                                    } else {
+                                        onEditHeaderFooter()
+                                    }
+                                },
+                                onDoubleTap = {
+                                    selectedBlock = null
+                                    onEditHeaderFooter()
+                                }
+                            )
+                        }
+                        .pointerInput(onHeaderFooterChange, pxPerPt) {
+                            if (onHeaderFooterChange == null) return@pointerInput
+                            detectDragGestures(
+                                onDragStart = { selectedBlock = "basmalah" },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    basX = (basX + dragAmount.x / pxPerPt).coerceIn(-220f, 220f)
+                                    basY = (basY + dragAmount.y / pxPerPt).coerceIn(-18f, 80f)
+                                },
+                                onDragEnd = {
+                                    onHeaderFooterChange(
+                                        latestHf.copy(
+                                            basmalahOffsetXPt = basX,
+                                            basmalahOffsetYPt = basY
+                                        )
+                                    )
+                                }
+                            )
+                        }
                         .padding(horizontal = (10f * scale).dp)
+                        .testTag("header_basmalah_block")
                 ) {
                     Text(
                         text = headerFooter.basmalah,
-                        fontFamily = CairoFontFamily,
+                        fontFamily = hfFontFamily,
                         fontSize = (headerFooter.basmalahFontSizeSp.coerceIn(10f, 28f) * scale).coerceAtLeast(7f).sp,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -147,10 +211,8 @@ fun ExamCanvasOfficialFrameOverlay(
             }
         }
 
-        // 3. Official 3-Column Header with selectable shape, ornament, color, and divider (clickable to edit)
+        // 3. Official 3-Column Header — every column AND center ribbon is directly draggable!
         if (shouldShowHeader) {
-            val pxPerPt = scale * density.density
-            // Decorative shapes / ornaments flanking the header
             if (headerFooter.headerOrnament != HeaderOrnament.NONE) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawHeaderOrnamentCompose(
@@ -166,8 +228,8 @@ fun ExamCanvasOfficialFrameOverlay(
 
             val topPx = (OfficialHeaderMetrics.HEADER_TOP * pxPerPt).roundToInt()
             val sideInsetPt = OfficialHeaderMetrics.BORDER_INSET + 12f
-            val sideInsetDp = (sideInsetPt * scale).dp
-            val headerHeightDp = (OfficialHeaderMetrics.HEADER_HEIGHT * scale).dp
+            val headerHeightPt = OfficialHeaderMetrics.HEADER_HEIGHT
+            val totalWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
 
             val isEnglish = headerFooter.isEnglishTemplate
             val headerSideFontSp = headerFooter.headerFontSizeSp.coerceIn(7f, 20f)
@@ -175,61 +237,168 @@ fun ExamCanvasOfficialFrameOverlay(
             val centerWeight = if (isEnglish) 2.20f else 1.45f
             val endWeight = if (isEnglish) 0.84f else 1.05f
             val totalWeight = startWeight + centerWeight + endWeight
-            // Side columns (RTL: right=School, left=Grade; LTR English: left=6th class, right=Time/Date)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset { IntOffset(0, topPx) }
-                    .padding(horizontal = sideInsetDp)
-                    .height(headerHeightDp)
-                    .clickable { onEditHeaderFooter() }
-            ) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
+            val startColWpt = totalWpt * (startWeight / totalWeight)
+            val leftColWpt = totalWpt * (endWeight / totalWeight)
+            val centerColWpt = totalWpt * (centerWeight / totalWeight)
+            val rightColWpt = totalWpt * (startWeight / totalWeight)
+
+            // Right block (Arabic: school/admin on RIGHT; English: class on LEFT)
+            val rightBaseXpt = if (isEnglish) sideInsetPt else sideInsetPt + leftColWpt + centerColWpt
+            val rightColW = if (isEnglish) startColWpt else rightColWpt
+            var rightOffX by remember(headerFooter.headerRightOffsetXPt) {
+                mutableFloatStateOf(headerFooter.headerRightOffsetXPt)
+            }
+            var rightOffY by remember(headerFooter.headerRightOffsetYPt) {
+                mutableFloatStateOf(headerFooter.headerRightOffsetYPt)
+            }
+            val rightLines = listOf(headerFooter.rightLine1, headerFooter.rightLine2, headerFooter.rightLine3)
+            if (rightLines.any { it.isNotBlank() }) {
+                val isSel = marginDragMode || selectedBlock == "header_right"
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                ((rightBaseXpt + rightOffX) * pxPerPt).roundToInt(),
+                                (topPx + rightOffY * pxPerPt).roundToInt()
+                            )
+                        }
+                        .size(width = (rightColW * scale).dp, height = (headerHeightPt * scale).dp)
+                        .then(
+                            if (isSel) Modifier.border(1.dp, dragBlue, RoundedCornerShape(4.dp))
+                            else Modifier
+                        )
+                        .pointerInput(onHeaderFooterChange) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (onHeaderFooterChange != null) {
+                                        selectedBlock = if (selectedBlock == "header_right") null else "header_right"
+                                    } else onEditHeaderFooter()
+                                },
+                                onDoubleTap = {
+                                    selectedBlock = null
+                                    onEditHeaderFooter()
+                                }
+                            )
+                        }
+                        .pointerInput(onHeaderFooterChange, pxPerPt) {
+                            if (onHeaderFooterChange == null) return@pointerInput
+                            detectDragGestures(
+                                onDragStart = { selectedBlock = "header_right" },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    rightOffX = (rightOffX + dragAmount.x / pxPerPt).coerceIn(-200f, 200f)
+                                    rightOffY = (rightOffY + dragAmount.y / pxPerPt).coerceIn(-30f, 90f)
+                                },
+                                onDragEnd = {
+                                    onHeaderFooterChange(
+                                        latestHf.copy(
+                                            headerRightOffsetXPt = rightOffX,
+                                            headerRightOffsetYPt = rightOffY
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        .padding(horizontal = (2f * scale).dp)
+                        .testTag("header_right_block"),
+                    contentAlignment = if (isEnglish) Alignment.TopStart else Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = if (isEnglish) Alignment.Top else Alignment.CenterVertically
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
                     ) {
-                        // Start column (Right in RTL, Left in LTR English)
                         Column(
-                            modifier = Modifier
-                                .weight(startWeight)
-                                .then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
+                            modifier = Modifier.then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
                             horizontalAlignment = if (isEnglish) Alignment.Start else Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            val startAlign = if (isEnglish) TextAlign.Start else TextAlign.Center
-                            HeaderLineText(headerFooter.rightLine1, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
-                            HeaderLineText(headerFooter.rightLine2, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
-                            HeaderLineText(headerFooter.rightLine3, scale, bold = true, align = startAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            val align = if (isEnglish) TextAlign.Start else TextAlign.Center
+                            rightLines.forEach {
+                                HeaderLineText(it, scale, bold = true, align = align, color = accentColor, baseFontSp = headerSideFontSp, fontFamily = hfFontFamily)
+                            }
                         }
+                    }
+                }
+            }
 
-                        // Spacer matching center column width so draggable ribbon renders in exact LTR coords above
-                        Spacer(modifier = Modifier.weight(centerWeight))
-
-                        // End column (Left in RTL, Right in LTR English)
+            // Left block (Arabic: grade/subject/time on LEFT; English: Time/Date on RIGHT)
+            val leftBaseXpt = if (isEnglish) sideInsetPt + startColWpt + centerColWpt else sideInsetPt
+            val leftBlockW = if (isEnglish) endColW(totalWpt, endWeight, totalWeight) else leftColWpt
+            var leftOffX by remember(headerFooter.headerLeftOffsetXPt) {
+                mutableFloatStateOf(headerFooter.headerLeftOffsetXPt)
+            }
+            var leftOffY by remember(headerFooter.headerLeftOffsetYPt) {
+                mutableFloatStateOf(headerFooter.headerLeftOffsetYPt)
+            }
+            val leftLines = listOf(headerFooter.leftLine1, headerFooter.leftLine2, headerFooter.leftLine3)
+            if (leftLines.any { it.isNotBlank() }) {
+                val isSel = marginDragMode || selectedBlock == "header_left"
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                ((leftBaseXpt + leftOffX) * pxPerPt).roundToInt(),
+                                (topPx + leftOffY * pxPerPt).roundToInt()
+                            )
+                        }
+                        .size(width = (leftBlockW * scale).dp, height = (headerHeightPt * scale).dp)
+                        .then(
+                            if (isSel) Modifier.border(1.dp, dragBlue, RoundedCornerShape(4.dp))
+                            else Modifier
+                        )
+                        .pointerInput(onHeaderFooterChange) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (onHeaderFooterChange != null) {
+                                        selectedBlock = if (selectedBlock == "header_left") null else "header_left"
+                                    } else onEditHeaderFooter()
+                                },
+                                onDoubleTap = {
+                                    selectedBlock = null
+                                    onEditHeaderFooter()
+                                }
+                            )
+                        }
+                        .pointerInput(onHeaderFooterChange, pxPerPt) {
+                            if (onHeaderFooterChange == null) return@pointerInput
+                            detectDragGestures(
+                                onDragStart = { selectedBlock = "header_left" },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    leftOffX = (leftOffX + dragAmount.x / pxPerPt).coerceIn(-200f, 200f)
+                                    leftOffY = (leftOffY + dragAmount.y / pxPerPt).coerceIn(-30f, 90f)
+                                },
+                                onDragEnd = {
+                                    onHeaderFooterChange(
+                                        latestHf.copy(
+                                            headerLeftOffsetXPt = leftOffX,
+                                            headerLeftOffsetYPt = leftOffY
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        .padding(horizontal = (2f * scale).dp)
+                        .testTag("header_left_block"),
+                    contentAlignment = if (isEnglish) Alignment.TopEnd else Alignment.CenterEnd
+                ) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
+                    ) {
                         Column(
-                            modifier = Modifier
-                                .weight(endWeight)
-                                .then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
+                            modifier = Modifier.then(if (isEnglish) Modifier.padding(top = (8f * scale).dp) else Modifier),
                             horizontalAlignment = if (isEnglish) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy((1f * scale).dp)
                         ) {
-                            val endAlign = if (isEnglish) TextAlign.End else TextAlign.Start
-                            HeaderLineText(headerFooter.leftLine1, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
-                            HeaderLineText(headerFooter.leftLine2, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
-                            HeaderLineText(headerFooter.leftLine3, scale, bold = true, align = endAlign, color = accentColor, baseFontSp = headerSideFontSp)
+                            val align = if (isEnglish) TextAlign.End else TextAlign.Start
+                            leftLines.forEach {
+                                HeaderLineText(it, scale, bold = true, align = align, color = accentColor, baseFontSp = headerSideFontSp, fontFamily = hfFontFamily)
+                            }
                         }
                     }
                 }
             }
 
             // Draggable & resizable center header banner frame (1:1 synced with PDF coordinates)
-            val totalWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
-            val startColWpt = totalWpt * (startWeight / totalWeight)
-            val leftColWpt = totalWpt * (endWeight / totalWeight)
-            val centerColWpt = totalWpt * (centerWeight / totalWeight)
             val baseCenterXpt = if (isEnglish) {
                 sideInsetPt + startColWpt + centerColWpt / 2f
             } else {
@@ -237,7 +406,7 @@ fun ExamCanvasOfficialFrameOverlay(
             }
             val baseCenterYpt = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
 
-            var ribbonSelected by remember { mutableStateOf(false) }
+            val ribbonSelected = marginDragMode || selectedBlock == "ribbon"
             var liveWScale by remember(headerFooter.headerRibbonWidthScale) {
                 mutableFloatStateOf(headerFooter.headerRibbonWidthScale.coerceIn(0.55f, 1.85f))
             }
@@ -265,7 +434,7 @@ fun ExamCanvasOfficialFrameOverlay(
                         if (ribbonSelected) {
                             Modifier.border(
                                 width = 1.4.dp,
-                                color = Color(0xFF0284C7),
+                                color = dragBlue,
                                 shape = RoundedCornerShape(4.dp)
                             )
                         } else Modifier
@@ -274,13 +443,13 @@ fun ExamCanvasOfficialFrameOverlay(
                         detectTapGestures(
                             onTap = {
                                 if (onRibbonTransformChange != null) {
-                                    ribbonSelected = !ribbonSelected
+                                    selectedBlock = if (selectedBlock == "ribbon") null else "ribbon"
                                 } else {
                                     onEditHeaderFooter()
                                 }
                             },
                             onDoubleTap = {
-                                ribbonSelected = false
+                                selectedBlock = null
                                 onEditHeaderFooter()
                             }
                         )
@@ -288,7 +457,7 @@ fun ExamCanvasOfficialFrameOverlay(
                     .pointerInput(onRibbonTransformChange, pxPerPt) {
                         if (onRibbonTransformChange == null) return@pointerInput
                         detectDragGestures(
-                            onDragStart = { ribbonSelected = true },
+                            onDragStart = { selectedBlock = "ribbon" },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 liveOffX = (liveOffX + dragAmount.x / pxPerPt).coerceIn(-160f, 160f)
@@ -323,7 +492,7 @@ fun ExamCanvasOfficialFrameOverlay(
                     Text(
                         text = headerFooter.centerTitle,
                         style = TextStyle(
-                            fontFamily = CairoFontFamily,
+                            fontFamily = hfFontFamily,
                             fontSize = (titleBase * textScaleFactor * scale).coerceAtLeast(6f).sp,
                             lineHeight = (titleBase * 1.22f * textScaleFactor * scale).coerceAtLeast(7f).sp,
                             fontWeight = FontWeight.Bold,
@@ -337,7 +506,7 @@ fun ExamCanvasOfficialFrameOverlay(
                     Text(
                         text = headerFooter.centerYear,
                         style = TextStyle(
-                            fontFamily = CairoFontFamily,
+                            fontFamily = hfFontFamily,
                             fontSize = (yearBase * textScaleFactor * scale).coerceAtLeast(5.5f).sp,
                             lineHeight = (yearBase * 1.22f * textScaleFactor * scale).coerceAtLeast(6.5f).sp,
                             fontWeight = FontWeight.Bold,
@@ -350,7 +519,6 @@ fun ExamCanvasOfficialFrameOverlay(
                     )
                 }
 
-                // Interactive bottom-right corner resize handle when selected
                 if (ribbonSelected && onRibbonTransformChange != null) {
                     Box(
                         modifier = Modifier
@@ -378,7 +546,7 @@ fun ExamCanvasOfficialFrameOverlay(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF0284C7))
+                                .background(dragBlue)
                                 .border(2.dp, Color.White, CircleShape)
                         )
                     }
@@ -402,84 +570,273 @@ fun ExamCanvasOfficialFrameOverlay(
             }
         }
 
-        // 4. Bottom editable signature footer — shown on last page, or on all pages when repeated
+        // 4. Bottom signature footer — divider line & both teacher text blocks are directly draggable!
         if (shouldShowFooter) {
-            val pxPerPt = scale * density.density
-            val footerDivYpt = OfficialHeaderMetrics.footerDividerY(headerFooter)
             val footerTopYpt = OfficialHeaderMetrics.footerTop(headerFooter)
             val footerHPt = OfficialHeaderMetrics.footerHeight(headerFooter)
             val footerFontSp = headerFooter.footerFontSizeSp.coerceIn(7f, 20f)
+            val isEnglish = headerFooter.isEnglishTemplate
+            val sideInsetPt = OfficialHeaderMetrics.BORDER_INSET + 18f
+            val innerWpt = OfficialHeaderMetrics.A4_W - sideInsetPt * 2f
+            val halfWpt = innerWpt / 2f
+
+            // Draggable & deletable bottom footer divider line
+            var divOffY by remember(headerFooter.footerDividerOffsetYPt) {
+                mutableFloatStateOf(headerFooter.footerDividerOffsetYPt)
+            }
+            val footerDivYpt = (footerTopYpt - 4f + divOffY).coerceIn(180f, OfficialHeaderMetrics.A4_H - 18f)
             if (headerFooter.showFooterDivider) {
-                val footerDivY = footerDivYpt * pxPerPt
+                val footerDivYPx = footerDivYpt * pxPerPt
                 val insetPx = (OfficialHeaderMetrics.BORDER_INSET + 8f) * pxPerPt
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val sw = (1.2f * pxPerPt).coerceAtLeast(0.8f)
-                    drawLine(accentColor, Offset(insetPx, footerDivY), Offset(size.width - insetPx, footerDivY), sw)
+                    drawLine(accentColor, Offset(insetPx, footerDivYPx), Offset(size.width - insetPx, footerDivYPx), sw)
+                }
+
+                // Interactive handle on the footer line when in drag mode or tapped
+                if (marginDragMode && onHeaderFooterChange != null) {
+                    val lineHitHalf = with(density) { 18.dp.roundToPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(insetPx.roundToInt(), footerDivYPx.roundToInt() - lineHitHalf) }
+                            .size(
+                                width = ((OfficialHeaderMetrics.A4_W - (OfficialHeaderMetrics.BORDER_INSET + 8f) * 2f) * scale).dp,
+                                height = 36.dp
+                            )
+                            .pointerInput(onHeaderFooterChange, pxPerPt) {
+                                detectDragGestures(
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        divOffY = (divOffY + dragAmount.y / pxPerPt).coerceIn(-120f, 36f)
+                                    },
+                                    onDragEnd = {
+                                        onHeaderFooterChange(latestHf.copy(footerDividerOffsetYPt = divOffY))
+                                    }
+                                )
+                            }
+                            .testTag("footer_divider_drag_handle"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(dragBlue)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DragHandle,
+                                contentDescription = "اسحب خط الهامش السفلي",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text("خط السفلي", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFDC2626))
+                                    .clickable {
+                                        onHeaderFooterChange(latestHf.copy(showFooterDivider = false))
+                                    }
+                                    .padding(2.dp)
+                                    .testTag("footer_divider_quick_delete")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "حذف خط الهامش السفلي",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            val footerTopPx = (footerTopYpt * pxPerPt).roundToInt()
-            val sideInsetDp = (OfficialHeaderMetrics.BORDER_INSET + 18f).times(scale).dp
-            val footerClickMod = if (!headerFooter.allowWriteInFooterMargin) {
-                Modifier.clickable { onEditHeaderFooter() }
-            } else {
-                Modifier
+            val engSingleRow = isEnglish &&
+                headerFooter.memberTeacherName.isBlank() &&
+                headerFooter.subjectTeacherName.isBlank()
+
+            // Member teacher block (Arabic: RIGHT half; English: LEFT half)
+            val memberBaseXpt = if (isEnglish) sideInsetPt else sideInsetPt + halfWpt
+            var memOffX by remember(headerFooter.footerMemberOffsetXPt) {
+                mutableFloatStateOf(headerFooter.footerMemberOffsetXPt)
             }
+            var memOffY by remember(headerFooter.footerMemberOffsetYPt) {
+                mutableFloatStateOf(headerFooter.footerMemberOffsetYPt)
+            }
+            val memberSel = marginDragMode || selectedBlock == "footer_member"
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .offset { IntOffset(0, footerTopPx) }
-                    .padding(horizontal = sideInsetDp)
-                    .height((footerHPt * scale).dp)
-                    .then(footerClickMod)
+                    .offset {
+                        IntOffset(
+                            ((memberBaseXpt + memOffX) * pxPerPt).roundToInt(),
+                            ((footerTopYpt + memOffY) * pxPerPt).roundToInt()
+                        )
+                    }
+                    .size(width = (halfWpt * scale).dp, height = (footerHPt * scale).dp)
+                    .then(
+                        if (memberSel) Modifier.border(1.dp, dragBlue, RoundedCornerShape(4.dp))
+                        else Modifier
+                    )
+                    .pointerInput(onHeaderFooterChange, headerFooter.allowWriteInFooterMargin) {
+                        detectTapGestures(
+                            onTap = {
+                                if (onHeaderFooterChange != null) {
+                                    selectedBlock = if (selectedBlock == "footer_member") null else "footer_member"
+                                } else if (!headerFooter.allowWriteInFooterMargin) {
+                                    onEditHeaderFooter()
+                                }
+                            },
+                            onDoubleTap = {
+                                selectedBlock = null
+                                onEditHeaderFooter()
+                            }
+                        )
+                    }
+                    .pointerInput(onHeaderFooterChange, pxPerPt) {
+                        if (onHeaderFooterChange == null) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { selectedBlock = "footer_member" },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                memOffX = (memOffX + dragAmount.x / pxPerPt).coerceIn(-200f, 200f)
+                                memOffY = (memOffY + dragAmount.y / pxPerPt).coerceIn(-120f, 36f)
+                            },
+                            onDragEnd = {
+                                onHeaderFooterChange(
+                                    latestHf.copy(
+                                        footerMemberOffsetXPt = memOffX,
+                                        footerMemberOffsetYPt = memOffY
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    .testTag("footer_member_block"),
+                contentAlignment = if (engSingleRow) Alignment.CenterStart else Alignment.Center
             ) {
                 CompositionLocalProvider(
-                    LocalLayoutDirection provides if (headerFooter.isEnglishTemplate) LayoutDirection.Ltr else LayoutDirection.Rtl
+                    LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
                 ) {
-                    val engSingleRow = headerFooter.isEnglishTemplate &&
-                        headerFooter.memberTeacherName.isBlank() &&
-                        headerFooter.subjectTeacherName.isBlank()
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        horizontalAlignment = if (engSingleRow) Alignment.Start else Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = if (engSingleRow) Alignment.Start else Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
-                        ) {
-                            HeaderLineText(
-                                headerFooter.memberTeacherTitle,
-                                scale,
-                                bold = true,
-                                align = if (engSingleRow) TextAlign.Start else TextAlign.Center,
-                                color = accentColor,
-                                baseFontSp = footerFontSp
-                            )
-                            HeaderLineText(headerFooter.memberTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = if (engSingleRow) Alignment.End else Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
-                        ) {
-                            HeaderLineText(
-                                headerFooter.subjectTeacherTitle,
-                                scale,
-                                bold = true,
-                                align = if (engSingleRow) TextAlign.End else TextAlign.Center,
-                                color = accentColor,
-                                baseFontSp = footerFontSp
-                            )
-                            HeaderLineText(headerFooter.subjectTeacherName, scale, bold = false, color = accentColor, baseFontSp = footerFontSp)
-                        }
+                        HeaderLineText(
+                            headerFooter.memberTeacherTitle,
+                            scale,
+                            bold = true,
+                            align = if (engSingleRow) TextAlign.Start else TextAlign.Center,
+                            color = accentColor,
+                            baseFontSp = footerFontSp,
+                            fontFamily = hfFontFamily
+                        )
+                        HeaderLineText(
+                            headerFooter.memberTeacherName,
+                            scale,
+                            bold = false,
+                            color = accentColor,
+                            baseFontSp = footerFontSp,
+                            fontFamily = hfFontFamily
+                        )
+                    }
+                }
+            }
+
+            // Subject teacher block (Arabic: LEFT half; English: RIGHT half)
+            val subjectBaseXpt = if (isEnglish) sideInsetPt + halfWpt else sideInsetPt
+            var subOffX by remember(headerFooter.footerSubjectOffsetXPt) {
+                mutableFloatStateOf(headerFooter.footerSubjectOffsetXPt)
+            }
+            var subOffY by remember(headerFooter.footerSubjectOffsetYPt) {
+                mutableFloatStateOf(headerFooter.footerSubjectOffsetYPt)
+            }
+            val subjectSel = marginDragMode || selectedBlock == "footer_subject"
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            ((subjectBaseXpt + subOffX) * pxPerPt).roundToInt(),
+                            ((footerTopYpt + subOffY) * pxPerPt).roundToInt()
+                        )
+                    }
+                    .size(width = (halfWpt * scale).dp, height = (footerHPt * scale).dp)
+                    .then(
+                        if (subjectSel) Modifier.border(1.dp, dragBlue, RoundedCornerShape(4.dp))
+                        else Modifier
+                    )
+                    .pointerInput(onHeaderFooterChange, headerFooter.allowWriteInFooterMargin) {
+                        detectTapGestures(
+                            onTap = {
+                                if (onHeaderFooterChange != null) {
+                                    selectedBlock = if (selectedBlock == "footer_subject") null else "footer_subject"
+                                } else if (!headerFooter.allowWriteInFooterMargin) {
+                                    onEditHeaderFooter()
+                                }
+                            },
+                            onDoubleTap = {
+                                selectedBlock = null
+                                onEditHeaderFooter()
+                            }
+                        )
+                    }
+                    .pointerInput(onHeaderFooterChange, pxPerPt) {
+                        if (onHeaderFooterChange == null) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { selectedBlock = "footer_subject" },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                subOffX = (subOffX + dragAmount.x / pxPerPt).coerceIn(-200f, 200f)
+                                subOffY = (subOffY + dragAmount.y / pxPerPt).coerceIn(-120f, 36f)
+                            },
+                            onDragEnd = {
+                                onHeaderFooterChange(
+                                    latestHf.copy(
+                                        footerSubjectOffsetXPt = subOffX,
+                                        footerSubjectOffsetYPt = subOffY
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    .testTag("footer_subject_block"),
+                contentAlignment = if (engSingleRow) Alignment.CenterEnd else Alignment.Center
+            ) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
+                ) {
+                    Column(
+                        horizontalAlignment = if (engSingleRow) Alignment.End else Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy((2f * scale).dp, Alignment.CenterVertically)
+                    ) {
+                        HeaderLineText(
+                            headerFooter.subjectTeacherTitle,
+                            scale,
+                            bold = true,
+                            align = if (engSingleRow) TextAlign.End else TextAlign.Center,
+                            color = accentColor,
+                            baseFontSp = footerFontSp,
+                            fontFamily = hfFontFamily
+                        )
+                        HeaderLineText(
+                            headerFooter.subjectTeacherName,
+                            scale,
+                            bold = false,
+                            color = accentColor,
+                            baseFontSp = footerFontSp,
+                            fontFamily = hfFontFamily
+                        )
                     }
                 }
             }
         }
     }
 }
+
+private fun endColW(totalWpt: Float, endWeight: Float, totalWeight: Float): Float =
+    totalWpt * (endWeight / totalWeight)
 
 @Composable
 private fun HeaderLineText(
@@ -488,14 +845,15 @@ private fun HeaderLineText(
     bold: Boolean,
     align: TextAlign = TextAlign.Center,
     color: Color = Color.Black,
-    baseFontSp: Float = 11f
+    baseFontSp: Float = 11f,
+    fontFamily: FontFamily = ExamFontOption.CAIRO.composeFamily
 ) {
     if (text.isBlank()) return
     val scaledSize = (baseFontSp * scale).coerceAtLeast(5.5f)
     Text(
         text = text,
         style = TextStyle(
-            fontFamily = CairoFontFamily,
+            fontFamily = fontFamily,
             fontSize = scaledSize.sp,
             lineHeight = (scaledSize * 1.25f).sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
@@ -509,83 +867,5 @@ private fun HeaderLineText(
         ),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
-    )
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSwallowTailRibbon(
-    w: Float,
-    h: Float,
-    pxPerPt: Float
-) {
-    val strokeW = (1.1f * pxPerPt).coerceAtLeast(0.8f)
-    val mainLeft = w * 0.16f
-    val mainRight = w * 0.84f
-    val mainTop = h * 0.06f
-    val mainBot = h * 0.78f
-    val tailTop = h * 0.22f
-    val tailBot = h * 0.90f
-    val tailNotch = w * 0.075f
-    val foldDrop = h * 0.12f
-
-    // Left tail behind main body
-    val leftTail = Path().apply {
-        moveTo(mainLeft + w * 0.05f, tailTop)
-        lineTo(0f, tailTop)
-        lineTo(tailNotch, (tailTop + tailBot) / 2f)
-        lineTo(0f, tailBot)
-        lineTo(mainLeft + w * 0.05f, tailBot)
-        close()
-    }
-    drawPath(leftTail, color = Color.White)
-    drawPath(leftTail, color = Color.Black, style = Stroke(strokeW))
-
-    // Right tail behind main body
-    val rightTail = Path().apply {
-        moveTo(mainRight - w * 0.05f, tailTop)
-        lineTo(w, tailTop)
-        lineTo(w - tailNotch, (tailTop + tailBot) / 2f)
-        lineTo(w, tailBot)
-        lineTo(mainRight - w * 0.05f, tailBot)
-        close()
-    }
-    drawPath(rightTail, color = Color.White)
-    drawPath(rightTail, color = Color.Black, style = Stroke(strokeW))
-
-    // Folded corner triangles
-    val leftFold = Path().apply {
-        moveTo(mainLeft, mainBot)
-        lineTo(mainLeft + w * 0.05f, mainBot)
-        lineTo(mainLeft + w * 0.05f, tailBot)
-        close()
-    }
-    drawPath(leftFold, color = Color(0xFFD1D5DB))
-    drawPath(leftFold, color = Color.Black, style = Stroke(strokeW))
-
-    val rightFold = Path().apply {
-        moveTo(mainRight, mainBot)
-        lineTo(mainRight - w * 0.05f, mainBot)
-        lineTo(mainRight - w * 0.05f, tailBot)
-        close()
-    }
-    drawPath(rightFold, color = Color(0xFFD1D5DB))
-    drawPath(rightFold, color = Color.Black, style = Stroke(strokeW))
-
-    // Main central panel
-    val mainRect = Path().apply {
-        moveTo(mainLeft, mainTop)
-        lineTo(mainRight, mainTop)
-        lineTo(mainRight, mainBot)
-        lineTo(mainLeft, mainBot)
-        close()
-    }
-    drawPath(mainRect, color = Color.White)
-    drawPath(mainRect, color = Color.Black, style = Stroke(strokeW))
-
-    // Subtle fold line
-    drawLine(
-        color = Color.Black.copy(alpha = 0.25f),
-        start = Offset(mainLeft + 2f, mainTop + foldDrop * 0.1f),
-        end = Offset(mainRight - 2f, mainTop + foldDrop * 0.1f),
-        strokeWidth = strokeW * 0.5f
     )
 }

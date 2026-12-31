@@ -33,6 +33,7 @@ import com.example.util.MathToken
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.ui.theme.ExamFontOption
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -42,19 +43,31 @@ object ExamCanvasPdfExporter {
     private const val PAGE_WIDTH = 595 // A4 width in pt (72 dpi)
     private const val PAGE_HEIGHT = 842 // A4 height in pt (72 dpi)
 
+    private fun loadFontPair(context: Context, key: String?): Pair<Typeface, Typeface> {
+        val option = ExamFontOption.fromKey(key)
+        val reg = try {
+            ResourcesCompat.getFont(context, option.regularRes) ?: Typeface.DEFAULT
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
+        val bold = try {
+            ResourcesCompat.getFont(context, option.boldRes) ?: Typeface.create(reg, Typeface.BOLD)
+        } catch (_: Exception) {
+            Typeface.create(reg, Typeface.BOLD)
+        }
+        return reg to bold
+    }
+
     fun generatePdfFile(
         context: Context,
         documentModel: ExamDocument,
         drawBorder: Boolean = true
     ): File {
         val pdf = PdfDocument()
-        val baseTypeface = try {
-            ResourcesCompat.getFont(context, R.font.cairo) ?: Typeface.DEFAULT
-        } catch (_: Exception) {
-            Typeface.DEFAULT
-        }
+        val (hfRegularTf, hfBoldTf) = loadFontPair(context, documentModel.headerFooter.fontFamilyName)
 
         documentModel.pages.forEachIndexed { pageIndex, page ->
+            val (pageRegularTf, pageBoldTf) = loadFontPair(context, page.fontFamilyName)
             val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
             val pdfPage = pdf.startPage(pageInfo)
             drawPage(
@@ -64,7 +77,10 @@ object ExamCanvasPdfExporter {
                 watermark = documentModel.watermark,
                 isFirstPage = pageIndex == 0,
                 isLastPage = pageIndex == documentModel.pages.lastIndex,
-                baseTypeface = baseTypeface,
+                baseTypeface = pageRegularTf,
+                boldTypeface = pageBoldTf,
+                hfRegularTypeface = hfRegularTf,
+                hfBoldTypeface = hfBoldTf,
                 drawBorder = drawBorder
             )
             pdf.finishPage(pdfPage)
@@ -191,13 +207,16 @@ object ExamCanvasPdfExporter {
         isFirstPage: Boolean,
         isLastPage: Boolean,
         baseTypeface: Typeface,
+        boldTypeface: Typeface = Typeface.create(baseTypeface, Typeface.BOLD),
+        hfRegularTypeface: Typeface = baseTypeface,
+        hfBoldTypeface: Typeface = boldTypeface,
         drawBorder: Boolean
     ) {
         // Pure white A4 background
         canvas.drawColor(Color.WHITE)
 
         // 0. Optional Watermark behind frame, header, body text, and items
-        drawWatermarkPdf(canvas, watermark, baseTypeface)
+        drawWatermarkPdf(canvas, watermark, boldTypeface)
 
         // Official outer frame, Basmalah, 3-column header with swallow-tail ribbon, and bottom signatures
         drawOfficialFrameOverlayPdf(
@@ -205,35 +224,38 @@ object ExamCanvasPdfExporter {
             hf = headerFooter,
             isFirstPage = isFirstPage,
             isLastPage = isLastPage,
-            baseTypeface = baseTypeface,
+            regularTf = hfRegularTypeface,
+            boldTf = hfBoldTypeface,
             allowBorder = drawBorder
         )
 
         val orderedItems = page.items.sortedBy { it.zIndex }
         // 1. Items layered behind text (zIndex < 0)
         for (item in orderedItems.filter { it.zIndex < 0 }) {
-            drawSinglePdfItem(canvas, item, baseTypeface)
+            drawSinglePdfItem(canvas, item, baseTypeface, boldTypeface)
         }
 
         // 2. Direct Word-like body text (with spans, font size 1..72, superscripts, underline, inline math)
         if (page.wordBody.isNotBlank()) {
-            drawWordBodyPdf(canvas, page, headerFooter, isFirstPage, isLastPage, baseTypeface)
+            drawWordBodyPdf(canvas, page, headerFooter, isFirstPage, isLastPage, baseTypeface, boldTypeface)
         }
 
         // 3. Foreground floating items (zIndex >= 0)
         for (item in orderedItems.filter { it.zIndex >= 0 }) {
-            drawSinglePdfItem(canvas, item, baseTypeface)
+            drawSinglePdfItem(canvas, item, baseTypeface, boldTypeface)
         }
     }
 
-    private fun drawSinglePdfItem(canvas: Canvas, item: ExamItem, baseTypeface: Typeface) {
+    private fun drawSinglePdfItem(
+        canvas: Canvas,
+        item: ExamItem,
+        baseTypeface: Typeface,
+        boldTypeface: Typeface
+    ) {
         val itemX = (item.x.coerceIn(-0.45f, 0.99f)) * PAGE_WIDTH
         val itemY = (item.y.coerceIn(-0.35f, 0.99f)) * PAGE_HEIGHT
         val itemColor = parseHexColor(item.colorHex)
-        val typeface = Typeface.create(
-            baseTypeface,
-            if (item.bold) Typeface.BOLD else Typeface.NORMAL
-        )
+        val typeface = if (item.bold) boldTypeface else baseTypeface
 
         when (item.type) {
             ExamItemType.IMAGE -> drawImageItem(canvas, item, itemX, itemY)
@@ -243,7 +265,7 @@ object ExamCanvasPdfExporter {
             ExamItemType.DIVIDER -> drawPdfDividerItem(canvas, item, itemX, itemY, itemColor)
             ExamItemType.FRACTION -> drawFractionItem(canvas, item, itemX, itemY, itemColor, typeface)
             ExamItemType.ROOT -> drawRootItem(canvas, item, itemX, itemY, itemColor, typeface)
-            ExamItemType.TABLE -> drawTableItem(canvas, item, itemX, itemY, itemColor, baseTypeface)
+            ExamItemType.TABLE -> drawTableItem(canvas, item, itemX, itemY, itemColor, baseTypeface, boldTypeface)
         }
     }
 
@@ -307,7 +329,8 @@ object ExamCanvasPdfExporter {
         x: Float,
         y: Float,
         borderColor: Int,
-        baseTypeface: Typeface
+        baseTypeface: Typeface,
+        boldTypeface: Typeface
     ) {
         val rows = item.tableRows.coerceIn(1, 12)
         val cols = item.tableCols.coerceIn(1, 8)
@@ -335,12 +358,12 @@ object ExamCanvasPdfExporter {
         val regularPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = borderColor
             textSize = fontSizePt
-            typeface = Typeface.create(baseTypeface, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = if (item.bold) boldTypeface else baseTypeface
         }
         val boldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = borderColor
             textSize = fontSizePt
-            typeface = Typeface.create(baseTypeface, Typeface.BOLD)
+            typeface = boldTypeface
         }
 
         val rowLayouts = Array(rows) { r ->
@@ -406,14 +429,13 @@ object ExamCanvasPdfExporter {
         hf: ExamHeaderFooter,
         isFirstPage: Boolean,
         isLastPage: Boolean,
-        baseTypeface: Typeface,
+        regularTf: Typeface,
+        boldTf: Typeface,
         allowBorder: Boolean
     ) {
         val inset = OfficialHeaderMetrics.BORDER_INSET
-        val boldTf = Typeface.create(baseTypeface, Typeface.BOLD)
-        val regularTf = Typeface.create(baseTypeface, Typeface.NORMAL)
 
-        // 1. Outer decorative frame matching ExamCanvasDecorations (all 7 styles)
+        // 1. Outer decorative frame matching ExamCanvasDecorations (all 13 styles)
         if (allowBorder && hf.borderStyle != PageBorderStyle.NONE) {
             drawPageBorderPdf(canvas, hf.borderStyle, inset)
         }
@@ -422,7 +444,7 @@ object ExamCanvasPdfExporter {
         val shouldShowHeader = hf.showHeader && (isFirstPage || hf.repeatHeaderOnAllPages)
         val shouldShowFooter = hf.showFooter && (isLastPage || hf.repeatFooterOnAllPages)
 
-        // 2. Basmalah sitting cleanly across the top border line with white cutout
+        // 2. Draggable Basmalah sitting cleanly across the top border line with white cutout
         if (shouldShowHeader && hf.basmalah.isNotBlank()) {
             val basPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
@@ -431,14 +453,15 @@ object ExamCanvasPdfExporter {
                 textAlign = Paint.Align.CENTER
             }
             val textW = basPaint.measureText(hf.basmalah)
-            val centerX = PAGE_WIDTH / 2f
+            val centerX = PAGE_WIDTH / 2f + hf.basmalahOffsetXPt
+            val centerY = inset + hf.basmalahOffsetYPt
             val bgPaint = Paint().apply {
                 color = Color.WHITE
                 style = Paint.Style.FILL
             }
-            canvas.drawRect(centerX - textW / 2f - 10f, inset - 11f, centerX + textW / 2f + 10f, inset + 11f, bgPaint)
+            canvas.drawRect(centerX - textW / 2f - 10f, centerY - 11f, centerX + textW / 2f + 10f, centerY + 11f, bgPaint)
             val fm = basPaint.fontMetrics
-            canvas.drawText(hf.basmalah, centerX, inset - (fm.ascent + fm.descent) / 2f, basPaint)
+            canvas.drawText(hf.basmalah, centerX, centerY - (fm.ascent + fm.descent) / 2f, basPaint)
         }
 
         // 3. Official 3-Column Header with selectable shape, ornament, color, and divider
@@ -473,7 +496,6 @@ object ExamCanvasPdfExporter {
             val centerY = OfficialHeaderMetrics.HEADER_TOP + OfficialHeaderMetrics.HEADER_HEIGHT / 2f
 
             if (isEnglish) {
-                // LTR English: Class on LEFT, Time/Date on RIGHT (matching Al-Yaraa sample top alignment)
                 val engStartPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
                     textSize = sideFontPt
@@ -482,7 +504,7 @@ object ExamCanvasPdfExporter {
                 }
                 val engTopY = OfficialHeaderMetrics.HEADER_TOP + 18f
                 listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3).filter { it.isNotBlank() }.forEachIndexed { idx, line ->
-                    canvas.drawText(line, sideInset + 4f, engTopY + idx * colStep, engStartPaint)
+                    canvas.drawText(line, sideInset + 4f + hf.headerRightOffsetXPt, engTopY + hf.headerRightOffsetYPt + idx * colStep, engStartPaint)
                 }
 
                 val engEndPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -492,18 +514,18 @@ object ExamCanvasPdfExporter {
                     textAlign = Paint.Align.RIGHT
                 }
                 listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3).filter { it.isNotBlank() }.forEachIndexed { idx, line ->
-                    canvas.drawText(line, PAGE_WIDTH - sideInset - 4f, engTopY + idx * colStep, engEndPaint)
+                    canvas.drawText(line, PAGE_WIDTH - sideInset - 4f + hf.headerLeftOffsetXPt, engTopY + hf.headerLeftOffsetYPt + idx * colStep, engEndPaint)
                 }
             } else {
-                // RTL Arabic: Grade/Subject/Time on LEFT, School/Admin on RIGHT
+                // RTL Arabic: Grade/Subject/Time on LEFT, School/Admin on RIGHT (draggable offsets applied)
                 val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
                     textSize = sideFontPt
                     typeface = boldTf
                     textAlign = Paint.Align.RIGHT
                 }
-                val leftAnchorX = sideInset + leftColW - 4f
-                drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY, leftPaint, colStep)
+                val leftAnchorX = sideInset + leftColW - 4f + hf.headerLeftOffsetXPt
+                drawHeaderColumnPdf(canvas, listOf(hf.leftLine1, hf.leftLine2, hf.leftLine3), leftAnchorX, centerY + hf.headerLeftOffsetYPt, leftPaint, colStep)
 
                 val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentColor
@@ -511,8 +533,8 @@ object ExamCanvasPdfExporter {
                     typeface = boldTf
                     textAlign = Paint.Align.CENTER
                 }
-                val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f
-                drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY, rightPaint, colStep)
+                val rightCenterX = sideInset + leftColW + centerColW + rightColW / 2f + hf.headerRightOffsetXPt
+                drawHeaderColumnPdf(canvas, listOf(hf.rightLine1, hf.rightLine2, hf.rightLine3), rightCenterX, centerY + hf.headerRightOffsetYPt, rightPaint, colStep)
             }
 
             // Center customizable, draggable, resizable ribbon shape
@@ -611,24 +633,30 @@ object ExamCanvasPdfExporter {
             val leftSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.25f
             val rightSigX = sidePad + (PAGE_WIDTH - sidePad * 2f) * 0.75f
             if (hf.isEnglishTemplate && hf.memberTeacherName.isBlank() && hf.subjectTeacherName.isBlank()) {
-                // Single bold horizontal row matching Al-Yaraa English sample
                 val baselineY = footerCenterY - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
                 val leftAligned = Paint(titlePaint).apply { textAlign = Paint.Align.LEFT }
                 val rightAligned = Paint(titlePaint).apply { textAlign = Paint.Align.RIGHT }
-                canvas.drawText(hf.memberTeacherTitle, sidePad, baselineY, leftAligned)
-                canvas.drawText(hf.subjectTeacherTitle, PAGE_WIDTH - sidePad, baselineY, rightAligned)
+                canvas.drawText(hf.memberTeacherTitle, sidePad + hf.footerMemberOffsetXPt, baselineY + hf.footerMemberOffsetYPt, leftAligned)
+                canvas.drawText(hf.subjectTeacherTitle, PAGE_WIDTH - sidePad + hf.footerSubjectOffsetXPt, baselineY + hf.footerSubjectOffsetYPt, rightAligned)
             } else if (hf.isEnglishTemplate) {
-                // LTR English: Committee Member on LEFT, Subject Teacher on RIGHT
-                canvas.drawText(hf.memberTeacherTitle, leftSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
-                canvas.drawText(hf.memberTeacherName, leftSigX, footerCenterY + lineOffset * 1.45f, namePaint)
-                canvas.drawText(hf.subjectTeacherTitle, rightSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
-                canvas.drawText(hf.subjectTeacherName, rightSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+                val mx = leftSigX + hf.footerMemberOffsetXPt
+                val my = footerCenterY + hf.footerMemberOffsetYPt
+                val sx = rightSigX + hf.footerSubjectOffsetXPt
+                val sy = footerCenterY + hf.footerSubjectOffsetYPt
+                canvas.drawText(hf.memberTeacherTitle, mx, my - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.memberTeacherName, mx, my + lineOffset * 1.45f, namePaint)
+                canvas.drawText(hf.subjectTeacherTitle, sx, sy - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.subjectTeacherName, sx, sy + lineOffset * 1.45f, namePaint)
             } else {
-                // RTL Arabic: معلم المادة on LEFT, المعلم العضو on RIGHT
-                canvas.drawText(hf.subjectTeacherTitle, leftSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
-                canvas.drawText(hf.subjectTeacherName, leftSigX, footerCenterY + lineOffset * 1.45f, namePaint)
-                canvas.drawText(hf.memberTeacherTitle, rightSigX, footerCenterY - lineOffset * 0.45f, titlePaint)
-                canvas.drawText(hf.memberTeacherName, rightSigX, footerCenterY + lineOffset * 1.45f, namePaint)
+                // RTL Arabic: معلم المادة on LEFT, المعلم العضو on RIGHT (draggable offsets applied)
+                val sx = leftSigX + hf.footerSubjectOffsetXPt
+                val sy = footerCenterY + hf.footerSubjectOffsetYPt
+                val mx = rightSigX + hf.footerMemberOffsetXPt
+                val my = footerCenterY + hf.footerMemberOffsetYPt
+                canvas.drawText(hf.subjectTeacherTitle, sx, sy - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.subjectTeacherName, sx, sy + lineOffset * 1.45f, namePaint)
+                canvas.drawText(hf.memberTeacherTitle, mx, my - lineOffset * 0.45f, titlePaint)
+                canvas.drawText(hf.memberTeacherName, mx, my + lineOffset * 1.45f, namePaint)
             }
         }
     }
@@ -908,7 +936,8 @@ object ExamCanvasPdfExporter {
         hf: ExamHeaderFooter,
         isFirstPage: Boolean,
         isLastPage: Boolean,
-        baseTypeface: Typeface
+        baseTypeface: Typeface,
+        boldTypeface: Typeface
     ) {
         val margins = ExamPageMargins.resolve(
             page = page,
@@ -924,7 +953,7 @@ object ExamCanvasPdfExporter {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = fontSizePt
-            typeface = Typeface.create(baseTypeface, if (page.wordBold) Typeface.BOLD else Typeface.NORMAL)
+            typeface = if (page.wordBold) boldTypeface else baseTypeface
             letterSpacing = (page.wordLetterSpacingSp / fontSizePt).coerceIn(-0.15f, 0.5f)
         }
 
@@ -958,7 +987,8 @@ object ExamCanvasPdfExporter {
                     spans = page.wordSpans,
                     baseFontSizePt = fontSizePt,
                     baseBold = page.wordBold,
-                    baseUnderline = page.wordUnderline
+                    baseUnderline = page.wordUnderline,
+                    boldTypeface = boldTypeface
                 )
             )
             if (spanned.isNotEmpty()) {
