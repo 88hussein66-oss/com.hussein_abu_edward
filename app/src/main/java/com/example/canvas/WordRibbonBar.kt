@@ -1,7 +1,7 @@
 package com.example.canvas
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Print
@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.outlined.Hexagon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -80,9 +82,10 @@ import com.example.ui.theme.ExamFontOption
 import kotlin.math.roundToInt
 
 /**
- * Microsoft Word-style grouped Ribbon bar replacing the flat scrolling toolbar.
- * Organizes all tools cleanly under visible dropdown menus: الرئيسية • إدراج • تخطيط • ملف
- * with a compact Home formatting strip for one-tap font, bold, underline, size, and spacing.
+ * Microsoft Word-style grouped Ribbon bar with zero hidden horizontal scrolling:
+ * - Row 1: الرئيسية • إدراج • تخطيط • ملف
+ * - Row 2: Font family • Bold • Underline • Size (- / N / +) • More (x², x₂, spacing)
+ * - Row 3: Zoom (- / % / +) • Digits toggle (١٢٣ / 123) • AI (صورة←نص) • Pages selector
  */
 @Composable
 fun WordRibbonBar(
@@ -95,6 +98,10 @@ fun WordRibbonBar(
     onToggleSuperscript: () -> Unit,
     onToggleSubscript: () -> Unit,
     onOpenSpacing: () -> Unit,
+    // Zoom & Pages actions grouped together right next to digits/AI
+    onZoomOut: () -> Unit,
+    onZoomIn: () -> Unit,
+    onSelectPage: (Int) -> Unit,
     // Insert actions
     onOpenAiPhotoToText: () -> Unit,
     onPickImage: () -> Unit,
@@ -123,15 +130,19 @@ fun WordRibbonBar(
     onPrintPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onTogglePdfBorder: () -> Unit,
-    onToggleEnglishDigits: () -> Unit
+    onToggleEnglishDigits: () -> Unit,
+    onConvertPageDigitsToArabic: () -> Unit = {},
+    onConvertPageDigitsToEnglish: () -> Unit = {}
 ) {
     var showHomeRow by remember { mutableStateOf(true) }
     var insertExpanded by remember { mutableStateOf(false) }
     var layoutExpanded by remember { mutableStateOf(false) }
     var fileExpanded by remember { mutableStateOf(false) }
+    var moreFormatExpanded by remember { mutableStateOf(false) }
+    var pagesMenuExpanded by remember { mutableStateOf(false) }
 
-    val activeFont = remember(state.currentPage.fontFamilyName) {
-        ExamFontOption.fromKey(state.currentPage.fontFamilyName)
+    val activeFont = remember(state.activeFontFamilyNameDisplay) {
+        ExamFontOption.fromKey(state.activeFontFamilyNameDisplay)
     }
 
     Surface(
@@ -307,47 +318,48 @@ fun WordRibbonBar(
                             fileExpanded = false; onTogglePdfBorder()
                         }
                         HorizontalDivider()
-                        RibbonMenuItem(
-                            if (state.englishDigits) "الأرقام الافتراضية: إنكليزية (0-9)" else "الأرقام الافتراضية: عربية (٠-٩)",
-                            Icons.Default.Functions
-                        ) {
-                            fileExpanded = false; onToggleEnglishDigits()
+                        RibbonMenuHeader("تحويل الأرقام في الصفحة")
+                        RibbonMenuItem("تحويل كل أرقام الصفحة للعربية (٠-٩)", Icons.Default.Functions) {
+                            fileExpanded = false; onConvertPageDigitsToArabic()
+                        }
+                        RibbonMenuItem("تحويل كل أرقام الصفحة للإنكليزية (0-9)", Icons.Default.Functions) {
+                            fileExpanded = false; onConvertPageDigitsToEnglish()
                         }
                     }
                 }
             }
 
-            // Row 2: Compact Home formatting bar (always visible by default like Microsoft Word!)
+            // Row 2: Fixed Home formatting bar (NO horizontal scroll!)
             if (showHomeRow) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Font Family Selector Chip
+                    // Font Family Selector Chip (shows selected text / typing cursor font!)
                     OutlinedButton(
                         onClick = onOpenFontPicker,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
+                            .weight(1.35f)
                             .heightIn(min = 48.dp)
                             .testTag("tool_font_family")
                     ) {
                         Icon(
                             imageVector = Icons.Default.FontDownload,
                             contentDescription = "نوع الخط",
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = activeFont.labelAr,
                             fontFamily = activeFont.composeFamily,
-                            fontSize = 12.5.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -355,9 +367,11 @@ fun WordRibbonBar(
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(3.dp))
 
                     // Bold toggle
                     CompactFormatButton(
@@ -368,6 +382,8 @@ fun WordRibbonBar(
                         onClick = onToggleBold
                     )
 
+                    Spacer(modifier = Modifier.width(2.dp))
+
                     // Underline toggle
                     CompactFormatButton(
                         icon = Icons.Default.FormatUnderlined,
@@ -376,6 +392,8 @@ fun WordRibbonBar(
                         testTag = "tool_underline",
                         onClick = onToggleUnderline
                     )
+
+                    Spacer(modifier = Modifier.width(3.dp))
 
                     // Font size stepper: - [14] +
                     Surface(
@@ -390,19 +408,20 @@ fun WordRibbonBar(
                                     .minimumInteractiveComponentSize()
                                     .testTag("tool_size_down")
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "تصغير الخط", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Remove, contentDescription = "تصغير الخط", modifier = Modifier.size(16.dp))
                             }
-                            TextButton(
-                                onClick = onOpenFontSizePicker,
-                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onOpenFontSizePicker() }
+                                    .padding(horizontal = 4.dp)
                                     .testTag("tool_font_size_picker")
                             ) {
                                 Text(
                                     text = "${state.activeFontSizeDisplaySp.roundToInt()}",
                                     fontFamily = CairoFontFamily,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -413,60 +432,179 @@ fun WordRibbonBar(
                                     .minimumInteractiveComponentSize()
                                     .testTag("tool_size_up")
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "تكبير الخط", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Add, contentDescription = "تكبير الخط", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
 
-                    // Superscript x²
-                    CompactFormatButton(
-                        icon = Icons.Default.Superscript,
-                        contentDescription = "أس x²",
-                        active = state.selectedItem == null && state.wordTypingSuperscript,
-                        testTag = "tool_superscript",
-                        onClick = onToggleSuperscript
-                    )
+                    // Overflow formatting menu: x², x₂, spacing, font size picker
+                    Box {
+                        CompactFormatButton(
+                            icon = Icons.Default.MoreHoriz,
+                            contentDescription = "تنسيقات إضافية",
+                            active = moreFormatExpanded || state.wordTypingSuperscript || state.wordTypingSubscript,
+                            testTag = "tool_more_format",
+                            onClick = { moreFormatExpanded = true }
+                        )
+                        DropdownMenu(
+                            expanded = moreFormatExpanded,
+                            onDismissRequest = { moreFormatExpanded = false }
+                        ) {
+                            RibbonMenuItem("اختيار حجم الخط بدقة", Icons.Default.Tune) {
+                                moreFormatExpanded = false; onOpenFontSizePicker()
+                            }
+                            RibbonMenuItem(
+                                if (state.wordTypingSuperscript) "إلغاء الأس x²" else "أس علوي x²",
+                                Icons.Default.Superscript
+                            ) {
+                                moreFormatExpanded = false; onToggleSuperscript()
+                            }
+                            RibbonMenuItem(
+                                if (state.wordTypingSubscript) "إلغاء الدليل x₂" else "دليل سفلي x₂",
+                                Icons.Default.Subscript
+                            ) {
+                                moreFormatExpanded = false; onToggleSubscript()
+                            }
+                            RibbonMenuItem("تباعد الأسطر والنصوص", Icons.Default.FormatLineSpacing) {
+                                moreFormatExpanded = false; onOpenSpacing()
+                            }
+                        }
+                    }
+                }
+            }
 
-                    // Subscript x₂
-                    CompactFormatButton(
-                        icon = Icons.Default.Subscript,
-                        contentDescription = "دليل x₂",
-                        active = state.selectedItem == null && state.wordTypingSubscript,
-                        testTag = "tool_subscript",
-                        onClick = onToggleSubscript
-                    )
+            // Row 3: Grouped Zoom + Digits Toggle (١٢٣ / 123) + AI + Pages (NO scattered horizontal scrolling!)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Zoom Controls
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onZoomOut,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("paper_zoom_out")
+                        ) {
+                            Icon(Icons.Default.ZoomOut, contentDescription = "تصغير الورقة", modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = "${(state.paperZoom * 100).roundToInt()}%",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        IconButton(
+                            onClick = onZoomIn,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("paper_zoom_in")
+                        ) {
+                            Icon(Icons.Default.ZoomIn, contentDescription = "تكبير الورقة", modifier = Modifier.size(18.dp))
+                        }
+                    }
 
-                    // Line / Letter spacing
-                    CompactFormatButton(
-                        icon = Icons.Default.FormatLineSpacing,
-                        contentDescription = "تباعد الأسطر",
-                        active = false,
-                        testTag = "tool_spacing",
-                        onClick = onOpenSpacing
-                    )
+                    // Visible one-tap Arabic / English digits toggle (١٢٣ / 123)
+                    OutlinedButton(
+                        onClick = onToggleEnglishDigits,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (state.englishDigits) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                Color.Transparent
+                            }
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tool_toggle_digits")
+                    ) {
+                        Text(
+                            text = if (state.englishDigits) "123" else "١٢٣",
+                            fontFamily = CairoFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
 
-                    // Quick AI button right on Home bar for fast teacher access
+                    // Quick AI photo->text shortcut right next to Zoom & Digits
                     OutlinedButton(
                         onClick = onOpenAiPhotoToText,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.tertiary
-                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("tool_ai_photo_ocr")
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "صورة←نص",
                             fontFamily = CairoFontFamily,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
+                    }
+
+                    // Compact Pages Switcher Dropdown (no horizontal scroll!)
+                    Box {
+                        TextButton(
+                            onClick = { pagesMenuExpanded = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("pages_dropdown_button")
+                        ) {
+                            Text(
+                                text = "ص ${state.currentPageIndex + 1}/${state.document.pages.size}",
+                                fontFamily = CairoFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(15.dp))
+                        }
+                        DropdownMenu(
+                            expanded = pagesMenuExpanded,
+                            onDismissRequest = { pagesMenuExpanded = false }
+                        ) {
+                            state.document.pages.forEachIndexed { idx, _ ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "صفحة ${idx + 1}",
+                                            fontFamily = CairoFontFamily,
+                                            fontWeight = if (idx == state.currentPageIndex) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (idx == state.currentPageIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        pagesMenuExpanded = false
+                                        onSelectPage(idx)
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                            RibbonMenuItem("إضافة صفحة جديدة", Icons.Default.NoteAdd) {
+                                pagesMenuExpanded = false
+                                onAddPage()
+                            }
+                        }
                     }
                 }
             }
@@ -493,7 +631,7 @@ private fun RibbonTabButton(
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -540,13 +678,13 @@ private fun CompactFormatButton(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
     }

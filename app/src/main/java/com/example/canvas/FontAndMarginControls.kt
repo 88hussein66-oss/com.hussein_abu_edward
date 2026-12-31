@@ -61,11 +61,12 @@ import kotlin.math.roundToInt
 fun FontPickerDialog(
     currentFontKey: String,
     totalPages: Int,
+    scopeHintLabel: String = "للكتابة الجديدة فقط (مثل Word)",
     onSelectFont: (font: ExamFontOption, applyAllPages: Boolean, applyHeaderFooter: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var applyAllPages by remember { mutableStateOf(true) }
-    var applyHeaderFooter by remember { mutableStateOf(true) }
+    var applyAllPages by remember { mutableStateOf(false) }
+    var applyHeaderFooter by remember { mutableStateOf(false) }
     val activeFont = remember(currentFontKey) { ExamFontOption.fromKey(currentFontKey) }
 
     AlertDialog(
@@ -96,23 +97,44 @@ fun FontPickerDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (totalPages > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { applyAllPages = !applyAllPages }
-                            .heightIn(min = 48.dp)
-                            .testTag("font_apply_all_pages"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = applyAllPages, onCheckedChange = { applyAllPages = it })
-                        Text(
-                            text = "تطبيق الخط على جميع الصفحات ($totalPages)",
-                            fontFamily = CairoFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (applyAllPages) {
+                            "النطاق: تعميم على جميع الصفحات ($totalPages)"
+                        } else {
+                            "النطاق: $scopeHintLabel"
+                        },
+                        fontFamily = CairoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { applyAllPages = !applyAllPages }
+                        .heightIn(min = 48.dp)
+                        .testTag("font_apply_all_pages"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = applyAllPages, onCheckedChange = { applyAllPages = it })
+                    Text(
+                        text = if (totalPages > 1) {
+                            "تعميم الخط على جميع الصفحات ($totalPages)"
+                        } else {
+                            "تعميم الخط على كامل الصفحة"
+                        },
+                        fontFamily = CairoFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 Row(
                     modifier = Modifier

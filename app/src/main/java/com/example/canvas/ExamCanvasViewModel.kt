@@ -17,6 +17,7 @@ import java.util.UUID
 
 import androidx.compose.ui.text.TextRange
 import com.example.ui.theme.ExamFontOption
+import com.example.util.ArabicAndMathSymbols
 import com.example.util.DocxImporter
 
 data class ExamCanvasUiState(
@@ -31,6 +32,7 @@ data class ExamCanvasUiState(
     val wordTypingSuperscript: Boolean = false,
     val wordTypingSubscript: Boolean = false,
     val wordTypingFontSizeSp: Float? = null,
+    val wordTypingFontFamilyName: String? = null,
     val wordFocusRequestToken: Int = 0,
     val pendingWordMathFocusOffset: Int? = null,
     val englishDigits: Boolean = false,
@@ -71,6 +73,19 @@ data class ExamCanvasUiState(
             }
             ?: wordTypingFontSizeSp
             ?: currentPage.wordFontSizeSp
+
+    val activeFontFamilyNameDisplay: String
+        get() = selectedItem?.fontFamilyName
+            ?: run {
+                val sel = effectiveWordSelection
+                if (sel.end > sel.start) {
+                    val s = minOf(sel.start, sel.end)
+                    val e = maxOf(sel.start, sel.end)
+                    currentPage.wordSpans.firstOrNull { it.end > s && it.start < e && it.fontFamilyName != null }?.fontFamilyName
+                } else null
+            }
+            ?: wordTypingFontFamilyName
+            ?: currentPage.fontFamilyName
 
     val isCurrentBoldActive: Boolean
         get() = when {
@@ -283,7 +298,8 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                         state.wordTypingUnderline ||
                         state.wordTypingSuperscript ||
                         state.wordTypingSubscript ||
-                        state.wordTypingFontSizeSp != null
+                        state.wordTypingFontSizeSp != null ||
+                        state.wordTypingFontFamilyName != null
                     )
             ) {
                 updatedSpans = ExamRichTextFormat.applyStyleToRange(
@@ -292,6 +308,7 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
                     rangeStart = insStart,
                     rangeEnd = insEnd,
                     setFontSizeSp = state.wordTypingFontSizeSp,
+                    setFontFamilyName = state.wordTypingFontFamilyName,
                     setBold = if (state.wordTypingBold) true else null,
                     setUnderline = if (state.wordTypingUnderline) true else null,
                     setSuperscript = if (state.wordTypingSuperscript) true else null,
@@ -819,24 +836,97 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
         applyToAllPages: Boolean = false,
         applyToHeaderFooter: Boolean = false
     ) {
-        val doc = _uiState.value.document
-        val currIdx = _uiState.value.currentPageIndex.coerceIn(doc.pages.indices)
-        val updatedPages = doc.pages.mapIndexed { idx, p ->
-            if (applyToAllPages || idx == currIdx) p.copy(fontFamilyName = fontOption.name) else p
-        }
+        val state = _uiState.value
+        val doc = state.document
+        val currIdx = state.currentPageIndex.coerceIn(doc.pages.indices)
+        val page = doc.pages[currIdx]
+        val selItem = state.selectedItem
+        val sel = state.effectiveWordSelection
+        val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
+        val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
+
+        // Optionally update header/footer independently if requested
         val updatedHf = if (applyToHeaderFooter) {
             doc.headerFooter.copy(fontFamilyName = fontOption.name)
         } else {
             doc.headerFooter
         }
+
+        // Case 1: Floating TEXT / TABLE item selected (unless user explicitly asked for All Pages)
+        if (!applyToAllPages && selItem != null && (selItem.type == ExamItemType.TEXT || selItem.type == ExamItemType.TABLE)) {
+            val updatedItems = page.items.map {
+                if (it.id == selItem.id) it.copy(fontFamilyName = fontOption.name) else it
+            }
+            val updatedPages = doc.pages.toMutableList().apply {
+                this[currIdx] = page.copy(items = updatedItems)
+            }
+            persistActive(doc.copy(headerFooter = updatedHf, pages = updatedPages))
+            _uiState.update { it.copy(statusMessage = "تم تغيير خط العنصر المحدد إلى ${fontOption.labelAr}") }
+            return
+        }
+
+        // Case 2: Text range selected inside Word body (Word behavior: apply ONLY to selected part!)
+        if (!applyToAllPages && e > s) {
+            val nextSpans = ExamRichTextFormat.applyStyleToRange(
+                spans = page.wordSpans,
+                textLength = page.wordBody.length,
+                rangeStart = s,
+                rangeEnd = e,
+                setFontFamilyName = fontOption.name
+            )
+            val updatedPages = doc.pages.toMutableList().apply {
+                this[currIdx] = page.copy(wordSpans = nextSpans)
+            }
+            persistActive(doc.copy(headerFooter = updatedHf, pages = updatedPages))
+            _uiState.update {
+                it.copy(
+                    wordTypingFontFamilyName = fontOption.name,
+                    statusMessage = "تم تغيير خط الجزء المحدد فقط إلى ${fontOption.labelAr}"
+                )
+            }
+            return
+        }
+
+        // Case 3: No selection, page already has text, user didn't check "All Pages" -> apply to NEW typing ONLY (like Word!)
+        if (!applyToAllPages && page.wordBody.isNotBlank()) {
+            if (applyToHeaderFooter) {
+                persistActive(doc.copy(headerFooter = updatedHf))
+            }
+            _uiState.update {
+                it.copy(
+                    wordTypingFontFamilyName = fontOption.name,
+                    statusMessage = "خط الكتابة الجديدة: ${fontOption.labelAr} — لتغيير نص موجود حدده أولاً"
+                )
+            }
+            return
+        }
+
+        // Case 4: Empty page OR explicit "Apply to all pages" -> set page/document base font
+        val updatedPages = doc.pages.mapIndexed { idx, p ->
+            if (applyToAllPages || idx == currIdx) {
+                val clearedSpans = if (applyToAllPages) {
+                    ExamRichTextFormat.normalizeSpans(p.wordSpans.map { it.copy(fontFamilyName = null) })
+                } else {
+                    p.wordSpans
+                }
+                p.copy(fontFamilyName = fontOption.name, wordSpans = clearedSpans)
+            } else {
+                p
+            }
+        }
         persistActive(doc.copy(headerFooter = updatedHf, pages = updatedPages))
         val scopeMsg = when {
-            applyToAllPages && applyToHeaderFooter -> "على المستند والهوامش"
+            applyToAllPages && applyToHeaderFooter -> "على جميع الصفحات والهوامش"
             applyToAllPages -> "على جميع الصفحات"
             applyToHeaderFooter -> "على الصفحة والهوامش"
-            else -> "على الصفحة الحالية"
+            else -> "للصفحة الحالية"
         }
-        _uiState.update { it.copy(statusMessage = "تم اختيار خط ${fontOption.labelAr} $scopeMsg") }
+        _uiState.update {
+            it.copy(
+                wordTypingFontFamilyName = null,
+                statusMessage = "تم اختيار خط ${fontOption.labelAr} $scopeMsg"
+            )
+        }
     }
 
     fun updatePageMargins(
@@ -2135,14 +2225,58 @@ class ExamCanvasViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleEnglishDigits() {
-        val next = !_uiState.value.englishDigits
+        val state = _uiState.value
+        val next = !state.englishDigits
+        val page = state.currentPage
+        val sel = state.effectiveWordSelection
+        val s = minOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
+        val e = maxOf(sel.start, sel.end).coerceIn(0, page.wordBody.length)
+        if (e > s) {
+            val slice = page.wordBody.substring(s, e)
+            val converted = if (next) {
+                ArabicAndMathSymbols.toEnglishNumerals(slice)
+            } else {
+                ArabicAndMathSymbols.toArabicNumerals(slice)
+            }
+            if (converted != slice) {
+                val updatedBody = page.wordBody.substring(0, s) + converted + page.wordBody.substring(e)
+                val updatedSpans = ExamRichTextFormat.adjustSpansForTextEdit(page.wordSpans, page.wordBody, updatedBody)
+                updateCurrentPage { it.copy(wordBody = updatedBody, wordSpans = updatedSpans) }
+            }
+        }
         _uiState.update {
             it.copy(
                 englishDigits = next,
-                statusMessage = if (next) "الأرقام الافتراضية: الإنكليزية (0-9)" else "الأرقام الافتراضية: العربية (٠-٩)"
+                statusMessage = if (next) {
+                    if (e > s) "تم تحويل أرقام الجزء المحدد للإنكليزية (0-9)" else "الأرقام الآن: إنكليزية (0-9)"
+                } else {
+                    if (e > s) "تم تحويل أرقام الجزء المحدد للعربية (٠-٩)" else "الأرقام الآن: عربية (٠-٩)"
+                }
             )
         }
         repository.saveEnglishDigits(next)
+    }
+
+    fun convertCurrentPageDigits(toEnglish: Boolean) {
+        val page = _uiState.value.currentPage
+        val body = page.wordBody
+        val convertedBody = if (toEnglish) {
+            ArabicAndMathSymbols.toEnglishNumerals(body)
+        } else {
+            ArabicAndMathSymbols.toArabicNumerals(body)
+        }
+        updateCurrentPage { it.copy(wordBody = convertedBody) }
+        _uiState.update {
+            it.copy(
+                englishDigits = toEnglish,
+                statusMessage = if (toEnglish) {
+                    "تم تحويل أرقام الصفحة الحالية إلى إنكليزية (0-9)"
+                } else {
+                    "تم تحويل أرقام الصفحة الحالية إلى عربية (٠-٩)"
+                }
+            )
+        }
+        repository.saveEnglishDigits(toEnglish)
     }
 
     fun togglePdfBorder() {

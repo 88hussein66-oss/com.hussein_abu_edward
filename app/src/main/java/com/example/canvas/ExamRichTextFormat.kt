@@ -14,10 +14,12 @@ import android.text.style.UnderlineSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.ExamFontOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,16 +31,18 @@ data class WordSpanStyle(
     val start: Int,
     val end: Int,
     val fontSizeSp: Float? = null,
+    val fontFamilyName: String? = null,
     val bold: Boolean = false,
     val underline: Boolean = false,
     val superscript: Boolean = false,
     val subscript: Boolean = false
 ) {
     fun isEmptyEffect(): Boolean =
-        fontSizeSp == null && !bold && !underline && !superscript && !subscript
+        fontSizeSp == null && fontFamilyName == null && !bold && !underline && !superscript && !subscript
 
     fun hasSameStyleAs(other: WordSpanStyle): Boolean =
         fontSizeSp == other.fontSizeSp &&
+            fontFamilyName == other.fontFamilyName &&
             bold == other.bold &&
             underline == other.underline &&
             superscript == other.superscript &&
@@ -55,6 +59,7 @@ object ExamRichTextFormat {
             obj.put("start", s.start)
             obj.put("end", s.end)
             if (s.fontSizeSp != null) obj.put("fontSizeSp", s.fontSizeSp.toDouble())
+            if (s.fontFamilyName != null) obj.put("fontFamilyName", s.fontFamilyName)
             if (s.bold) obj.put("bold", true)
             if (s.underline) obj.put("underline", true)
             if (s.superscript) obj.put("superscript", true)
@@ -77,10 +82,12 @@ object ExamRichTextFormat {
             } else {
                 null
             }
+            val ff = obj.optString("fontFamilyName", "").takeIf { it.isNotBlank() }
             val span = WordSpanStyle(
                 start = start,
                 end = end,
                 fontSizeSp = sz,
+                fontFamilyName = ff,
                 bold = obj.optBoolean("bold", false),
                 underline = obj.optBoolean("underline", false),
                 superscript = obj.optBoolean("superscript", false),
@@ -152,6 +159,8 @@ object ExamRichTextFormat {
         rangeEnd: Int,
         setFontSizeSp: Float? = null,
         clearFontSize: Boolean = false,
+        setFontFamilyName: String? = null,
+        clearFontFamily: Boolean = false,
         setBold: Boolean? = null,
         setUnderline: Boolean? = null,
         setSuperscript: Boolean? = null,
@@ -191,6 +200,11 @@ object ExamRichTextFormat {
                         clearFontSize -> null
                         setFontSizeSp != null -> setFontSizeSp.coerceIn(1f, 72f)
                         else -> existing.fontSizeSp
+                    },
+                    fontFamilyName = when {
+                        clearFontFamily -> null
+                        setFontFamilyName != null -> setFontFamilyName
+                        else -> existing.fontFamilyName
                     },
                     bold = setBold ?: existing.bold,
                     underline = setUnderline ?: existing.underline,
@@ -249,7 +263,8 @@ object ExamRichTextFormat {
         baseBold: Boolean,
         baseUnderline: Boolean,
         scale: Float,
-        baseColor: Color
+        baseColor: Color,
+        baseFontFamily: FontFamily? = null
     ): AnnotatedString {
         val builder = AnnotatedString.Builder(text)
         val clampedBase = baseFontSizeSp.coerceIn(1f, 72f)
@@ -258,6 +273,7 @@ object ExamRichTextFormat {
                 style = SpanStyle(
                     color = baseColor,
                     fontSize = (clampedBase * scale).coerceAtLeast(1f).sp,
+                    fontFamily = baseFontFamily,
                     fontWeight = if (baseBold) FontWeight.Bold else FontWeight.Normal,
                     textDecoration = if (baseUnderline) TextDecoration.Underline else TextDecoration.None
                 ),
@@ -277,10 +293,12 @@ object ExamRichTextFormat {
                 span.subscript -> BaselineShift(-0.26f)
                 else -> BaselineShift.None
             }
+            val spanFamily = span.fontFamilyName?.let { ExamFontOption.fromKey(it).composeFamily } ?: baseFontFamily
             builder.addStyle(
                 style = SpanStyle(
                     color = baseColor,
                     fontSize = finalSp,
+                    fontFamily = spanFamily,
                     fontWeight = if (span.bold || baseBold) FontWeight.Bold else FontWeight.Normal,
                     textDecoration = if (span.underline || baseUnderline) TextDecoration.Underline else null,
                     baselineShift = shift
@@ -307,7 +325,8 @@ object ExamRichTextFormat {
         baseFontSizePt: Float,
         baseBold: Boolean,
         baseUnderline: Boolean,
-        boldTypeface: Typeface? = null
+        boldTypeface: Typeface? = null,
+        resolveTypefacePair: ((String?) -> Pair<Typeface, Typeface>)? = null
     ): SpannableStringBuilder {
         val ssb = SpannableStringBuilder(text)
         if (text.isEmpty()) return ssb
@@ -318,7 +337,11 @@ object ExamRichTextFormat {
             val s = span.start.coerceIn(0, text.length)
             val e = span.end.coerceIn(0, text.length)
             if (e <= s) continue
-            if (span.bold && !baseBold) {
+            val isBold = span.bold || baseBold
+            if (span.fontFamilyName != null && resolveTypefacePair != null) {
+                val (regTf, bldTf) = resolveTypefacePair(span.fontFamilyName)
+                ssb.setSpan(ExactTypefaceSpan(if (isBold) bldTf else regTf), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (span.bold && !baseBold) {
                 if (boldTypeface != null) {
                     ssb.setSpan(ExactTypefaceSpan(boldTypeface), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 } else {
@@ -344,7 +367,6 @@ object ExamRichTextFormat {
                 ssb.setSpan(RelativeSizeSpan(0.66f), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        // Keep compiler happy about baseFontSizePt being explicit default scale context
         @Suppress("UNUSED_VARIABLE")
         val _unused = baseFontSizePt
         return ssb

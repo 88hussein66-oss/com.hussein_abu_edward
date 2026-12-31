@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
 import com.example.ui.theme.CairoFontFamily
+import com.example.ui.theme.ExamFontOption
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -184,9 +185,10 @@ fun ExamCanvasItemView(
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
+                    val textItemFont = item.fontFamilyName?.let { ExamFontOption.fromKey(it).composeFamily } ?: pageFontFamily
                     Text(
                         text = item.text,
-                        fontFamily = pageFontFamily,
+                        fontFamily = textItemFont,
                         fontSize = scaledSp.sp,
                         lineHeight = lineHeightSp.sp,
                         letterSpacing = (item.letterSpacingSp * scale).sp,
@@ -296,7 +298,7 @@ fun ExamCanvasItemView(
                         isSelected = isSelected,
                         onResizeTableCol = onResizeTableCol,
                         onResizeTableRow = onResizeTableRow,
-                        fontFamily = pageFontFamily
+                        fontFamily = item.fontFamilyName?.let { ExamFontOption.fromKey(it).composeFamily } ?: pageFontFamily
                     )
                     if (isSelected) {
                         ResizeCornerHandle(

@@ -408,9 +408,19 @@ fun ExamCanvasScreen(
         }
 
         ActiveCanvasDialog.FontPicker -> {
+            val selItem = state.selectedItem
+            val hasRangeSelection = state.effectiveWordSelection.end > state.effectiveWordSelection.start
+            val scopeLabel = when {
+                selItem != null && (selItem.type == ExamItemType.TEXT || selItem.type == ExamItemType.TABLE) ->
+                    "العنصر المحدد فقط"
+                hasRangeSelection -> "الجزء المحدد من النص فقط"
+                state.currentPage.wordBody.isBlank() -> "بداية الكتابة في هذه الصفحة"
+                else -> "الكتابة الجديدة فقط (مثل Word)"
+            }
             FontPickerDialog(
-                currentFontKey = state.currentPage.fontFamilyName,
+                currentFontKey = state.activeFontFamilyNameDisplay,
                 totalPages = state.document.pages.size,
+                scopeHintLabel = scopeLabel,
                 onSelectFont = { font, applyAll, applyHf ->
                     viewModel.setFontFamily(
                         fontOption = font,
@@ -838,6 +848,9 @@ fun ExamCanvasScreen(
                 onToggleSuperscript = { viewModel.toggleWordSuperscript() },
                 onToggleSubscript = { viewModel.toggleWordSubscript() },
                 onOpenSpacing = { activeDialog = ActiveCanvasDialog.TextSpacing },
+                onZoomOut = { viewModel.adjustPaperZoom(-0.12f) },
+                onZoomIn = { viewModel.adjustPaperZoom(0.12f) },
+                onSelectPage = { idx -> viewModel.selectPage(idx, requestScroll = true) },
                 onOpenAiPhotoToText = { activeDialog = ActiveCanvasDialog.AiPhotoToText },
                 onPickImage = {
                     addImageLauncher.launch(
@@ -917,7 +930,9 @@ fun ExamCanvasScreen(
                     }
                 },
                 onTogglePdfBorder = { viewModel.togglePdfBorder() },
-                onToggleEnglishDigits = { viewModel.toggleEnglishDigits() }
+                onToggleEnglishDigits = { viewModel.toggleEnglishDigits() },
+                onConvertPageDigitsToArabic = { viewModel.convertCurrentPageDigits(toEnglish = false) },
+                onConvertPageDigitsToEnglish = { viewModel.convertCurrentPageDigits(toEnglish = true) }
             )
 
             // Margin & Header/Footer Drag Mode Banner
@@ -1084,54 +1099,7 @@ fun ExamCanvasScreen(
                 }
             }
 
-            // Continuous Word-like Page Strip + Zoom Controls
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { viewModel.adjustPaperZoom(-0.12f) },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("paper_zoom_out")
-                    ) {
-                        Icon(Icons.Default.ZoomOut, contentDescription = "تصغير الورقة", modifier = Modifier.size(19.dp))
-                    }
-                    Text(
-                        text = "${(state.paperZoom * 100).roundToInt()}%",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    IconButton(
-                        onClick = { viewModel.adjustPaperZoom(0.12f) },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("paper_zoom_in")
-                    ) {
-                        Icon(Icons.Default.ZoomIn, contentDescription = "تكبير الورقة", modifier = Modifier.size(19.dp))
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "الصفحات (${state.document.pages.size}):",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    state.document.pages.forEachIndexed { idx, _ ->
-                        FilterChip(
-                            selected = idx == state.currentPageIndex,
-                            onClick = { viewModel.selectPage(idx, requestScroll = true) },
-                            label = { Text("${idx + 1}", fontSize = 11.5.sp) }
-                        )
-                    }
-                }
-            }
+            // Zoom, digits toggle, AI shortcut, and page selector are now unified inside WordRibbonBar above!
 
             if (state.tableDrawMode) {
                 Surface(

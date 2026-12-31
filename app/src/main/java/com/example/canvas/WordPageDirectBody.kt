@@ -421,7 +421,8 @@ fun WordPageDirectBody(
                             baseBold = page.wordBold,
                             baseUnderline = page.wordUnderline,
                             scale = scale,
-                            baseColor = Color(0xFF0F172A)
+                            baseColor = Color(0xFF0F172A),
+                            baseFontFamily = pageFontFamily
                         )
                         val measured = textMeasurer.measure(
                             text = styled,
@@ -475,7 +476,8 @@ fun WordPageDirectBody(
                                 baseBold = page.wordBold,
                                 baseUnderline = page.wordUnderline,
                                 scale = scale,
-                                baseColor = Color(0xFF0F172A)
+                                baseColor = Color(0xFF0F172A),
+                                baseFontFamily = pageFontFamily
                             )
                             val currMeasured = textMeasurer.measure(
                                 text = currStyled,
@@ -608,7 +610,8 @@ fun WordPageDirectBody(
                                 baseBold = page.wordBold,
                                 baseUnderline = page.wordUnderline,
                                 scale = scale,
-                                baseColor = Color(0xFF0F172A)
+                                baseColor = Color(0xFF0F172A),
+                                baseFontFamily = pageFontFamily
                             )
                             TransformedText(styled, OffsetMapping.Identity)
                         }

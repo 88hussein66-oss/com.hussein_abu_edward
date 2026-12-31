@@ -64,10 +64,15 @@ object ExamCanvasPdfExporter {
         drawBorder: Boolean = true
     ): File {
         val pdf = PdfDocument()
-        val (hfRegularTf, hfBoldTf) = loadFontPair(context, documentModel.headerFooter.fontFamilyName)
+        val fontPairCache = mutableMapOf<String, Pair<Typeface, Typeface>>()
+        val resolveFontPair: (String?) -> Pair<Typeface, Typeface> = { rawKey ->
+            val key = rawKey?.takeIf { it.isNotBlank() } ?: documentModel.headerFooter.fontFamilyName
+            fontPairCache.getOrPut(key) { loadFontPair(context, key) }
+        }
+        val (hfRegularTf, hfBoldTf) = resolveFontPair(documentModel.headerFooter.fontFamilyName)
 
         documentModel.pages.forEachIndexed { pageIndex, page ->
-            val (pageRegularTf, pageBoldTf) = loadFontPair(context, page.fontFamilyName)
+            val (pageRegularTf, pageBoldTf) = resolveFontPair(page.fontFamilyName)
             val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
             val pdfPage = pdf.startPage(pageInfo)
             drawPage(
@@ -81,6 +86,7 @@ object ExamCanvasPdfExporter {
                 boldTypeface = pageBoldTf,
                 hfRegularTypeface = hfRegularTf,
                 hfBoldTypeface = hfBoldTf,
+                resolveTypefacePair = { key -> resolveFontPair(key ?: page.fontFamilyName) },
                 drawBorder = drawBorder
             )
             pdf.finishPage(pdfPage)
@@ -210,6 +216,7 @@ object ExamCanvasPdfExporter {
         boldTypeface: Typeface = Typeface.create(baseTypeface, Typeface.BOLD),
         hfRegularTypeface: Typeface = baseTypeface,
         hfBoldTypeface: Typeface = boldTypeface,
+        resolveTypefacePair: ((String?) -> Pair<Typeface, Typeface>)? = null,
         drawBorder: Boolean
     ) {
         // Pure white A4 background
@@ -232,17 +239,36 @@ object ExamCanvasPdfExporter {
         val orderedItems = page.items.sortedBy { it.zIndex }
         // 1. Items layered behind text (zIndex < 0)
         for (item in orderedItems.filter { it.zIndex < 0 }) {
-            drawSinglePdfItem(canvas, item, baseTypeface, boldTypeface)
+            val (itemReg, itemBold) = if (item.fontFamilyName != null && resolveTypefacePair != null) {
+                resolveTypefacePair(item.fontFamilyName)
+            } else {
+                baseTypeface to boldTypeface
+            }
+            drawSinglePdfItem(canvas, item, itemReg, itemBold)
         }
 
-        // 2. Direct Word-like body text (with spans, font size 1..72, superscripts, underline, inline math)
+        // 2. Direct Word-like body text (with spans, font family, font size 1..72, superscripts, underline, inline math)
         if (page.wordBody.isNotBlank()) {
-            drawWordBodyPdf(canvas, page, headerFooter, isFirstPage, isLastPage, baseTypeface, boldTypeface)
+            drawWordBodyPdf(
+                canvas = canvas,
+                page = page,
+                hf = headerFooter,
+                isFirstPage = isFirstPage,
+                isLastPage = isLastPage,
+                baseTypeface = baseTypeface,
+                boldTypeface = boldTypeface,
+                resolveTypefacePair = resolveTypefacePair
+            )
         }
 
         // 3. Foreground floating items (zIndex >= 0)
         for (item in orderedItems.filter { it.zIndex >= 0 }) {
-            drawSinglePdfItem(canvas, item, baseTypeface, boldTypeface)
+            val (itemReg, itemBold) = if (item.fontFamilyName != null && resolveTypefacePair != null) {
+                resolveTypefacePair(item.fontFamilyName)
+            } else {
+                baseTypeface to boldTypeface
+            }
+            drawSinglePdfItem(canvas, item, itemReg, itemBold)
         }
     }
 
@@ -937,7 +963,8 @@ object ExamCanvasPdfExporter {
         isFirstPage: Boolean,
         isLastPage: Boolean,
         baseTypeface: Typeface,
-        boldTypeface: Typeface
+        boldTypeface: Typeface,
+        resolveTypefacePair: ((String?) -> Pair<Typeface, Typeface>)? = null
     ) {
         val margins = ExamPageMargins.resolve(
             page = page,
@@ -988,7 +1015,8 @@ object ExamCanvasPdfExporter {
                     baseFontSizePt = fontSizePt,
                     baseBold = page.wordBold,
                     baseUnderline = page.wordUnderline,
-                    boldTypeface = boldTypeface
+                    boldTypeface = boldTypeface,
+                    resolveTypefacePair = resolveTypefacePair
                 )
             )
             if (spanned.isNotEmpty()) {

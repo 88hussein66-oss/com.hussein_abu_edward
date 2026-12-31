@@ -198,6 +198,7 @@ data class ExamItem(
     val sizeSp: Float = 16f, // Base size on a 595pt A4 reference page (1..72)
     val bold: Boolean = false,
     val isUnderlined: Boolean = false,
+    val fontFamilyName: String? = null,
     val lineSpacingMultiplier: Float = 1.25f,
     val letterSpacingSp: Float = 0f,
     val colorHex: String = "#000000",
@@ -654,6 +655,7 @@ object ExamCanvasJson {
         put("sizeSp", item.sizeSp.toDouble())
         put("bold", item.bold)
         put("isUnderlined", item.isUnderlined)
+        if (item.fontFamilyName != null) put("fontFamilyName", item.fontFamilyName)
         put("lineSpacingMultiplier", item.lineSpacingMultiplier.toDouble())
         put("letterSpacingSp", item.letterSpacingSp.toDouble())
         put("colorHex", item.colorHex)
@@ -720,6 +722,7 @@ object ExamCanvasJson {
             sizeSp = obj.optDouble("sizeSp", 16.0).toFloat().coerceIn(1f, 72f),
             bold = obj.optBoolean("bold", false),
             isUnderlined = obj.optBoolean("isUnderlined", false),
+            fontFamilyName = obj.optString("fontFamilyName", "").takeIf { it.isNotBlank() },
             lineSpacingMultiplier = obj.optDouble("lineSpacingMultiplier", 1.25).toFloat().coerceIn(0.85f, 3.0f),
             letterSpacingSp = obj.optDouble("letterSpacingSp", 0.0).toFloat().coerceIn(-1.5f, 8.0f),
             colorHex = obj.optString("colorHex", "#000000"),

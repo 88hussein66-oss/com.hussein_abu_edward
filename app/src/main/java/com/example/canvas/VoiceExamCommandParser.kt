@@ -270,8 +270,8 @@ object VoiceExamCommandParser {
             }
         }
 
-        // Explicit: "كسر 3 على 5" / "كسر ثلاثة على خمسة" / "كسر بسط 2 مقام 7"
-        val explicitRegex = Regex("""(?:كسر\s+)?(?:البسط\s+|بسط\s+)?(.+?)\s+(?:على|علي|تقسيم|المقام|مقام)\s+(.+)""")
+        // Explicit or implicit: "3 على 4" / "5 تقسم 7" / "كسر ثلاثة على خمسة" / "كسر بسط 2 مقام 7"
+        val explicitRegex = Regex("""(?:كسر\s+)?(?:البسط\s+|بسط\s+)?(.+?)\s+(?:على|علي|تقسيم|تقسم|قسمة|قسمه|المقام|مقام)\s+(.+)""")
         if (hasFractionKeyword) {
             val afterKeyword = stripped.replaceFirst(Regex("""^كسر\s*"""), "").trim()
             val match = explicitRegex.find(afterKeyword)
@@ -297,6 +297,20 @@ object VoiceExamCommandParser {
                 return VoiceCanvasCommand.InsertFraction(
                     numerator = formatDigits("3", englishDigits),
                     denominator = formatDigits("5", englishDigits)
+                )
+            }
+        }
+
+        // Keyword-less spoken fraction: "3 على 4" / "5 تقسم 7" / "ثلاثة على أربعة" / "three over four"
+        val implicitMatch = Regex("""^(.+?)\s+(?:على|علي|تقسيم|تقسم|قسمة|قسمه|over|divided\s+by)\s+(.+)$""", RegexOption.IGNORE_CASE)
+            .find(stripped)
+        if (implicitMatch != null) {
+            val n = extractNumberString(implicitMatch.groupValues[1])
+            val d = extractNumberString(implicitMatch.groupValues[2])
+            if (n != null && d != null) {
+                return VoiceCanvasCommand.InsertFraction(
+                    numerator = formatDigits(n, englishDigits),
+                    denominator = formatDigits(d, englishDigits)
                 )
             }
         }
@@ -587,20 +601,20 @@ object VoiceExamCommandParser {
         "الفين" to 2000, "ألفين" to 2000, "الفان" to 2000, "ألفان" to 2000
     )
 
-    // Strict cardinal counting tokens for standalone multi-char dictation replacement
-    // (excludes "أحد"/"احد"/"واحدة" alone so natural Arabic words like "أحد الطلاب" stay intact)
+    // Strict cardinal counting tokens for standalone voice/dictation replacement
+    // (excludes "أحد"/"احد" alone so natural Arabic words like "أحد الطلاب" stay intact)
     private val standaloneCardinalUnits = mapOf(
         "صفر" to 0,
-        "واحد" to 1,
-        "اثنان" to 2, "اثنين" to 2, "تنين" to 2,
-        "ثلاثة" to 3, "ثلاثه" to 3, "تلاتة" to 3,
-        "أربعة" to 4, "اربعة" to 4, "أربعه" to 4, "اربعه" to 4,
-        "خمسة" to 5, "خمسه" to 5,
-        "ستة" to 6, "سته" to 6,
-        "سبعة" to 7, "سبعه" to 7,
-        "ثمانية" to 8, "ثمانيه" to 8, "تمانية" to 8,
-        "تسعة" to 9, "تسعه" to 9,
-        "عشرة" to 10, "عشره" to 10
+        "واحد" to 1, "واحدة" to 1, "واحده" to 1,
+        "اثنان" to 2, "اثنين" to 2, "اثنتان" to 2, "اثنتين" to 2, "تنين" to 2,
+        "ثلاثة" to 3, "ثلاثه" to 3, "ثلاث" to 3, "تلاتة" to 3, "تلات" to 3,
+        "أربعة" to 4, "اربعة" to 4, "أربعه" to 4, "اربعه" to 4, "أربع" to 4, "اربع" to 4,
+        "خمسة" to 5, "خمسه" to 5, "خمس" to 5,
+        "ستة" to 6, "سته" to 6, "ست" to 6,
+        "سبعة" to 7, "سبعه" to 7, "سبع" to 7,
+        "ثمانية" to 8, "ثمانيه" to 8, "ثمان" to 8, "تمانية" to 8,
+        "تسعة" to 9, "تسعه" to 9, "تسع" to 9,
+        "عشرة" to 10, "عشره" to 10, "عشر" to 10
     )
 
     private val enNumericContextPrefixes = setOf(
@@ -684,13 +698,13 @@ object VoiceExamCommandParser {
         val finishedDelimiter = inserted.isNotEmpty() &&
             (inserted.last().isWhitespace() || inserted.last() in listOf('،', '؛', '؟', '.', ':', '!'))
 
-        // Direct single/multi-char digit typing strictly follows active keyboard language:
-        // - Arabic keyboard (keyboardIsEnglish == false) -> convert typed 0-9 to ٠-٩ immediately
-        // - English keyboard (keyboardIsEnglish == true) -> keep typed 0-9 as English digits
+        // Direct single/multi-char digit typing follows active keyboard language when detected,
+        // otherwise falls back cleanly to the app's Arabic/English digit toggle (englishDigits).
+        val effectiveIsEnglishForTyping = keyboardIsEnglish ?: englishDigits
         val hasAsciiDigitInserted = inserted.any { it in '0'..'9' }
         val hasArabicDigitInserted = inserted.any { it in '٠'..'٩' }
-        if (keyboardIsEnglish != null && !isMultiCharCommit && (hasAsciiDigitInserted || hasArabicDigitInserted)) {
-            val convertedInserted = if (keyboardIsEnglish) {
+        if (!isMultiCharCommit && (hasAsciiDigitInserted || hasArabicDigitInserted)) {
+            val convertedInserted = if (effectiveIsEnglishForTyping) {
                 ArabicAndMathSymbols.toEnglishNumerals(inserted)
             } else {
                 ArabicAndMathSymbols.toArabicNumerals(inserted)
@@ -711,11 +725,7 @@ object VoiceExamCommandParser {
 
         val lineStart = newText.lastIndexOf('\n', startIndex = (prefix - 1).coerceAtLeast(0))
             .let { if (it < 0) 0 else it + 1 }
-        val lineSlice = newText.substring(lineStart, newEnd)
-        val autoEnglishDigits = keyboardIsEnglish ?: isEnglishWritingContext(
-            inserted,
-            fallbackEnglish = isEnglishWritingContext(lineSlice, fallbackEnglish = englishDigits)
-        )
+        val autoEnglishDigits = keyboardIsEnglish ?: englishDigits
         val contextStart = computeContextWindowStart(newText, lineStart, prefix, maxWordsBack = 5)
         val windowRaw = newText.substring(contextStart, newEnd)
 
@@ -724,7 +734,7 @@ object VoiceExamCommandParser {
             isMultiCharCommit = isMultiCharCommit,
             finishedDelimiter = finishedDelimiter,
             englishDigits = autoEnglishDigits,
-            forceInsertedDigitsMatchLanguage = keyboardIsEnglish != null && isMultiCharCommit
+            forceInsertedDigitsMatchLanguage = isMultiCharCommit || (hasAsciiDigitInserted || hasArabicDigitInserted)
         )
 
         if (convertedWindow == windowRaw) {
@@ -806,14 +816,28 @@ object VoiceExamCommandParser {
             body = applySpokenPunctuationAndDiacriticsInline(body)
         }
 
-        // 2. Spoken inline fractions & roots when clearly dictated as multi-char chunk or space-delimited
+        // 2. Spoken/typed inline fractions & roots (supports BOTH explicit "كسر 3 على 4" AND direct "3 على 4" / "5 تقسم 7" / "ثلاثة على أربعة")
         if (isMultiCharCommit || finishedDelimiter) {
-            // Inline "كسر <n> على <d>"
-            body = Regex("""(?<!\S)كسر\s+([^\s\n]+(?:\s+و[^\s\n]+)?)\s+(?:على|علي|تقسيم)\s+([^\s\n]+(?:\s+و[^\s\n]+)?)""")
+            // Explicit: "كسر <n> على <d>"
+            body = Regex("""(?<!\S)كسر\s+([^\s\n]+(?:\s+و[^\s\n]+)?)\s+(?:على|علي|تقسيم|تقسم|قسمة|قسمه)\s+([^\s\n]+(?:\s+و[^\s\n]+)?)""")
                 .replace(body) { m ->
                     val n = extractNumberString(m.groupValues[1]) ?: m.groupValues[1]
                     val d = extractNumberString(m.groupValues[2]) ?: m.groupValues[2]
                     "\\frac{${formatDigits(n, englishDigits)}}{${formatDigits(d, englishDigits)}}"
+                }
+            // Direct keyword-less numeric or spoken-number fraction: "3 على 4", "5 تقسم 7", "٥ تقسيم ٧", "ثلاثة على أربعة", "3 over 4"
+            val singleArNum = """(?:[\d٠-٩]+|[أ-ي]+)"""
+            body = Regex("""(?<!\S)($singleArNum)\s+(?:على|علي|تقسيم|تقسم|قسمة|قسمه|over|divided\s+by)\s+($singleArNum)(?!\S)""", RegexOption.IGNORE_CASE)
+                .replace(body) { m ->
+                    val leftRaw = m.groupValues[1]
+                    val rightRaw = m.groupValues[2]
+                    val n = extractNumberString(leftRaw) ?: parseEnglishSimpleNumber(leftRaw)
+                    val d = extractNumberString(rightRaw) ?: parseEnglishSimpleNumber(rightRaw)
+                    if (n != null && d != null) {
+                        "\\frac{${formatDigits(n, englishDigits)}}{${formatDigits(d, englishDigits)}}"
+                    } else {
+                        m.value
+                    }
                 }
             // Inline "جذر تكعيبي <n>" or "جذر <n>"
             body = Regex("""(?<!\S)جذر\s+(?:(تكعيبي|التكعيبي|تربيعي|التربيعي)\s+)?([\d٠-٩]+|[أ-ي]+(?:\s+و[أ-ي]+)?)""")
@@ -834,24 +858,28 @@ object VoiceExamCommandParser {
                 }
         }
 
-        // 3. Convert spoken Arabic numbers inside the token sequence:
-        //    - Always convert context-triggered numbers (e.g., "رقم واحد" -> "رقم 1" / "رقم ١", "سؤال اثنين" -> "سؤال ٢")
-        //    - Convert compound Arabic numbers ("خمسة عشر", "واحد وعشرون", "مئة وعشرين", "ألفين") on multi-char commit or delimiter
-        //    - Convert standalone cardinal numbers ("واحد", "اثنين", "ثلاثة", ...) on multi-char Gboard voice commits!
+        // 3. Convert spoken Arabic & English numbers inside the token sequence:
+        //    - Converts standalone cardinal numbers ("واحد", "اثنين", "ثلاثة", ...) on BOTH voice multi-char commits AND space/punctuation completion!
         body = convertSpokenNumbersInSentence(
             sentence = body,
-            allowStandaloneCardinals = isMultiCharCommit,
+            allowStandaloneCardinals = isMultiCharCommit || finishedDelimiter,
             allowCompoundEverywhere = isMultiCharCommit || finishedDelimiter,
             englishDigits = englishDigits
         )
 
-        // Ensure user-typed digits match active keyboard / dictation language
+        // Ensure user-typed digits match active keyboard / app digit setting
         val finalBody = if (isMultiCharCommit || forceInsertedDigitsMatchLanguage) {
             formatDigitsPreservingLatex(body, englishDigits)
         } else {
             body
         }
         return "$leadingWs$finalBody$trailingWs"
+    }
+
+    private fun parseEnglishSimpleNumber(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        if (clean.all { it in '0'..'9' } && clean.isNotEmpty()) return clean
+        return (enUnitWords[clean] ?: enTensWords[clean])?.toString()
     }
 
     private fun applySpokenPunctuationAndDiacriticsInline(input: String): String {
@@ -933,7 +961,7 @@ object VoiceExamCommandParser {
                     if (i > 0) out.append(seps[i])
                     val lastTok = words[i + spanLen - 1]
                     val punctSuffix = lastTok.takeLastWhile { it in listOf('،', '؛', '؟', '.', ':', '!', ')') }
-                    out.append(formatDigits(numericValue.toString(), englishDigits = false))
+                    out.append(formatDigits(numericValue.toString(), englishDigits = englishDigits))
                     out.append(punctSuffix)
                     i += spanLen
                     continue
